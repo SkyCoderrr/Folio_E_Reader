@@ -54,7 +54,7 @@ Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v3, from PRD §9.3, with
 
 ## Read chapters
 
-`ChaptersReadResult.chapterKeys` comes from `chapter_read.chapter_key` ordered by `read_at ASC, chapter_key COLLATE BINARY ASC`. The composite primary key makes marking idempotent, preserving the first read timestamp. Keys are opaque non-empty strings of at most 512 UTF-8 bytes; SQL also checks byte length. The UI owns stable TOC key construction (lane B documents its scheme); Rust never parses or normalizes keys. No unmark in v1.
+`ChaptersReadResult.chapterKeys` comes from `chapter_read.chapter_key` ordered by `read_at ASC, chapter_key COLLATE BINARY ASC`. The composite primary key makes marking idempotent, preserving the first read timestamp. Keys are opaque non-empty strings of at most 512 UTF-8 bytes; SQL also checks byte length. The UI owns stable TOC key construction (lane B documents its scheme); Rust never parses or normalizes keys, except that `txt_prepare` adds the key of the chapter that now holds a TXT mark (`t:<encoding>@<startChar>`, same encoding) when the pages change. The old key stays. No unmark in v1.
 
 ## Stats (M8)
 

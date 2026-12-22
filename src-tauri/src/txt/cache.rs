@@ -17,8 +17,9 @@ fn safe(db: &Database, path: &Path) -> Result<(), AppError> {
 fn page_name(index: usize) -> String {
     format!("s{:04}.html", index + 1)
 }
-/// Whether every page of a manifest is a plain file directly in `dir`. The directory was checked
-/// before, so one listing answers for thousands of chapters.
+/// Whether every page of a manifest is a plain file directly in `dir`, with its content. The
+/// directory was checked before, so one listing answers for the names of thousands of chapters.
+/// The pages are not flushed when they are written, so the manifest can outlive their content.
 fn complete(dir: &Path, manifest: &TxtManifest) -> bool {
     let Ok(entries) = fs::read_dir(dir) else {
         return false;
@@ -30,7 +31,10 @@ fn complete(dir: &Path, manifest: &TxtManifest) -> bool {
         .collect();
     manifest.sections.iter().enumerate().all(|(i, s)| {
         let name = page_name(i);
-        s.path == dir.join(&name).to_string_lossy() && files.contains(std::ffi::OsStr::new(&name))
+        let path = dir.join(&name);
+        s.path == path.to_string_lossy()
+            && files.contains(std::ffi::OsStr::new(&name))
+            && fs::File::open(path).is_ok_and(html::is_whole)
     })
 }
 pub use super::language::language;

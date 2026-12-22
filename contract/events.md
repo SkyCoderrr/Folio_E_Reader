@@ -58,7 +58,7 @@
   - `added`: `book` = the new record, `error` = null.
   - `duplicate`: a book with the same content hash exists. `book` = the existing record. If its library copy was missing, Rust re-copied it first (R16), so `book.fileMissing` is false.
   - `unsupported`: a file **given directly** in `paths` whose extension is not `.epub` or `.txt` (case-insensitive). `book` and `error` are null. Non-book files found inside folders are skipped silently and are not candidates.
-  - `failed`: `error` = an AppError (`EPUB_INVALID`, `IMPORT_EMPTY_FILE`, `IO_ERROR`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`, `INTERNAL`). `book` = null.
+  - `failed`: `error` = an AppError (`EPUB_INVALID`, `IMPORT_EMPTY_FILE`, `TXT_DECODE_FAILED`, `IO_ERROR`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`, `INTERNAL`). `book` = null.
 - **Ordering:** in a job, items arrive with `index` 0, 1, …, `total − 1`, in walk order: the given `paths` in order, each folder walked depth-first with entries sorted by case-insensitive ordinal name with exact ordinal tie-breaks. Enumeration runs in the worker; each unresolved supplied path/failed directory enumeration becomes a synthetic failed candidate (path, basename fileName, IO_ERROR). Successfully discovered books still run. Total includes these failures and is fixed before the first item. Symlinks and junctions are not followed. Jobs run one at a time, first in, first out, so events of two jobs never interleave.
 - Events can arrive before the `library_import` promise resolves. The UI created the `jobId`, so it can match them.
 

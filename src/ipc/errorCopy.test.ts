@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { errorCopy, bossKeyFailureCopy, regexProblem } from './errorCopy';
+import { errorCopy, bossKeyFailureCopy, importErrorCopy, regexProblem } from './errorCopy';
 it('matches the DRM and fixed-layout contract strings', () => {
   const contract = readFileSync('contract/errors.md', 'utf8');
   for (const code of ['BOOK_DRM_PROTECTED', 'BOOK_FIXED_LAYOUT'] as const) {
@@ -19,6 +19,10 @@ it('describes what failed, not what the user did not do, and gives a next step',
   expect(copy('TXT_DECODE_FAILED')).toMatch(/doesn't look like a text file.*choose its text encoding/);
   expect(copy('DB_ERROR')).not.toContain('updated'); // reading fails with it too
   expect(copy('IO_ERROR')).toContain('try again');
+});
+it('does not offer an encoding for a file that was not added', () => {
+  expect(importErrorCopy({ code: 'TXT_DECODE_FAILED', message: 'raw' })).toMatch(/not a text file(?!.*encoding)/);
+  expect(importErrorCopy({ code: 'IMPORT_EMPTY_FILE', message: 'raw' })).toBe('The file is empty.');
 });
 it('passes on where a chapter pattern breaks, from the details only', () => {
   const details = { message: 'Opening parenthesis without closing', position: 3 };

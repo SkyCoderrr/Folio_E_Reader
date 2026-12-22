@@ -551,3 +551,156 @@ fn books_imported_before_the_wider_cover_search_get_their_cover_once() {
         [ImportEvent::LibraryChanged]
     ));
 }
+
+/// Bytes as compressed data has them.
+fn noise(len: usize) -> Vec<u8> {
+    let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+    std::iter::repeat_with(|| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 32) as u8
+    })
+    .take(len)
+    .collect()
+}
+fn try_import(db: &Database, path: &Path) -> Result<ImportOutcome, ErrorCode> {
+    import::pipeline::item(db, &mut Journal::load(db).unwrap(), path)
+        .map(|(outcome, _)| outcome)
+        .map_err(|e| e.code)
+}
+#[test]
+fn binary_files_named_txt_are_refused_and_leave_nothing_behind() {
+    let (temp, db) = database();
+    let image = |format| {
+        let mut bytes = Cursor::new(Vec::new());
+        image::RgbImage::from_fn(300, 200, |x, y| {
+            image::Rgb([x as u8, y as u8, (x * y) as u8])
+        })
+        .write_to(&mut bytes, format)
+        .unwrap();
+        bytes.into_inner()
+    };
+    let archive = temp.path().join("archive.epub");
+    epub(&archive, "", "", true, None);
+    let program = fs::read(std::env::current_exe().unwrap()).unwrap();
+    for (name, bytes) in [
+        ("png", image(image::ImageFormat::Png)),
+        ("jpeg", image(image::ImageFormat::Jpeg)),
+        ("archive", fs::read(&archive).unwrap()),
+        ("program", program[..program.len().min(4 << 20)].to_vec()),
+        ("compressed", noise(300_000)),
+        ("empty download", vec![0; 5000]),
+    ] {
+        let path = temp.path().join(format!("{name}.txt"));
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(
+            try_import(&db, &path),
+            Err(ErrorCode::TxtDecodeFailed),
+            "{name}"
+        );
+        assert!(fs::read(&path).unwrap() == bytes);
+    }
+    assert!(db.list().unwrap().is_empty());
+    assert_eq!(fs::read_dir(db.library_dir()).unwrap().count(), 0);
+    // The job reports the file and goes on with the next one.
+    let text = temp.path().join("text.txt");
+    fs::write(&text, "A story.").unwrap();
+    let paths = [temp.path().join("png.txt"), text].map(|p| p.to_string_lossy().into_owned());
+    let events = job(&db, paths.to_vec());
+    let ImportEvent::Done(done) = events.last().unwrap() else {
+        panic!("no summary")
+    };
+    assert_eq!((done.added, done.failed.len()), (1, 1));
+    assert_eq!(done.failed[0].error.code, ErrorCode::TxtDecodeFailed);
+}
+#[test]
+fn every_text_that_can_be_opened_is_still_added() {
+    let (temp, db) = database();
+    let text = "他推开旧屋的门，慢慢走进去。\nThe house was empty.\n".repeat(300);
+    let utf16 = |unit: fn(u16) -> [u8; 2]| text.encode_utf16().flat_map(unit).collect::<Vec<u8>>();
+    let mut stray = text.clone().into_bytes();
+    stray.insert(100, 0);
+    let mut unfinished = text.clone().into_bytes();
+    unfinished.resize(unfinished.len() * 3, 0);
+    let mut marked = vec![0xff, 0xfe];
+    marked.extend(utf16(u16::to_le_bytes));
+    let gb = encoding_rs::GB18030.encode(&text).0.into_owned();
+    let mut gb_stray = gb.clone();
+    gb_stray.push(0);
+    for (name, bytes) in [
+        ("plain", text.clone().into_bytes()),
+        ("one NUL", stray),
+        ("NULs at the end", unfinished),
+        ("UTF-16 with a mark", marked.clone()),
+        (
+            "UTF-16 cut in a character",
+            marked[..marked.len() - 1].to_vec(),
+        ),
+        ("UTF-16 LE", utf16(u16::to_le_bytes)),
+        ("UTF-16 BE", utf16(u16::to_be_bytes)),
+        ("UTF-8 cut in a character", text.as_bytes()[..100].to_vec()),
+        ("GB18030", gb),
+        ("GB18030 and a NUL", gb_stray),
+        ("a letter", b"a".to_vec()),
+    ] {
+        let path = temp.path().join(format!("{name}.txt"));
+        fs::write(&path, &bytes).unwrap();
+        assert_eq!(try_import(&db, &path), Ok(ImportOutcome::Added), "{name}");
+        assert!(e_reader_lib::txt::decode::detect(&bytes).is_some());
+    }
+}
+#[test]
+fn a_known_book_is_restored_even_if_only_a_chosen_encoding_can_read_it() {
+    let (temp, db) = database();
+    let path = temp.path().join("records.txt");
+    let bytes = "name\0\0\0\0".repeat(200).into_bytes();
+    fs::write(&path, &bytes).unwrap();
+    assert_eq!(try_import(&db, &path), Err(ErrorCode::TxtDecodeFailed));
+    // As version 1 has added it.
+    let id = blake3::hash(&bytes).to_hex()[..32].to_owned();
+    db.insert(&e_reader_lib::db::NewBook {
+        id: id.clone(),
+        format: "txt".into(),
+        title: "Records".into(),
+        author: None,
+        language: None,
+        file_name: "records.txt".into(),
+        file_size: bytes.len() as u64,
+        cover: false,
+        metadata: serde_json::json!({}),
+    })
+    .unwrap();
+    assert!(db.get(&id).unwrap().file_missing);
+    assert_eq!(try_import(&db, &path), Ok(ImportOutcome::Duplicate));
+    assert!(!db.get(&id).unwrap().file_missing);
+}
+#[test]
+#[ignore = "performance benchmark; run with --ignored --nocapture"]
+fn benchmark_import_50mb() {
+    let (temp, db) = database();
+    let mut text = "他推开旧屋的门，慢慢走进去。\n"
+        .repeat(1_250_000)
+        .into_bytes();
+    let clean = text.clone();
+    text[20] = b'\n';
+    text.push(0);
+    for (name, bytes) in [
+        ("text", clean),
+        ("text with a NUL", text),
+        ("binary", noise(50 << 20)),
+    ] {
+        let path = temp.path().join(format!("{name}.txt"));
+        fs::write(&path, &bytes).unwrap();
+        let start = std::time::Instant::now();
+        let result = try_import(&db, &path);
+        let import = start.elapsed();
+        let start = std::time::Instant::now();
+        let found = e_reader_lib::txt::decode::detect(&bytes);
+        println!(
+            "{name}: {} bytes, import {import:?} {result:?}, judged in {:?} {found:?}",
+            bytes.len(),
+            start.elapsed()
+        );
+    }
+}

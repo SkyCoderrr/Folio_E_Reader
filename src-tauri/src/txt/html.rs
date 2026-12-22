@@ -3,6 +3,9 @@ use super::{
     split::Section,
 };
 use crate::contract::TxtParagraphMode;
+use std::io::{Read, Seek, SeekFrom};
+const START: &str = "<!doctype html>";
+const END: &str = "</body></html>";
 pub fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -29,7 +32,7 @@ pub fn section(s: &Section, text: &str, lang: &str, mode: TxtParagraphMode, book
 /// An empty title gives no heading: the text continues the section before it.
 fn page(title: &str, paragraphs: &[String], lang: &str) -> String {
     let mut out = format!(
-        "<!doctype html><html lang=\"{}\"><head><meta charset=\"utf-8\"></head><body>",
+        "{START}<html lang=\"{}\"><head><meta charset=\"utf-8\"></head><body>",
         escape(lang)
     );
     if !title.is_empty() {
@@ -42,6 +45,17 @@ fn page(title: &str, paragraphs: &[String], lang: &str) -> String {
         out.push_str(&escape(p));
         out.push_str("</p>");
     }
-    out.push_str("</body></html>");
+    out.push_str(END);
     out
+}
+/// Whether a stored page has its content. After a power loss a file can be empty, or have its
+/// full size and hold zeros from some point on.
+pub fn is_whole(mut page: impl Read + Seek) -> bool {
+    let mut start = [0; START.len()];
+    let mut end = [0; END.len()];
+    page.read_exact(&mut start).is_ok()
+        && page.seek(SeekFrom::End(-(END.len() as i64))).is_ok()
+        && page.read_exact(&mut end).is_ok()
+        && start == START.as_bytes()
+        && end == END.as_bytes()
 }

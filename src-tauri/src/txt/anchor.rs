@@ -42,6 +42,19 @@ impl Prepared<'_> {
         };
         section.start + advance(&self.text[section.start..], source - section.start_char)
     }
+    /// The first character of the chapter that holds offset `source` of the text. An offset at
+    /// blank space belongs to what follows: version 1 ended its parts before the blank lines.
+    pub fn chapter_start(&self, source: u64) -> Option<u64> {
+        if source >= self.total {
+            return None;
+        }
+        let rest = &self.text[self.byte_at(source)..];
+        let index = self.section_at(self.text.len() - rest.trim_start().len());
+        self.sections[..=index]
+            .iter()
+            .rfind(|s| !s.continued)
+            .map(|s| s.start_char)
+    }
     /// Walks `shown` characters of a page that started at byte `from`.
     fn walk(&self, from: usize, mut shown: u64) -> usize {
         let blank = [' ', '\u{3000}', '\t'];
