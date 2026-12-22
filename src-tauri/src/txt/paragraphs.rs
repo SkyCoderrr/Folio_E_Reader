@@ -109,6 +109,30 @@ pub struct Shape {
     pub cjk: bool,
     width: usize,
 }
+/// Enough of a large text to judge its layout and language, taken evenly from all of it.
+pub fn sample(text: &str) -> std::borrow::Cow<'_, str> {
+    const PIECES: usize = 16;
+    const PIECE: usize = 64 * 1024;
+    if text.len() <= PIECES * PIECE {
+        return text.into();
+    }
+    (0..PIECES)
+        .map(|i| {
+            let start = text.floor_char_boundary(text.len() / PIECES * i);
+            let end = text.floor_char_boundary(start + PIECE);
+            let piece = &text[start..end];
+            // Half a line would look like a short one.
+            let first = if i == 0 {
+                0
+            } else {
+                piece.find('\n').map_or(0, |n| n + 1)
+            };
+            let last = piece.rfind('\n').map_or(piece.len(), |n| n + 1);
+            &piece[first.min(last)..last]
+        })
+        .collect::<String>()
+        .into()
+}
 pub fn shape(text: &str) -> Shape {
     let cjk = east_asian(text);
     shape_of(&lines(text, cjk), cjk, None)

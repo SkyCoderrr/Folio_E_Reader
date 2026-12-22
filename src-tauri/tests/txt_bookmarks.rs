@@ -608,3 +608,19 @@ fn new_encodings_can_be_stored() {
         );
     }
 }
+#[test]
+#[ignore = "performance benchmark; run with --ignored --nocapture"]
+fn benchmark_reopen_3000_chapters() {
+    let text: String = (1..=3000)
+        .map(|i| format!("第{i}章 起点\n{NOVEL}"))
+        .collect();
+    let (_t, db) = database(&text);
+    let st = settings();
+    let start = std::time::Instant::now();
+    let manifest = db.txt_prepare(ID, &st).unwrap();
+    let cold = start.elapsed();
+    assert_eq!(manifest.sections.len(), 3000);
+    let start = std::time::Instant::now();
+    assert_eq!(db.txt_prepare(ID, &st).unwrap(), manifest);
+    println!("3000 chapters: first {cold:?}, again {:?}", start.elapsed());
+}

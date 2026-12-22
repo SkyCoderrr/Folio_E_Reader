@@ -1,6 +1,6 @@
 use super::{
     anchor::Prepared,
-    paragraphs::{Shape, shape},
+    paragraphs::{Shape, sample, shape},
     split::Section,
     *,
 };
@@ -90,7 +90,7 @@ impl Database {
                 let text = Prepared {
                     text: &text,
                     sections: &sections,
-                    shape: shape(&text),
+                    shape: shape(&sample(&text)),
                     mode,
                     total: manifest.total_chars,
                 };
@@ -101,7 +101,8 @@ impl Database {
         }
         let (text, enc) = self.txt_decode(id, &prefs)?;
         let sections = split::split(&text, pattern, max, settings.fallback_chunk_chars)?;
-        let book_shape = shape(&text);
+        let sampled = sample(&text);
+        let book_shape = shape(&sampled);
         fs::create_dir_all(&dir).map_err(io_error)?;
         safe(self, &dir)?;
         // A link left under a page name would redirect the write.
@@ -114,7 +115,7 @@ impl Database {
             book_id: id.into(),
             encoding: enc.used,
             detected_encoding: enc.detected,
-            lang: language::language(&text).into(),
+            lang: language::language(&sampled).into(),
             total_chars: text.encode_utf16().count() as u64,
             sections: Vec::with_capacity(sections.len()),
         };

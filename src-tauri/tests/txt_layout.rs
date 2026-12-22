@@ -1,7 +1,12 @@
 //! Decoding, splitting and paragraph rules on the kinds of text people really have.
 use e_reader_lib::{
     contract::*,
-    txt::{decode, language::language, paragraphs::paragraphs, split::split},
+    txt::{
+        decode,
+        language::language,
+        paragraphs::{paragraphs, sample, shape},
+        split::split,
+    },
 };
 use serde_json::Value;
 
@@ -92,7 +97,7 @@ fn stray_nul_bytes_are_tolerated_and_keep_offsets() {
     let mut padded = book.clone().into_bytes();
     padded.extend([0; 4000]);
     assert_eq!(auto(&padded).0.trim_end(), book.trim_end());
-    let noise: Vec<u8> = (0..20_000u32).map(|i| (i * i >> 5) as u8).collect();
+    let noise: Vec<u8> = (0..20_000u32).map(|i| ((i * i) >> 5) as u8).collect();
     for binary in [&noise[..], b"PK\x03\x04\0\0\0\x08\0\0\0", b"\0\0\0\0"] {
         assert!(decode::decode(binary, TxtEncoding::Auto, ID).is_err());
     }
@@ -362,5 +367,19 @@ fn language_by_script() {
         ("", "en"),
     ] {
         assert_eq!(language(text), expected, "{text}");
+    }
+}
+#[test]
+fn a_sample_of_a_large_text_says_the_same() {
+    let wrapped: String = NOVEL.lines().map(|l| wrap(l, 20)).collect();
+    for text in [
+        wrapped.repeat(5000),
+        NOVEL.repeat(5000),
+        GUTENBERG.repeat(5000),
+    ] {
+        let part = sample(&text);
+        assert!(part.len() < text.len() * 3 / 4);
+        assert_eq!(shape(&part), shape(&text));
+        assert_eq!(language(&part), language(&text));
     }
 }
