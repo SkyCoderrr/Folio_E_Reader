@@ -4,6 +4,12 @@ import type { AppInfo, BossKeyStatus } from '@contract/types';
 import { invoke } from '../ipc/commands';
 import { bossKeyFailureCopy } from '../ipc/errorCopy';
 import { useSettings, flushSettings } from '../state/settingsStore';
+import {
+  CHAPTER_REGEX,
+  dismissSettingsError,
+  notifySettingsError,
+  settingsErrorCopy,
+} from '../state/settingsNotice';
 import { toast } from 'sonner';
 import { useLibrary, errorMessage } from '../state/libraryStore';
 import { DEFAULT_KEYMAP, actionScope } from '../engine/input/keymap';
@@ -11,13 +17,26 @@ import { SettingsPage } from '../features/settings/SettingsPage';
 import { actionLabel } from '../features/settings/actionLabels';
 import { Button, Dialog } from '../ui/kit';
 
-/** A refused chapter pattern has its own words; anything else gets the code's copy. */
-function saveError(error: unknown): string {
-  return CHAPTER_REGEX in useSettings.getState().rejected
-    ? 'The chapter heading pattern is not valid, so it was not saved. Correct it in Settings › TXT & CJK.'
-    : errorMessage(error);
+/**
+ * Remembers what had focus when Settings opened (called while the first render runs: once it is on
+ * screen the view behind is inert and has lost focus). The result gives focus back.
+ */
+function rememberFocus(): () => void {
+  const from = document.activeElement as HTMLElement | null;
+  // A menu item goes with its menu: the menu's button stands for it.
+  const menu = from?.closest('[role="menu"]');
+  const trigger = menu
+    ? document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]')
+    : null;
+  return () => {
+    const surface = document.querySelector<HTMLElement>('[data-reading-surface]');
+    for (const target of [menu ? null : from, surface, trigger]) {
+      if (!target || target === document.body) continue;
+      target.focus({ preventScroll: true });
+      if (document.activeElement === target) return;
+    }
+  };
 }
-const CHAPTER_REGEX = 'txt.chapterRegex';
 
 export function SettingsScreen({
   onBack,
@@ -31,20 +50,28 @@ export function SettingsScreen({
   info: AppInfo | null;
 }) {
   const screen = useRef<HTMLDivElement>(null);
+  const [restoreFocus] = useState(rememberFocus);
+  /** The last failure this screen has shown: it needs no toast on the way out. */
+  const shown = useRef<unknown>(null);
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
     // Focus the pane heading, not Back: no focus ring or tooltip on open.
     screen.current?.querySelector<HTMLElement>('[data-settings-autofocus]')?.focus();
     return () => {
-      previous?.focus();
+      restoreFocus();
       // The last edit may still be on its way: report a failure where the user is now.
       void flushSettings()
         .then(() => useSettings.getState().error)
         .catch((e: unknown) => e)
-        .then((e) => e && toast.error(saveError(e)));
+        .then((e) => {
+          if (e && e !== shown.current) notifySettingsError(e);
+        });
     };
-  }, []);
+  }, [restoreFocus]);
   const { settings, patch, error, rejected } = useSettings();
+  useEffect(() => {
+    shown.current = error;
+    dismissSettingsError(); // shown here from now on, or no longer true
+  }, [error]);
   const [message, setMessage] = useState('');
   const [folder, setFolder] = useState<{ path: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -106,7 +133,7 @@ export function SettingsScreen({
               {message ? <div role="alert">{message}</div> : null}
               {/* On its own pane the pattern's error is shown beside the field. */}
               {error && !(refusedRegex !== undefined && settings.ui.settingsLastPane === 'txtCjk') ? (
-                <div role="alert">{saveError(error)}</div>
+                <div role="alert">{settingsErrorCopy(error)}</div>
               ) : null}
             </>
           }

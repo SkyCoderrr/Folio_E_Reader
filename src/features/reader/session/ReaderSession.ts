@@ -27,6 +27,7 @@ import { invoke, isAppError } from '../../../ipc/commands';
 import { listen } from '../../../ipc/events';
 import { errorCopy } from '../../../ipc/errorCopy';
 import { useSettings, loadSettings, flushSettings } from '../../../state/settingsStore';
+import { notifySettingsError } from '../../../state/settingsNotice';
 import { overlays } from '../../../state/overlayStore';
 import { windowState } from '../../../ui/useWindowState';
 import { prepareTxtPreferences } from '../../txt/txtSettings';
@@ -233,8 +234,8 @@ export class ReaderSession {
     this.#stopMotion();
     this.#capture();
     await Promise.all([
-      // Settings that cannot be written never hold the reader open; the store keeps them to retry.
-      flushSettings().catch((e: unknown) => console.warn('Settings flush failed', e)),
+      // Settings that cannot be written never hold the reader open: say so, the store tries again.
+      flushSettings().catch(notifySettingsError),
       this.#tracker.flush(),
       this.#persistence && this.#lastLocator ? this.#persistence.flush(this.#lastLocator) : undefined,
     ]);

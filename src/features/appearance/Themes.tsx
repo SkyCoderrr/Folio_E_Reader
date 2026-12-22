@@ -102,13 +102,20 @@ function ThemeCard({
   const api = useSettings.getState;
   const { colors, font } = preset.style;
   const select = () => {
-    const undo = api().selectPreset(preset.id);
-    if (undo)
-      toast(`Switched to ${shortName(preset)}. Your unsaved changes were discarded.`, {
-        id: 'theme-switch',
-        duration: 6000,
-        action: { label: 'Undo', onClick: undo },
-      });
+    const discarded = api().selectPreset(preset.id);
+    if (discarded)
+      toast(
+        `Switched to ${shortName(preset)}. ${
+          discarded.coloursOnly
+            ? 'Your custom colours were removed.'
+            : 'Your unsaved changes were discarded.'
+        }`,
+        {
+          id: 'theme-switch',
+          duration: 6000,
+          action: { label: 'Undo', onClick: discarded.undo },
+        },
+      );
   };
   const remove = () => {
     const undo = api().deletePreset(preset.id);
@@ -179,17 +186,17 @@ export function Themes() {
         cards.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
     });
   const revert = () => {
-    const { styleOverrides } = api().settings;
-    api().revertPreset();
-    toast('Your changes were removed.', {
-      id: 'theme-switch',
-      duration: 6000,
-      action: { label: 'Undo', onClick: () => api().patchStyle(styleOverrides) },
-    });
+    const discarded = api().revertPreset();
+    if (discarded)
+      toast('Your changes were removed.', {
+        id: 'theme-switch',
+        duration: 6000,
+        action: { label: 'Undo', onClick: discarded.undo },
+      });
     keepFocus();
   };
   return (
-    <>
+    <div className={styles.themeBlock}>
       <div ref={cards} className={styles.themes} role="group" aria-label="Themes">
         {presets.map((p) => (
           <ThemeCard
@@ -238,6 +245,6 @@ export function Themes() {
           onSubmit={(n) => api().renamePreset(renaming.id, n)}
         />
       ) : null}
-    </>
+    </div>
   );
 }

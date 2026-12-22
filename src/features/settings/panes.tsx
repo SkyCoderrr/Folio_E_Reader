@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { Settings, SettingsPatch } from '@contract/types';
 import { Button, Segmented, Select, Switch } from '../../ui/kit';
 import defaultsJson from '../../../contract/settings.defaults.json';
@@ -391,6 +391,7 @@ export function TxtPane({
 }) {
   const { settings: s, onPatch } = p;
   const [edit, setEdit] = useState<string | null>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
   const draft = edit ?? refusedRegex ?? s.txt.chapterRegex;
   const [invalid, setErr] = useState<string | null>(null);
   const err =
@@ -423,6 +424,7 @@ export function TxtPane({
           hint="A regular expression. Lines that match it start a new chapter in TXT books."
         />
         <textarea
+          ref={field}
           className={styles.textarea}
           aria-label="Chapter heading pattern"
           spellCheck={false}
@@ -448,6 +450,7 @@ export function TxtPane({
             variant="ghost"
             disabled={draft === D.txt.chapterRegex}
             onClick={() => {
+              field.current?.focus(); // the button is disabled once the default is back
               setErr(null);
               setEdit(null);
               onPatch({ txt: { chapterRegex: null } });

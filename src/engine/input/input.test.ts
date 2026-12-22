@@ -514,6 +514,21 @@ describe('scoped key router', () => {
     input.dispatchEvent(key('Escape'));
     expect(actions()).toEqual([]);
   });
+  it('a shortcut used from a field acts after the typed value is saved; Escape does not save it', () => {
+    const log: string[] = [];
+    const r = setup(['reader', 'app']);
+    r.handle.mockImplementation((action) => log.push(action) > 0);
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.addEventListener('blur', () => log.push('saved'));
+    input.focus();
+    input.dispatchEvent(key('KeyW', { ctrlKey: true }));
+    expect(log).toEqual(['saved', 'book.close']);
+    expect(document.activeElement).toBe(input);
+    log.length = 0;
+    input.dispatchEvent(key('Escape'));
+    expect(log).toEqual(['dismiss']);
+  });
   it('a slider keeps its arrows and gives every other shortcut back', () => {
     const r = setup(['reader', 'app']);
     const slider = document.createElement('input');

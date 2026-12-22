@@ -23,9 +23,18 @@ interface Props {
   onClose: () => void;
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  first = false,
+  children,
+}: {
+  title: string;
+  /** What a sheet shows before scrolling: it leaves out the heading there. */
+  first?: boolean;
+  children: ReactNode;
+}) {
   return (
-    <section className={styles.section} aria-label={title}>
+    <section className={styles.section} aria-label={title} data-first={first || undefined}>
       <h3 className={styles.heading}>{title}</h3>
       {children}
     </section>
@@ -137,10 +146,10 @@ export function AppearancePanel({ open, instant = false, onClose }: Props) {
         </IconButton>
       </header>
       <div className={styles.scroll}>
-        <Section title="Theme">
+        <Section title="Theme" first>
           <Themes />
         </Section>
-        <Section title="Text">
+        <Section title="Text" first>
           <TextSize />
           <FontRow label="Latin font" path="font.latin" />
           <FontRow label="Chinese, Japanese and Korean font" path="font.cjk" cjk />

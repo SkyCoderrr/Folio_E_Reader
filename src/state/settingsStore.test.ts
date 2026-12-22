@@ -128,9 +128,10 @@ it('keeps text size and spacing between built-in themes, and can undo discarded 
   expect(state().selectPreset('builtin.sepia')).toBeNull(); // nothing was lost
   expect(state().effectiveStyle.font.size).toBe(26);
   state().patchStyle({ colors: { background: '#112233' } });
-  const undo = state().selectPreset('builtin.dark')!;
+  const discarded = state().selectPreset('builtin.dark')!;
+  expect(discarded.coloursOnly).toBe(true);
   expect(state().settings.styleOverrides).toEqual({ font: { size: 26 } });
-  undo();
+  discarded.undo();
   expect(state().settings.activePresetId).toBe('builtin.sepia');
   expect(state().settings.styleOverrides).toEqual({
     font: { size: 26 },
@@ -141,11 +142,33 @@ it('a saved theme replaces the whole look, and can be undone', () => {
   const id = state().saveAsPreset('Mine');
   state().selectPreset('builtin.sepia');
   state().patchStyle({ font: { size: 30 } });
-  const undo = state().selectPreset(id)!;
+  const discarded = state().selectPreset(id)!;
+  expect(discarded.coloursOnly).toBe(false);
   expect(state().settings.styleOverrides).toEqual({});
-  undo();
+  discarded.undo();
   expect(state().settings.activePresetId).toBe('builtin.sepia');
   expect(state().effectiveStyle.font.size).toBe(30);
+});
+it('undo brings back only what was thrown away: edits made since then stay', () => {
+  state().patchStyle({ font: { size: 26 }, colors: { background: '#112233' } });
+  const switched = state().selectPreset('builtin.light')!;
+  state().patchStyle({ font: { size: 27 } });
+  switched.undo();
+  expect(state().settings.activePresetId).toBe('builtin.dark');
+  expect(state().settings.styleOverrides).toEqual({
+    font: { size: 27 },
+    colors: { background: '#112233' },
+  });
+  const reset = state().revertPreset()!;
+  expect(state().settings.styleOverrides).toEqual({});
+  state().patchStyle({ font: { size: 30 } });
+  reset.undo();
+  expect(state().settings.styleOverrides).toEqual({
+    font: { size: 30 },
+    colors: { background: '#112233' },
+  });
+  state().revertPreset();
+  expect(state().revertPreset()).toBeNull(); // nothing to bring back
 });
 describe('a value the backend refuses', () => {
   const refuseRegex = () => {
@@ -266,6 +289,23 @@ it('keeps failed edits for a later flush and surfaces the error', async () => {
   await state().flush();
   expect(disk.styleOverrides.font?.size).toBe(25);
   expect(state().error).toBeNull();
+});
+it('tries a failed write again by itself, less and less often, until it is saved', async () => {
+  const accept = ipc.invoke.getMockImplementation()!;
+  ipc.invoke.mockRejectedValue(new Error('disk full'));
+  state().patchStyle({ font: { size: 25 } });
+  await vi.advanceTimersByTimeAsync(300);
+  expect(writes()).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(writes()).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(3999);
+  expect(writes()).toHaveLength(2);
+  ipc.invoke.mockImplementation(accept);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(disk.styleOverrides.font?.size).toBe(25);
+  expect(state().error).toBeNull();
+  await vi.advanceTimersByTimeAsync(120000);
+  expect(writes()).toHaveLength(3);
 });
 it('#24: loading reads settings only (no legacy kv round trip)', async () => {
   store = createSettingsStore();

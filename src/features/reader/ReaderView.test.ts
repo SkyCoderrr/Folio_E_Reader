@@ -40,7 +40,7 @@ const mocks = vi.hoisted(() => ({
   atEnd: false,
   window: null as { fullscreen: boolean } | null,
   events: new Map<string, (event: never) => void>(),
-  toast: Object.assign(vi.fn(), { error: vi.fn() }),
+  toast: Object.assign(vi.fn(), { error: vi.fn(), dismiss: vi.fn() }),
   overlap: vi.fn(),
   scrollerSettings: vi.fn(),
   scroller: vi.fn(),
@@ -791,7 +791,7 @@ it('opens real Settings from the reader, persists its pane, and returns without 
   expect(mocks.mount).toHaveBeenCalledTimes(mounts);
 });
 
-it('leaves the book even when the settings cannot be written', async () => {
+it('leaves the book even when the settings cannot be written, and says so', async () => {
   await open();
   const original = mocks.invoke.getMockImplementation()!;
   mocks.invoke.mockImplementation(async (command: string, args: never) => {
@@ -801,6 +801,12 @@ it('leaves the book even when the settings cannot be written', async () => {
   await act(async () => useSettings.getState().patchStyle({ font: { size: 27 } }));
   await key('KeyW', { ctrlKey: true });
   expect(back).toHaveBeenCalledOnce();
+  expect(mocks.toast.error.mock.lastCall).toEqual([
+    expect.stringContaining('could not be saved'),
+    { id: 'settings-save' },
+  ]);
+  mocks.invoke.mockImplementation(original);
+  await act(async () => useSettings.getState().flush());
 });
 
 it('persists reader Appearance UI edits and applies style to the existing renderer', async () => {

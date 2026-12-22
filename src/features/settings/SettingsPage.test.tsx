@@ -6,6 +6,7 @@ import type { Settings, SettingsPane } from '@contract/types';
 import defaults from '../../../contract/settings.defaults.json';
 import { AppearancePanel } from '../appearance/AppearancePanel';
 vi.mock('../../ipc/commands', async (original) => ({ ...(await original<typeof import('../../ipc/commands')>()), invoke: vi.fn(async () => []) }));
+import { useSettings } from '../../state/settingsStore';
 import { SettingsPage, type SettingsPageProps } from './SettingsPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -319,4 +320,54 @@ it('shows delays in seconds and stores milliseconds', async () => {
     field.blur();
   });
   expect(p.onPatch).toHaveBeenCalledWith({ chrome: { autoHideDelayMs: 3500 } });
+});
+
+it('resetting a shortcut or all of them leaves focus on a Record button', () => {
+  mount({ keymap: [{ ...keymap[0]!, chords: ['J'] }, keymap[1]!] });
+  const reset = byLabel('Reset Scroll down') as HTMLElement;
+  reset.focus();
+  click(reset); // the chip's own button comes first in the row, and goes with the chip
+  expect(document.activeElement).toBe(byLabel('Add shortcut for Scroll down'));
+  const all = button('Reset all to defaults')!;
+  all.focus();
+  click(all);
+  expect(document.activeElement).toBe(byLabel('Add shortcut for Scroll down'));
+});
+
+it('names and frees every action an app-wide shortcut clashes with', () => {
+  const rows: SettingsPageProps['keymap'] = [
+    { actionId: 'search.open', label: 'Find in book', scope: 'reader', chords: ['Ctrl+F'], defaults: ['Ctrl+F'] },
+    { actionId: 'library.search', label: 'Search', scope: 'library', chords: ['Ctrl+F', 'S'], defaults: ['Ctrl+F'] },
+    { actionId: 'settings.open', label: 'Open settings', scope: 'app', chords: [], defaults: ['Ctrl+F'] },
+  ];
+  const p = mount({ keymap: rows });
+  const freed = () => {
+    expect(p.onRebind).toHaveBeenCalledWith('search.open', []);
+    expect(p.onRebind).toHaveBeenCalledWith('library.search', ['S']);
+    vi.mocked(p.onRebind).mockClear();
+  };
+  click(byLabel('Add shortcut for Open settings'));
+  press({ code: 'KeyF', ctrlKey: true });
+  expect(alertText()).toContain('already used by “Find in book” and “Search”');
+  click(button('Replace'));
+  expect(p.onRebind).toHaveBeenCalledWith('settings.open', ['Ctrl+F']);
+  freed();
+  click(byLabel('Reset Open settings'));
+  expect(alertText()).toContain('now used by “Find in book” and “Search”');
+  click(button('Replace'));
+  expect(p.onResetBinding).toHaveBeenCalledWith('settings.open');
+  freed();
+});
+
+it('the preview ends on whole lines and shows both fonts at every size', () => {
+  const sample = (size: number, lineHeight: number) => {
+    act(() => useSettings.getState().patchStyle({ font: { size }, text: { lineHeight } }));
+    mount({ pane: 'reading' });
+    const box = host.querySelector<HTMLElement>('[aria-label="Preview of the reading page"]')!;
+    return [box.dataset.stacked, ...[...box.querySelectorAll('p')].map((p) => p.style.maxHeight)];
+  };
+  expect(sample(20, 1.6)).toEqual(['true', '3lh', '1lh']);
+  expect(sample(40, 1.6)).toEqual(['false', '2lh', '2lh']);
+  expect(sample(72, 3)).toEqual(['false', '1lh', '1lh']);
+  act(() => void useSettings.getState().revertPreset());
 });

@@ -33,6 +33,16 @@ function fieldYields(e: KeyboardEvent): boolean {
   if (e.altKey) return !/^(Backspace|Numpad\d)$/.test(e.code);
   return !EDITING_CODE.test(e.code);
 }
+/**
+ * A field saves what was typed when focus leaves it. Leave and return, so that a shortcut used from
+ * the field acts on the value typed there and never loses it (closing the book, one size larger).
+ */
+function commitDraft(e: KeyboardEvent): void {
+  const field = (e.target as Element | null)?.closest?.<HTMLElement>('input, textarea');
+  if (!field || !isEditing(field) || field.ownerDocument.activeElement !== field) return;
+  field.blur();
+  field.focus({ preventScroll: true });
+}
 /** Value controls: they take typing or arrows and keep focus after a pointer press. */
 const ENTRY =
   'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="slider"], [role="spinbutton"], [role="listbox"], [role="option"], [role="combobox"], [role="radiogroup"], [role="radio"]';
@@ -109,6 +119,7 @@ export function installKeyRouter(target: Window, options: RouterOptions): () => 
     for (const scope of SCOPE_PRIORITY.filter((s) => active.includes(s))) {
       for (const [action, chords] of Object.entries(map) as [ActionId, string[]][]) {
         if (!inScope(action, scope) || !chords.includes(chord)) continue;
+        if (action !== 'dismiss') commitDraft(e);
         if (options.handle(action, 'down', e)) {
           held.set(e.code, action);
           e.preventDefault();

@@ -6,6 +6,8 @@ import type { Settings } from '@contract/types';
 import defaults from '../../../contract/settings.defaults.json';
 
 const ipc = vi.hoisted(() => ({ invoke: vi.fn() }));
+const said = vi.hoisted(() => vi.fn());
+vi.mock('sonner', () => ({ toast: said, Toaster: () => null }));
 vi.mock('../../ipc/commands', () => ({ invoke: ipc.invoke }));
 
 import { useSettings } from '../../state/settingsStore';
@@ -225,4 +227,24 @@ it('Enter in the name dialog saves once: the press does not reach the button foc
   expect(await press(input, 'Enter')).toBe(true);
   expect(useSettings.getState().settings.presets.map((p) => p.name)).toContain('Evening');
   expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it('Enter in an emptied number field brings the value back and keeps focus in the field', async () => {
+  const size = () => q('input[aria-label="Text size value"]') as HTMLInputElement;
+  await type(size(), '');
+  await press(size(), 'Enter');
+  expect(size().value).toBe('20');
+  expect(document.activeElement).toBe(size());
+});
+
+it('says what a theme switch removed: only the colours, or everything', async () => {
+  const pick = (name: string) => act(async () => q(`button[aria-label="${name}"]`)!.click());
+  await act(async () =>
+    useSettings.getState().patchStyle({ font: { size: 26 }, colors: { background: '#112233' } }),
+  );
+  await pick('Light');
+  expect(said.mock.lastCall?.[0]).toBe('Switched to Light. Your custom colours were removed.');
+  await pick('Mine');
+  expect(said.mock.lastCall?.[0]).toBe('Switched to Mine. Your unsaved changes were discarded.');
+  await pick('Dark');
 });

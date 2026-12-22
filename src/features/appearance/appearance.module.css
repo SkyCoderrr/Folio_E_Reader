@@ -58,6 +58,32 @@
     max-width: 480px;
     margin-inline: auto;
   }
+  /* Themes and text size are in view at once, down to a 400 px high window (a 200 px sheet). */
+  .panel .section[data-first] {
+    padding-block: 6px;
+  }
+  .panel .section[data-first] > .heading {
+    display: none;
+  }
+  .panel .themeBlock {
+    flex-direction: row;
+    align-items: flex-start;
+  }
+  .panel .themes {
+    flex: 1;
+  }
+  .panel .themeActions {
+    flex: none;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .panel .swatch {
+    height: 36px;
+    font-size: 16px;
+  }
+  .panel .swatch::after {
+    bottom: var(--space-1);
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .panel,
@@ -165,7 +191,8 @@
   flex-direction: row;
   align-items: flex-start;
   justify-content: space-between;
-  gap: var(--space-3);
+  flex-wrap: wrap;
+  gap: 0 var(--space-3);
 }
 .field[data-inline] > .fieldHead {
   flex: 1;
@@ -208,6 +235,11 @@
 }
 
 /* Themes: each card shows its own colours and font, whatever the shell looks like. */
+.themeBlock {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
 .themes {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));

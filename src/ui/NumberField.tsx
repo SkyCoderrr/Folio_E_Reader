@@ -29,25 +29,27 @@ export function NumberField({
 }: NumberFieldProps) {
   const input = useRef<HTMLInputElement>(null);
   const typed = useRef(false);
-  // The draft lives inside the Base UI root: a new key is what discards it.
-  const [draft, setDraft] = useState({ key: 0, focus: false });
+  const focused = useRef(false);
+  // The draft lives inside the Base UI root: a new key is what discards it. That also replaces the
+  // input, so focus moves over to the new one when the old one had it.
+  const [draft, setDraft] = useState(0);
   useLayoutEffect(() => {
-    if (!draft.focus) return;
+    if (!focused.current) return;
     input.current?.focus({ preventScroll: true });
     input.current?.select();
   }, [draft]);
-  const discard = (focus: boolean) => {
+  const discard = () => {
     typed.current = false;
-    setDraft((d) => ({ key: d.key + 1, focus }));
+    setDraft((n) => n + 1);
   };
   return (
     <BaseNumber.Root
-      key={draft.key}
+      key={draft}
       {...rest}
       onValueCommitted={(v) => {
         typed.current = false;
         onCommit(v);
-        if (v === null) discard(false);
+        if (v === null) discard();
       }}
       className={clsx(styles.numGroup, className)}
     >
@@ -57,13 +59,19 @@ export function NumberField({
           aria-label={label}
           className={styles.input}
           style={unit ? { paddingRight: `calc(${unit.length * 0.7}ch + var(--space-4))` } : undefined}
+          onFocus={() => {
+            focused.current = true;
+          }}
+          onBlur={() => {
+            focused.current = false;
+          }}
           onChange={() => {
             typed.current = true;
           }}
           onKeyDown={(e) => {
             if (e.key === 'Escape' && typed.current) {
               e.preventDefault();
-              discard(true);
+              discard();
             } else if (e.key === 'Enter' && typed.current) {
               e.currentTarget.blur(); // commits
               e.currentTarget.focus({ preventScroll: true });

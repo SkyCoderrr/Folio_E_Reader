@@ -424,7 +424,13 @@
   padding: var(--space-4) 0;
 }
 
-/* ColorField */
+/* ColorField. No box of its own: beside a label the error takes a line under the whole row. */
+.colorField {
+  display: contents;
+}
+.colorField > .fieldError {
+  flex-basis: 100%;
+}
 .swatch {
   width: var(--control-h);
   height: var(--control-h);

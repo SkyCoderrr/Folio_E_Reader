@@ -128,22 +128,23 @@ export interface KeymapRow {
   defaults: string[];
 }
 
-/** Another action in the same scope already using `chord`, or null. */
-export function findConflict<T extends Pick<KeymapRow, 'actionId' | 'scope' | 'chords'>>(
+/**
+ * The other actions that use `chord` where `actionId` works. An app-wide action can meet several:
+ * the reader and the library each have their own Ctrl+F.
+ */
+export function findConflicts<T extends Pick<KeymapRow, 'actionId' | 'scope' | 'chords'>>(
   rows: readonly T[],
   actionId: string,
   chord: string,
-): T | null {
+): T[] {
   const me = rows.find((r) => r.actionId === actionId);
-  if (!me) return null;
+  if (!me) return [];
   const c = normalizeChord(chord);
-  return (
-    rows.find(
-      (r) =>
-        r.actionId !== actionId &&
-        (r.scope === me.scope || r.scope === 'app' || me.scope === 'app') &&
-        r.chords.some((x) => normalizeChord(x) === c),
-    ) ?? null
+  return rows.filter(
+    (r) =>
+      r.actionId !== actionId &&
+      (r.scope === me.scope || r.scope === 'app' || me.scope === 'app') &&
+      r.chords.some((x) => normalizeChord(x) === c),
   );
 }
 

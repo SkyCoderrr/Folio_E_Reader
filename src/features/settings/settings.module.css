@@ -173,14 +173,19 @@
   min-width: 0;
 }
 .preview {
-  max-height: 190px;
-  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: var(--space-5);
   padding: var(--space-4) var(--space-5);
   border-radius: var(--radius-lg);
   box-shadow: inset 0 0 0 1px var(--border-strong);
 }
+.preview[data-stacked='true'] {
+  grid-template-columns: minmax(0, 1fr);
+}
 .preview > p {
   margin: 0;
+  overflow: hidden;
 }
 .mono {
   font-family: var(--font-mono, ui-monospace, Consolas, monospace);

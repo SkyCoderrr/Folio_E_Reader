@@ -8,7 +8,7 @@ import {
   MAX_CHORDS_PER_ACTION,
   actionUsing,
   chordFromEvent,
-  findConflict,
+  findConflicts,
   formatChord,
   isReserved,
   normalizeChord,
@@ -51,6 +51,13 @@ const SCOPE_TITLES: Record<string, string> = {
   library: 'Library',
   app: 'App',
 };
+
+/** “Find in book” and “Search the library” */
+const names = (rows: KeymapEntry[]) =>
+  rows
+    .map((r) => `“${r.label}”`)
+    .join(', ')
+    .replace(/, (?=[^,]*$)/, ' and ');
 
 function Chip({ chord, onRemove, label }: { chord: string; onRemove?: () => void; label: string }) {
   return (
@@ -140,13 +147,13 @@ export function KeyboardPane(p: KeyboardPaneProps) {
       });
       return;
     }
-    const other = findConflict(p.keymap, actionId, chord);
-    if (other) {
+    const others = findConflicts(p.keymap, actionId, chord);
+    if (others.length) {
       setNotice({
         target: actionId,
-        text: `${formatChord(chord)} is already used by “${other.label}”.`,
+        text: `${formatChord(chord)} is already used by ${names(others)}.`,
         replace: () => {
-          take(other, chord);
+          take(others, [chord]);
           p.onRebind(actionId, [...row.chords, chord]);
         },
       });
@@ -156,17 +163,21 @@ export function KeyboardPane(p: KeyboardPaneProps) {
     p.onRebind(actionId, [...row.chords, chord]);
   }
 
-  const take = (from: KeymapEntry, chord: string) =>
-    p.onRebind(
-      from.actionId,
-      from.chords.filter((c) => normalizeChord(c) !== normalizeChord(chord)),
-    );
+  /** Frees the chords: one write for each action, which can hold several of them. */
+  const take = (from: Iterable<KeymapEntry>, chords: string[]) => {
+    const taken = new Set(chords.map(normalizeChord));
+    for (const row of from)
+      p.onRebind(
+        row.actionId,
+        row.chords.filter((c) => !taken.has(normalizeChord(c))),
+      );
+  };
 
   /** The defaults may have been given to other actions since: say so before taking them back. */
   function reset(row: KeymapEntry) {
     const taken = row.defaults.flatMap((chord) => {
-      const other = findConflict(p.keymap, row.actionId, chord);
-      return other ? [{ chord, other }] : [];
+      const others = findConflicts(p.keymap, row.actionId, chord);
+      return others.length ? [{ chord, others }] : [];
     });
     if (!taken.length) {
       setNotice(null);
@@ -175,16 +186,12 @@ export function KeyboardPane(p: KeyboardPaneProps) {
     }
     setNotice({
       target: row.actionId,
-      text: `The default ${taken.map((t) => `${formatChord(t.chord)} is now used by “${t.other.label}”`).join(', and ')}.`,
+      text: `The default ${taken.map((t) => `${formatChord(t.chord)} is now used by ${names(t.others)}`).join(', and ')}.`,
       replace: () => {
-        // One action can hold several of them: take all of its chords in one write.
-        for (const other of new Set(taken.map((t) => t.other)))
-          p.onRebind(
-            other.actionId,
-            other.chords.filter(
-              (c) => !taken.some((t) => t.other === other && normalizeChord(t.chord) === normalizeChord(c)),
-            ),
-          );
+        take(
+          new Set(taken.flatMap((t) => t.others)),
+          taken.map((t) => t.chord),
+        );
         p.onResetBinding(row.actionId);
       },
     });
@@ -288,7 +295,12 @@ export function KeyboardPane(p: KeyboardPaneProps) {
             <Button
               variant="ghost"
               className={styles.groupHeadAction}
-              onClick={p.onResetAllBindings}
+              onClick={() => {
+                // This button goes once everything has its default: on to the first shortcut.
+                root.current?.querySelector<HTMLElement>('[data-field-focus]')?.focus();
+                setNotice(null);
+                p.onResetAllBindings();
+              }}
             >
               Reset all to defaults
             </Button>
@@ -329,7 +341,7 @@ export function KeyboardPane(p: KeyboardPaneProps) {
                           onRemove={() => {
                             setNotice(null);
                             focusRow(r.actionId);
-                            take(r, c);
+                            take([r], [c]);
                           }}
                         />
                       ))}

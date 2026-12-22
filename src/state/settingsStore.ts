@@ -16,6 +16,15 @@ import {
 } from './appearance';
 export type { DeepPartial } from './appearance';
 export { useFonts } from './useFonts';
+/** What a theme change threw away. */
+export interface Discarded {
+  coloursOnly: boolean;
+  /** Puts it back with its theme; edits made since then stay on top. */
+  undo(): void;
+}
+/** A failed write is tried again after 2 s, then ever later, at least once a minute. */
+const RETRY_FIRST_MS = 2000;
+const RETRY_MAX_MS = 60000;
 export interface SettingsState {
   settings: Settings;
   loaded: boolean;
@@ -32,11 +41,11 @@ export interface SettingsState {
   resetStyleKey(path: string): void;
   isOverridden(path: string): boolean;
   isModified(): boolean;
-  /** Returns an undo when unsaved edits were discarded, else null. */
-  selectPreset(id: string): (() => void) | null;
+  /** Null when no unsaved edit was discarded. */
+  selectPreset(id: string): Discarded | null;
   saveAsPreset(name: string): string;
   updatePreset(): void;
-  revertPreset(): void;
+  revertPreset(): Discarded | null;
   renamePreset(id: string, name: string): void;
   deletePreset(id: string): () => void;
   setReader(partial: DeepPartial<Pick<Settings, 'reader' | 'layout' | 'scroll'>>): void;
@@ -89,6 +98,7 @@ export function createSettingsStore() {
   let pending: SettingsPatch = {};
   let backendRevision = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let retryMs = RETRY_FIRST_MS;
   let writing: Promise<void> | undefined;
   let loading: Promise<void> | undefined;
   let inFlightBase: Settings | undefined;
@@ -121,11 +131,11 @@ export function createSettingsStore() {
       set({ ...derived(settings), error, rejected });
       if (Object.keys(pending).length) schedule();
     };
-    const schedule = () => {
+    const schedule = (delay = 300) => {
       clearTimeout(timer);
       timer = setTimeout(() => {
         void flush(false).catch(() => undefined);
-      }, 300);
+      }, delay);
     };
     const flush = (drain = true): Promise<void> => {
       clearTimeout(timer);
@@ -145,6 +155,7 @@ export function createSettingsStore() {
               library: { ...settings.library, folder: acknowledged.library.folder },
             };
           acknowledged = settings;
+          retryMs = RETRY_FIRST_MS;
           // Edits made during IPC remain visible and will be sent next.
           const optimistic = complete(mergePatch(settings, pending));
           optimistic.styleOverrides = prune(
@@ -159,6 +170,8 @@ export function createSettingsStore() {
           if (paths) return rollBack(error, patch, paths);
           pending = diff(acknowledged, get().settings) as SettingsPatch;
           set({ error });
+          schedule(retryMs);
+          retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
           throw error;
         })
         .finally(() => {
@@ -177,6 +190,21 @@ export function createSettingsStore() {
       );
       set({ ...derived(settings), error: null, rejected });
       schedule();
+    };
+    /** Call before the change that throws `lost` away. */
+    const discarding = (lost: DeepPartial<ReadingStyle>): Discarded | null => {
+      const groups = Object.keys(lost);
+      if (!groups.length) return null;
+      const { activePresetId } = get().settings;
+      return {
+        coloursOnly: groups.every((group) => group === 'colors'),
+        undo: () => {
+          if (!get().presetsList.some((p) => p.id === activePresetId)) return;
+          const style = mergePatch(lost, get().settings.styleOverrides);
+          change({ activePresetId });
+          get().patchStyle(style);
+        },
+      };
     };
     const custom = (id: string) => {
       const preset = get().settings.presets.find((p) => p.id === id);
@@ -254,22 +282,17 @@ export function createSettingsStore() {
       selectPreset: (id) => {
         const next = get().presetsList.find((p) => p.id === id);
         if (!next) throw new Error('Unknown preset');
-        const { activePresetId, styleOverrides } = get().settings;
+        const { styleOverrides } = get().settings;
         // The built-in themes differ only in colour, so text size, font and spacing carry over
         // from one to the next. A saved theme is a whole look: it replaces everything.
         const { colors, ...typography } = styleOverrides;
         const carry = next.builtIn && activePreset(get().settings).builtIn;
-        const lost = carry ? colors : styleOverrides;
+        const discarded = discarding(carry ? (colors ? { colors } : {}) : styleOverrides);
         change({
           activePresetId: id,
           styleOverrides: carry && Object.keys(typography).length ? { colors: null } : null,
         });
-        if (!lost || !Object.keys(lost).length) return null;
-        return () => {
-          if (!get().presetsList.some((p) => p.id === activePresetId)) return;
-          change({ styleOverrides: null });
-          change({ activePresetId, styleOverrides });
-        };
+        return discarded;
       },
       saveAsPreset: (name) => {
         const id = `custom.${crypto.randomUUID()}`;
@@ -299,7 +322,11 @@ export function createSettingsStore() {
           styleOverrides: null,
         });
       },
-      revertPreset: () => change({ styleOverrides: null }),
+      revertPreset: () => {
+        const discarded = discarding(get().settings.styleOverrides);
+        change({ styleOverrides: null });
+        return discarded;
+      },
       renamePreset: (id, name) => {
         const preset = custom(id);
         const updated = { ...preset, name: nameFor(name, id), updatedAt: Date.now() };

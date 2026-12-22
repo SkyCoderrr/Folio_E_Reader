@@ -23,12 +23,15 @@ export function ResetDot({
         aria-label={`Reset ${label}`}
         data-reset=""
         onClick={(e) => {
-          e.currentTarget
-            .closest('[data-field]')
-            ?.querySelector<HTMLElement>(
-              '[data-field-focus], input, [tabindex="0"], button:not([data-reset]):not([tabindex="-1"])',
+          const field = e.currentTarget.closest('[data-field]');
+          // The marked control first: a selector list would give whichever comes first in the page,
+          // such as a button that the reset is about to remove.
+          (
+            field?.querySelector<HTMLElement>('[data-field-focus]') ??
+            field?.querySelector<HTMLElement>(
+              'input, [tabindex="0"], button:not([data-reset]):not([tabindex="-1"])',
             )
-            ?.focus({ preventScroll: true });
+          )?.focus({ preventScroll: true });
           onReset();
         }}
       />

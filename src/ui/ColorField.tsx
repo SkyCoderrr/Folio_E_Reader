@@ -24,7 +24,7 @@ export function ColorField({ label, value, onCommit }: ColorFieldProps) {
     } else setInvalid(true);
   };
   return (
-    <div>
+    <div className={styles.colorField}>
       <div className={styles.row}>
         <input
           type="color"
