@@ -68,3 +68,9 @@ it('measures broken XHTML as the reader shows it, not as the parser error page',
   expect(result?.tocFragmentOffsets['two#x']).toBe(3);
   expect(unload).toHaveBeenCalledOnce();
 });
+
+it('white space around a picture is not text', async () => {
+  const page = '<body>\n  <div>\n    <img src="x.png">\n  </div>\n</body>';
+  const book = source(vi.fn(async () => new DOMParser().parseFromString(page, 'text/html')));
+  expect((await measureEpubSections(book, cached, vi.fn(), () => false))?.sectionChars).toEqual([7, 0]);
+});

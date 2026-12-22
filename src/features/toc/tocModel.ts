@@ -236,7 +236,7 @@ export function classifyToc(
   const progress = Math.min(1, Math.max(0, Number.isFinite(pos.progress) ? pos.progress : 0));
   const span = cur.to - cur.from;
   const p = span > 0 ? Math.min(1, Math.max(0, (progress - cur.from) / span)) : 0;
-  const finished = cur.to >= 1 && progress >= 0.99995;
+  const finished = cur.to >= 1 && progress >= 1;
   const percent = finished ? 100 : Math.min(99, Math.round(p * 100));
   return { currentKey: cur.key, currentHref: cur.href, currentChapterKey: cur.chapterKey, percent };
 }

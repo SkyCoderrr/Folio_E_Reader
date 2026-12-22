@@ -25,7 +25,8 @@
         "progress": 0.2,
         "lastReadAt": 1794269100000,
         "charsPerMin": 300,
-        "finished": false
+        "finished": false,
+        "charsLeft": 12000
       }
     ],
     "totals": {

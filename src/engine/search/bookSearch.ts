@@ -9,7 +9,7 @@
 import type { Locator } from '@contract/types';
 import type { BookSource } from '../book/BookSource';
 import { readSection } from '../book/readSection';
-import { bookProgress } from '../renderers/flow/flowMath';
+import { beforeEnd, bookProgress, sectionWeights } from '../renderers/flow/flowMath';
 import { buildSectionText } from '../renderers/flow/sectionText';
 import { findNearestSnippet, makeSnippet, SNIPPET_CHARS } from '../renderers/flow/textOffsets';
 import { planTocAnchors, readTocOffsets, type AnchorPlan } from '../../features/toc/tocOffsets';
@@ -216,7 +216,7 @@ export class BookSearcher {
   #place(): Place {
     const { sections, toc } = this.#source;
     const chars = this.#chars();
-    const weights = chars?.length === sections.length ? chars : sections.map((s) => s.size);
+    const weights = chars?.length === sections.length ? sectionWeights(chars) : sections.map((s) => s.size);
     const spans = buildTocSpans(toc, {
       resolve: (href) => this.#source.resolveHref(href)?.index ?? null,
       weights,
@@ -234,11 +234,7 @@ export class BookSearcher {
   ): SearchHit {
     const { raw } = index;
     const { sectionIndex: section, charOffset: start, length } = match;
-    const progress = Math.min(
-      // 1 means "the end of the book" to the renderers, never "this line".
-      1 - Number.EPSILON,
-      bookProgress(weights, section, raw.length ? start / raw.length : 0),
-    );
+    const progress = beforeEnd(bookProgress(weights, section, raw.length ? start / raw.length : 0));
     // Renderers re-anchor to the snippet nearest to the offset. In repeated text ("哈哈哈哈…") that
     // can be a neighbour; the offset alone is exact, because this is the same file.
     const snippet = makeSnippet(raw.slice(start, Math.min(start + SNIPPET_CHARS * 2, limit)));

@@ -25,15 +25,14 @@ export function formatSpeed(charsPerMin: number | null, language?: string | null
 /**
  * ST-05: remaining reading time at `charsPerMin`, the speed over the latest 30 active minutes. The
  * reader footer, the library and the stats table all use that speed, so they agree. Null while it is
- * unknown (under 5 active minutes) or the length of the book is.
+ * unknown (under 5 active minutes) or the length of the book is, and where no text is left.
  */
 export function timeLeftMs(b: {
   charsPerMin: number | null;
-  progress: number;
-  totalChars: number | null;
+  charsLeft: number | null;
 }): number | null {
-  if (!b.charsPerMin || b.charsPerMin <= 0 || !b.totalChars) return null;
-  return (b.totalChars * (1 - Math.min(1, b.progress)) * 60_000) / b.charsPerMin;
+  if (!b.charsPerMin || b.charsPerMin <= 0 || !b.charsLeft) return null;
+  return (b.charsLeft * 60_000) / b.charsPerMin;
 }
 export function formatTimeLeft(ms: number | null): string {
   if (ms === null) return '—';

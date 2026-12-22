@@ -3,9 +3,11 @@ mod bookmarks;
 mod chapters;
 mod epub_chars;
 pub mod migrations;
+mod own_files;
 pub(crate) mod positions;
 mod repo;
 use crate::{contract::*, profile::Profile};
+pub(crate) use own_files::OwnFiles;
 pub use repo::NewBook;
 use rusqlite::Connection;
 use std::{
@@ -55,7 +57,7 @@ pub struct Database {
 impl Database {
     // Keep a persistent availability error so the shell/settings still start.
     pub fn open(profile: Profile, library: PathBuf) -> Self {
-        let connection = migrations::open(&profile.database);
+        let connection = migrations::open(&profile.database, &library);
         if let Err(e) = &connection {
             log::error!("database startup: {e}");
         }

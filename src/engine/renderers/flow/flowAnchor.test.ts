@@ -2,7 +2,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Locator } from '@contract/types';
 import type { CompiledStyle } from '../../style/types';
-import { captureAnchor, hrefPlacement, locatorAttempts, locatorOf, offsetPlacement, type LocatorBridge } from './flowAnchor';
+import { captureAnchor, hrefPlacement, isBookEnd, locatorAttempts, locatorOf, offsetPlacement, withoutFalseEnd, type LocatorBridge } from './flowAnchor';
+import { PICTURE_CHARS } from './flowMath';
 import type { FlowSlots } from './flowSlots';
 import type { SectionFrame } from './sectionFrame';
 import { buildSectionText, mediaAt } from './sectionText';
@@ -29,6 +30,42 @@ it('N1: progress is exactly 1 when the view is at the end of the book', () => {
   expect(loc.charOffset).toBe(5); // the position itself is unchanged
 });
 
+describe('a book that closes with pictures', () => {
+  const text: LocatorBridge = { sectionChars: () => [10_000, 0, 0, 0], cfiFromRange: (i) => `cfi:${i}` };
+  const page = new DOMParser().parseFromString('<body>\n  <img>\n</body>', 'text/html');
+  const view = { frameAt: () => ({ text: () => buildSectionText(page) }) } as unknown as Parameters<typeof locatorOf>[0];
+  const picture = (index: number, atEnd = false) => {
+    const range = page.createRange();
+    range.setStartBefore(page.querySelector('img')!);
+    return locatorOf(view, { index, range, viewportY: 0, fraction: 0 }, [1, 1, 1, 1], text, atEnd);
+  };
+
+  it('only its last screen is the end; each picture before it has a place of its own', () => {
+    const all = [1, 2, 3].map((i) => picture(i).progress);
+    expect(all[0]).toBeLessThan(0.995); // from there on a book counts as finished
+    expect(new Set(all).size).toBe(3);
+    expect(Math.max(...all)).toBeLessThan(1);
+    expect(picture(3, true)).toMatchObject({ progress: 1, cfi: null });
+    expect(isBookEnd(picture(3, true))).toBe(true);
+    // The progress bar reaches them as well.
+    expect(locatorAttempts({ ...picture(2), cfi: null, charOffset: 0 }, [1, 1, 1, 1], text)[0]!()![0]).toBe(2);
+  });
+
+  it('a picture that an older version saved at 100% is that picture; an end with text is the end', () => {
+    const old = { ...picture(1), progress: 1 };
+    expect(isBookEnd(old)).toBe(false);
+    expect(withoutFalseEnd(old)).toEqual({ ...old, progress: 1 - Number.EPSILON });
+    const last = { ...old, snippet: 'the last lines' };
+    expect(isBookEnd(last)).toBe(true);
+    expect(withoutFalseEnd(last)).toBe(last);
+  });
+
+  it('text read to its last character is not the end while something follows on the page', () => {
+    const loc = locatorOf(slots, { ...at(10), index: 0 }, [10], { sectionChars: () => [10] }, false);
+    expect(loc.progress).toBeLessThan(1);
+  });
+});
+
 it('without a live range the offset is estimated in chars and restored by position', () => {
   const loc = locatorOf(slots, { index: 2, range: null, viewportY: 0, fraction: 0.5 }, sizes, bridge(true), false);
   expect(loc).toMatchObject({ sectionIndex: 2, charOffset: 40, cfi: null, snippet: '' });
@@ -51,7 +88,8 @@ it('a chapter that could not be displayed is found again, not the one whose prog
   // A fraction of the book names the section that holds it, and how far into it.
   const f = { doc, text: () => buildSectionText(doc) } as unknown as SectionFrame;
   Range.prototype.getClientRects = () => [] as unknown as DOMRectList; // jsdom has no layout
-  const half = { ...failed, sectionIndex: 2, progress: 0.5 };
+  // (The empty chapter counts as a page: sectionWeights.)
+  const half = { ...failed, sectionIndex: 2, progress: (10 + PICTURE_CHARS + 35) / (10 + PICTURE_CHARS + 80) };
   const [index, place] = goesTo(half, empty);
   expect([index, place(f, 0)!.range!.startOffset]).toEqual([2, 4]);
 });

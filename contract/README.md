@@ -134,7 +134,9 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 ### 0.10.0 - 2026-12-22
 - Owner-authorised for the reader overhaul. New commands: `open_external_url`, `window_show_system_menu`, `app_take_open_files`, `book_set_finished`, `window_set_background` (45 commands). New events: `app://open-files`, `library://changed` (13 events). New reader actions: `search.open`, `history.back`, `history.forward`, `position.goto` (38 ids).
 - Behaviour change: a book is finished if and only if `finishedAt` is not null. `position_save` sets it only when progress crosses 0.995 and clears it when reading resumes below 0.95 (decision 22).
+- `library_remove` deletes only book files that Folio made itself, and lists the others in the new `keptFiles`. A folder move leaves them in place.
 - The single-instance handoff also carries `.epub`/`.txt` paths. No new error codes. Settings schema stays 1.
+- `stats_query` books carry `charsLeft`, the text after the saved position; time left no longer mixes `progress` with `totalChars`.
 - TXT: `TxtSection.continued` (present only when true), four more `TxtEncoding` values (`euc-jp`, `windows-1251`, `koi8-r`, `windows-1250`), `detectedEncoding` is what Auto picks even while an encoding is forced, `lang` can be `ja`, `ko`, `ru` or `und`. `txt_prepare` moves saved positions, bookmarks and read marks to newly prepared pages, so read them after it. A new binary file named `.txt` fails at import with `TXT_DECODE_FAILED`. New default `txt.chapterRegex`; a settings file that still holds the old default gets the new one on load. DB schema 4 (migration 004, book_prefs rebuilt with its rows).
 
 ### 0.11.0 - 2026-12-22

@@ -32,7 +32,7 @@ fn book(db: &Database) -> BookRecord {
         file_name: "original.txt".into(),
         file_size: 4,
         cover: false,
-        metadata: json!({}),
+        metadata: json!({"ownFiles":[db.library_dir().join(format!("{ID}.txt"))]}),
     })
     .unwrap()
 }
@@ -428,4 +428,82 @@ fn database_constraints_reject_non_object_json_and_unsafe_persisted_numbers() {
     })
     .unwrap();
     assert_eq!(db.get(ID).unwrap_err().code, ErrorCode::DbError);
+}
+/// A profile as version 1 left it, with one book whose file is in `library`.
+fn version_1(p: &Profile, library: &std::path::Path) -> std::path::PathBuf {
+    let c = Connection::open(&p.database).unwrap();
+    for sql in [
+        include_str!("../src/db/001_initial.sql"),
+        include_str!("../src/db/002_chapter_read.sql"),
+        include_str!("../src/db/003_epub_section_chars.sql"),
+    ] {
+        c.execute_batch(sql).unwrap();
+    }
+    c.execute(
+        "INSERT INTO books(id,format,title,file_name,file_rel_path,file_size,added_at,meta_json) VALUES (?1,'txt','Title','title.txt',?2,4,0,'{\"series\":\"Kept\"}')",
+        [ID, &format!("{ID}.txt")],
+    )
+    .unwrap();
+    fs::create_dir_all(library).unwrap();
+    let file = library.join(format!("{ID}.txt"));
+    fs::write(&file, "test").unwrap();
+    file
+}
+#[test]
+fn removing_a_book_of_version_1_deletes_the_file_that_version_1_made() {
+    let (_temp, p) = profile();
+    let library = p.default_library(|| panic!("Documents")).unwrap();
+    let file = version_1(&p, &library);
+    let neighbour = library.join("notes.txt");
+    fs::write(&neighbour, "mine").unwrap();
+    drop(Database::open(p.clone(), library.clone()));
+    // Also when the upgrade was in an earlier run.
+    let db = Database::open(p, library);
+    let series: String = db
+        .with(|c| {
+            c.query_row("SELECT meta_json->>'$.series' FROM books", [], |r| r.get(0))
+                .map_err(db_error)
+        })
+        .unwrap();
+    assert_eq!(series, "Kept");
+    let result = db.remove(&[ID.into()]).unwrap();
+    assert!(result.kept_files.is_empty() && result.file_errors.is_empty());
+    assert!(!file.exists() && neighbour.exists());
+}
+#[test]
+fn a_library_that_is_away_during_the_upgrade_is_recorded_too() {
+    let (temp, p) = profile();
+    let library = p.default_library(|| panic!("Documents")).unwrap();
+    let file = version_1(&p, &library);
+    let away = temp.path().join("away");
+    fs::rename(&library, &away).unwrap();
+    let db = Database::open(p, library.clone());
+    fs::rename(&away, &library).unwrap();
+    assert!(db.remove(&[ID.into()]).unwrap().kept_files.is_empty());
+    assert!(!file.exists());
+}
+#[test]
+fn a_file_that_appears_after_the_upgrade_is_not_taken_for_folios() {
+    let (_temp, p) = profile();
+    let library = p.default_library(|| panic!("Documents")).unwrap();
+    let file = version_1(&p, &library);
+    fs::remove_file(&file).unwrap();
+    let db = Database::open(p, library);
+    fs::write(&file, "test").unwrap();
+    assert_eq!(db.remove(&[ID.into()]).unwrap().kept_files.len(), 1);
+    assert!(file.exists());
+}
+#[test]
+fn books_of_the_current_schema_without_a_record_stay_unrecorded() {
+    let (_temp, p) = profile();
+    let library = p.default_library(|| panic!("Documents")).unwrap();
+    let file = version_1(&p, &library);
+    // Upgraded by an unreleased build, which may have taken over a file that it found.
+    Connection::open(&p.database)
+        .unwrap()
+        .execute_batch(include_str!("../src/db/004_txt_encodings.sql"))
+        .unwrap();
+    let db = Database::open(p, library);
+    assert_eq!(db.remove(&[ID.into()]).unwrap().kept_files.len(), 1);
+    assert!(file.exists());
 }

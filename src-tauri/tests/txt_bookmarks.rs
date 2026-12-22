@@ -540,6 +540,131 @@ fn places_from_the_first_generator_are_carried_over() {
     let chapters = db.txt_prepare(ID, &st).unwrap();
     shows(&chapters, &db.position_get(ID).unwrap().unwrap(), reading);
 }
+/// Regularly wrapped lines without an end of a sentence, 40 characters each. Some start alike.
+fn wrapped(same: &[usize]) -> Vec<String> {
+    (1..=2200)
+        .map(|n| {
+            let start = if same.contains(&n) {
+                "the same words begin more than one line".to_owned()
+            } else {
+                format!("line {n:04} goes on and on without any stop")
+            };
+            format!("{start:x<40}")[..40].to_owned()
+        })
+        .collect()
+}
+fn between_chapters(lines: &[String]) -> String {
+    format!("Chapter 1\n{}\nChapter 2\nend\n", lines.join("\n"))
+}
+/// What the reader saved at a character of the only long section of a page.
+fn saved(text: &str, page: &str, at: usize) -> serde_json::Value {
+    let chars = text.find("Chapter 2").unwrap();
+    json!({"sectionIndex":0,"cfi":null,"charOffset":at,"globalCharOffset":at,
+        "progress":chars as f64 * (at as f64 / page.len() as f64) / text.len() as f64,
+        "snippet":page[at..at + 32].trim()})
+}
+/// The line at the top of a place, counted from 1.
+fn line_at(manifest: &TxtManifest, locator: &Locator, lines: &[String]) -> usize {
+    let page = page(manifest, locator.section_index as usize);
+    let ink = |s: &str| s.chars().filter(|c| !c.is_whitespace()).count();
+    let mut before = ink(&page[..locator.char_offset as usize]) - ink("Chapter 1");
+    let mut line = 0;
+    while before > 0 {
+        before -= ink(&lines[line]);
+        line += 1;
+    }
+    line + 1
+}
+#[test]
+fn places_from_line_mode_do_not_move_to_an_earlier_line_that_starts_alike() {
+    let lines = wrapped(&[2001, 2051]);
+    let text = between_chapters(&lines);
+    let page = format!("Chapter 1{}", lines.concat());
+    let place = saved(&text, &page, 9 + 2050 * 40);
+    // The mode may have been changed after the last opening with version 1.
+    for now in ["line", "auto", "blank"] {
+        let (_t, db) = database(&text);
+        db.bookmark_add(ID, place.clone(), None, None).unwrap();
+        db.txt_prefs_set(ID, json!({"paragraphMode":now})).unwrap();
+        let manifest = db.txt_prepare(ID, &settings()).unwrap();
+        let mark = &db.bookmarks_list(ID).unwrap()[0].locator;
+        assert_eq!(line_at(&manifest, mark, &lines), 2051, "{now}");
+    }
+}
+#[test]
+fn places_from_joined_lines_do_not_move_to_another_line_that_starts_alike() {
+    let lines = wrapped(&[2001, 2050]);
+    let text = between_chapters(&lines);
+    let page = format!("Chapter 1{}", lines.join(" "));
+    let place = saved(&text, &page, 9 + 2000 * 41);
+    for now in ["line", "auto", "blank"] {
+        let (_t, db) = database(&text);
+        db.position_save(ID, place.clone()).unwrap();
+        db.txt_prefs_set(ID, json!({"paragraphMode":now})).unwrap();
+        let manifest = db.txt_prepare(ID, &settings()).unwrap();
+        let at = db.position_get(ID).unwrap().unwrap();
+        assert_eq!(line_at(&manifest, &at, &lines), 2001, "{now}");
+    }
+}
+#[test]
+fn places_in_a_part_without_a_heading_stay_at_their_line() {
+    let lines = wrapped(&[891, 901]);
+    let text = lines.join("\n");
+    // Version 1 cut a text without blank lines every 20,000 characters, also inside a line, and
+    // its pages began with a title that the text does not have.
+    let (start, chars) = (20_000, 20_000);
+    let shown = |to: usize| text[start..to].replace('\n', "").len();
+    let (at, length) = (6 + shown(900 * 41), 6 + shown(start + chars));
+    let place = json!({"sectionIndex":1,"cfi":null,"charOffset":at,"globalCharOffset":start + at,
+        "progress":(start as f64 + chars as f64 * (at as f64 / length as f64)) / text.len() as f64,
+        "snippet":lines[900][..32].trim()});
+    let (_t, db) = database(&text);
+    db.position_save(ID, place).unwrap();
+    db.txt_prefs_set(ID, json!({"paragraphMode":"line"}))
+        .unwrap();
+    let manifest = db.txt_prepare(ID, &settings()).unwrap();
+    let at = db.position_get(ID).unwrap().unwrap();
+    let section = &manifest.sections[at.section_index as usize];
+    let page = page(&manifest, at.section_index as usize);
+    let above = &page[section.title.len()..at.char_offset as usize];
+    let before = text[..section.start_char as usize].replace('\n', "");
+    assert_eq!((before.len() + above.len()) / 40 + 1, 901);
+}
+#[test]
+fn places_stay_at_their_line_through_every_paragraph_mode() {
+    let marks: Vec<usize> = (1..44).map(|n| n * 50 + 1).collect();
+    let lines = wrapped(&marks);
+    let text = between_chapters(&lines);
+    let (_t, db) = database(&text);
+    let mut st = settings();
+    let read_in = |mode: &str, encoding: &str, st: &TxtSettings| {
+        db.txt_prefs_set(ID, json!({"paragraphMode":mode,"encoding":encoding}))
+            .unwrap();
+        db.txt_prepare(ID, st).unwrap()
+    };
+    read_in("line", "auto", &st);
+    let page = format!("Chapter 1{}", lines.concat());
+    for line in &marks {
+        db.bookmark_add(ID, saved(&text, &page, 9 + (line - 1) * 40), None, None)
+            .unwrap();
+    }
+    let check = |manifest: &TxtManifest, what: &str| {
+        let found: Vec<usize> = db
+            .bookmarks_list(ID)
+            .unwrap()
+            .iter()
+            .map(|b| line_at(manifest, &b.locator, &lines))
+            .collect();
+        assert_eq!(found, marks, "{what}");
+    };
+    for mode in ["auto", "line", "blank", "line", "auto"] {
+        check(&read_in(mode, "auto", &st), mode);
+    }
+    // Another encoding, other rules meanwhile, and back.
+    read_in("auto", "utf-16le", &st);
+    st.chapter_regex = "^Chapter [0-9]$".into();
+    check(&read_in("line", "auto", &st), "after another encoding");
+}
 /// Where version 1 cut a text without headings: at the blank line before a paragraph.
 fn first_generator_parts(text: &str, chunk: u64) -> Vec<u64> {
     let (mut starts, mut count, mut at) = (vec![0], 0, 0);

@@ -18,6 +18,7 @@ import {
   isBookEnd,
   hrefPlacement,
   locatorAttempts,
+  anchorCfi,
   locatorOf,
   restoreTarget,
   textAnchorOf,
@@ -100,6 +101,8 @@ export class FlowRenderer implements Renderer {
   #motion = new ScrollAnimation(this);
   #section = -1;
   #lastKey = '';
+  /** Whether the view was at the end of the book when it was last reported; null before that. */
+  #lastEnd: boolean | null = null;
   #settlePending = false;
   #held: Held | null = null;
   #budget = 0;
@@ -135,7 +138,10 @@ export class FlowRenderer implements Renderer {
         onPress: (f) => slots.clearSelections(f),
       },
       onSectionReady: (f) => this.#onSectionReady(f),
-      onLayoutChanged: () => this.#scheduleUpdate(),
+      onLayoutChanged: () => {
+        this.#scheduleUpdate();
+        this.#checkEnd();
+      },
       onAnchored: (from, to) => {
         if (this.#held && at(from, this.#held.top)) this.#held.top = to;
       },
@@ -197,7 +203,8 @@ export class FlowRenderer implements Renderer {
     return Math.abs(y - slots.scroller.scrollTop) / step;
   }
   isAtEnd(): boolean {
-    return this.getScrollTop() >= this.#endTop() - END_TOLERANCE_PX;
+    const top = this.getScrollTop();
+    return top >= this.#endTop() - END_TOLERANCE_PX && this.#estimatedBelow(top) < 0;
   }
 
   getLocator(): Locator {
@@ -214,6 +221,9 @@ export class FlowRenderer implements Renderer {
       };
     }
     return this.#locator(slots, this.#anchor(slots, style));
+  }
+  getAnchorCfi(): string | null {
+    return this.#slots && this.#style && anchorCfi(this.#anchor(this.#slots, this.#style), this.#opts.locatorBridge);
   }
 
   /** Immediate scroll; sub-pixel remainders are accumulated so slow auto-scroll still moves. */
@@ -330,6 +340,37 @@ export class FlowRenderer implements Renderer {
     const slots = this.#slots;
     return slots ? Math.max(0, slots.layout.textEnd - slots.scroller.clientHeight) : 0;
   }
+  /**
+   * The last section from track y on whose height is only an estimate, -1 when all are known. Where
+   * there is one, the end of the book can be further down (a picture is estimated as a few lines).
+   */
+  #estimatedBelow(y: number): number {
+    const layout = this.#slots?.layout;
+    if (!layout) return -1;
+    let i = layout.count - 1;
+    for (const first = layout.indexAt(y); i >= first; i--) if (!layout.isMeasured(i)) return i;
+    return -1;
+  }
+  /** Loads what shares the last screen, so that #endTop is right. False: superseded meanwhile. */
+  async #measureEnd(): Promise<boolean> {
+    const slots = this.#slots;
+    if (!slots) return false;
+    let i = this.#estimatedBelow(this.#endTop());
+    if (i < 0) return true;
+    const token = ++this.#nav;
+    while (i >= 0) {
+      this.#pin(i, 1);
+      try {
+        await slots.ensureMounted(i, Math.max(this.#budget, this.#opts.maxMounted));
+      } finally {
+        this.#pin(i, -1);
+      }
+      if (token !== this.#nav || this.#slots !== slots) return false;
+      if (!slots.layout.isMeasured(i)) break;
+      i = this.#estimatedBelow(this.#endTop());
+    }
+    return true;
+  }
   getViewportHeight(): number {
     return this.#slots?.scroller.clientHeight ?? 0;
   }
@@ -369,6 +410,7 @@ export class FlowRenderer implements Renderer {
     // The first section's start is the top of the book and the last section's end is its bottom
     // (the track's trailing padding included), so Ctrl+End really is the end of the book (N1).
     const bookEnd = edge === 'end' && i === n - 1;
+    if (bookEnd && this.#estimatedBelow(this.#endTop()) >= 0 && !(await this.#measureEnd())) return;
     const slots = this.#slots;
     if (slots?.frameAt(i)) {
       const top = slots.layout.contentTop(i);
@@ -466,6 +508,12 @@ export class FlowRenderer implements Renderer {
     if (this.#held?.anchor.index === f.index && !this.#held.anchor.range) this.#held = null;
     if (f.doc) this.#emit('load', { index: f.index, doc: f.doc });
     if (this.#settlePending) this.#onSettle();
+    this.#checkEnd();
+  }
+
+  /** Real heights moved the end of the book under a resting view: that is a new position (N1). */
+  #checkEnd(): void {
+    if (this.#lastEnd !== null && this.isAtEnd() !== this.#lastEnd) this.#onScroll();
   }
 
   /**
@@ -515,6 +563,7 @@ export class FlowRenderer implements Renderer {
     // even when the first character on screen stays the same. So are a picture and the text below
     // it, which share a char offset and differ in the CFI only.
     const key = `${locator.sectionIndex}:${locator.charOffset}:${locator.cfi ?? ''}:${a.range ? 1 : 0}:${locator.progress === 1}`;
+    this.#lastEnd = this.isAtEnd();
     if (reason === 'scroll' && key === this.#lastKey) return;
     this.#lastKey = key;
     this.#emit('relocate', { locator, reason });
@@ -522,6 +571,7 @@ export class FlowRenderer implements Renderer {
 
   async #goToLocator(loc: Locator, reason: RelocateReason): Promise<boolean> {
     if (isBookEnd(loc) && this.sectionCount > 0) {
+      if (!(await this.#measureEnd())) return true; // superseded
       await this.#goToEdge(this.sectionCount - 1, 'end', reason);
       // A last short section that was scrolled to its start shows the end of the book as well.
       if (!(loc.sectionIndex < this.sectionCount && this.#slots && this.#startY(loc.sectionIndex) > this.#endTop() + END_TOLERANCE_PX))
