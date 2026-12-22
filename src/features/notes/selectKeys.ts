@@ -13,6 +13,7 @@ import {
 } from '../../engine/renderers/flow/sectionText';
 import { spanRange, type TextPoint } from '../../engine/search';
 import { readingRuns } from '../../engine/search/sectionIndex';
+import { pageBox } from './beside';
 
 /** A section that is mounted. */
 export interface KeySection {
@@ -100,8 +101,8 @@ export function selectWithKeys(surface: HTMLElement, on: SelectKeysHooks): () =>
       bottom: top + r.bottom,
     };
   };
-  const onPage = ({ box }: Seen) => {
-    const page = surface.getBoundingClientRect();
+  const onPage = ({ box, section }: Seen) => {
+    const page = pageBox(surface, section.iframe);
     const middle = (box.left + box.right) / 2;
     return (
       middle >= page.left &&
@@ -211,7 +212,7 @@ export function selectWithKeys(surface: HTMLElement, on: SelectKeysHooks): () =>
     const section = on.sections().find((s) => {
       const range = selection(s.doc)?.getRangeAt(0);
       if (!range) return false;
-      const page = surface.getBoundingClientRect();
+      const page = pageBox(surface, s.iframe);
       const { left, top } = s.iframe.getBoundingClientRect();
       return Array.from(range.getClientRects()).some(
         (r) =>

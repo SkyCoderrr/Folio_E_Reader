@@ -27,8 +27,8 @@ let sections: KeySection[];
 let stop: () => void;
 const taken = vi.fn(() => false);
 const onChange = vi.fn();
-function mount(index: number, body: string, top: number) {
-  const iframe = surface.appendChild(document.createElement('iframe'));
+function mount(index: number, body: string, top: number, page = surface) {
+  const iframe = page.appendChild(document.createElement('iframe'));
   const doc = iframe.contentDocument!;
   doc.body.innerHTML = body;
   doc.defaultView!.focus = () => undefined;
@@ -113,6 +113,18 @@ describe('selecting with the keyboard', () => {
     expect(selected()).toEqual(['Alice was']);
     press('ArrowRight');
     expect(selected()).toEqual(['very']);
+  });
+  it('stays on the page where the next column is only cut off beside it', () => {
+    const page = document.createElement('div');
+    surface.replaceChildren(page);
+    page.getBoundingClientRect = () => ({ left: 0, top: 0, right: 115, bottom: 80 }) as DOMRect;
+    sections = [];
+    mount(0, '<p>cut off above</p><p>Alice was very</p>', -20, page);
+    press('ArrowRight', { shiftKey: true });
+    press('ArrowRight');
+    expect(selected()).toEqual(['was']);
+    press('ArrowRight'); // its middle is past the edge
+    expect(selected()).toEqual(['was']);
   });
   it('drops it with Escape, and then Escape and the arrows are the reader’s again', () => {
     press('ArrowRight', { shiftKey: true });

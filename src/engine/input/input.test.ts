@@ -616,6 +616,7 @@ describe('scoped key router', () => {
     expect(paging['page.next']).toEqual(['PageDown', 'ArrowRight']);
     expect(paging['font.reset']).toEqual(['Space']);
     expect(effectiveKeymap()['annotation.note']).toEqual(['Ctrl+Shift+N']);
+    expect(effectiveKeymap()['notes.show']).toEqual(['N']);
   });
   it('releases held arrows even when focus moves to an input', () => {
     const r = setup();

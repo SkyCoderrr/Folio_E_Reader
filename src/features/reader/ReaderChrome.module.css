@@ -8,7 +8,7 @@
   position: relative;
   width: 100%;
   height: 100dvh;
-  overflow: hidden;
+  overflow: clip;
   background: var(--page-bg);
   color: var(--page-text);
 }
@@ -16,7 +16,9 @@
 .reading {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  /* Not `hidden`: the browser scrolls such a box, with the closed panels beside it, to show the end
+     of a selection that goes past the page. */
+  overflow: clip;
   background: var(--page-bg);
   color: var(--page-text);
 }

@@ -14,6 +14,21 @@ export interface Spot {
   side: 'above' | 'below' | 'right' | 'left' | 'over';
 }
 
+/**
+ * What can be seen of a section: the box its frame stands in cuts off the columns of other pages,
+ * the reading surface what is scrolled away.
+ */
+export function pageBox(surface: HTMLElement, iframe: HTMLIFrameElement): Box {
+  const page = surface.getBoundingClientRect();
+  const box = (iframe.parentElement ?? surface).getBoundingClientRect();
+  return {
+    left: Math.max(page.left, box.left),
+    top: Math.max(page.top, box.top),
+    right: Math.min(page.right, box.right),
+    bottom: Math.min(page.bottom, box.bottom),
+  };
+}
+
 const GAP_PX = 10;
 /** Between the thing and a line of the passage, at the least. */
 const AIR_PX = 4;

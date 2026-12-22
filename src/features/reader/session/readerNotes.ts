@@ -44,7 +44,7 @@ import {
 } from '../../../engine/renderers/flow/sectionText';
 import { spanRange, type TextPoint, type TextSpan } from '../../../engine/search';
 import { NOTE_MAX, QUOTE_MAX } from '../../../ipc/annotationLimits';
-import type { Box } from '../../notes/beside';
+import { pageBox, type Box } from '../../notes/beside';
 import { noteEditor } from '../../notes/noteEditor';
 import {
   failed,
@@ -634,7 +634,7 @@ export class ReaderNotes {
   /** The lines of a passage that are on screen. */
   #linesOf({ range, iframe }: Marked): Box[] {
     const frame = iframe.getBoundingClientRect();
-    const page = this.#surface.getBoundingClientRect();
+    const page = pageBox(this.#surface, iframe);
     return Array.from(range.getClientRects?.() ?? []) // not in jsdom
       .map((r) => ({
         left: Math.max(page.left, frame.left + r.left),

@@ -7,7 +7,7 @@ import { useSettings } from '../../../state/settingsStore';
 import { ReaderSession } from './ReaderSession';
 
 /** What the session makes of page turns, from the renderer's report to the saved reading session. */
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(), events: new Map<string, (e: unknown) => void>() }));
+const mocks = vi.hoisted(() => ({ invoke: vi.fn(), goTo: vi.fn(async () => undefined), events: new Map<string, (e: unknown) => void>() }));
 vi.mock('../../../ipc/commands', async (original) => ({
   ...(await original<typeof import('../../../ipc/commands')>()),
   invoke: mocks.invoke,
@@ -35,6 +35,7 @@ vi.mock('../../../engine/renderers/createRenderer', async (original) => ({
         kind: 'paged',
         sectionCount: 2,
         mount: async () => undefined,
+        goTo: mocks.goTo,
         on: (name: string, cb: (e: unknown) => void) => {
           mocks.events.set(name, cb);
           return () => undefined;
@@ -96,4 +97,25 @@ it('counts neither pages flipped through nor several pages at once', async () =>
   mocks.invoke.mockClear();
   mocks.events.get('relocate')!({ locator: at(0), reason: 'goto' });
   expect(await counted(4300, 25_000)).toBe(0);
+});
+it('goes to a highlight only once its place is known, and not when the reader went elsewhere', async () => {
+  const found = { ...at(0), sectionIndex: 1, charOffset: 40 };
+  let tell = (_: Locator | null) => {};
+  vi.spyOn(session.notes, 'locatorOf').mockReturnValue(null);
+  vi.spyOn(session.notes, 'whenPlaced').mockImplementation(() => new Promise((done) => (tell = done)));
+  mocks.goTo.mockClear();
+  session.openNote('1');
+  await vi.advanceTimersByTimeAsync(50);
+  expect(mocks.goTo).not.toHaveBeenCalled();
+  tell(found);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(mocks.goTo).toHaveBeenCalledOnce();
+  expect(mocks.goTo.mock.lastCall).toMatchObject([found]);
+  session.openNote('1');
+  session.goToProgress(0.5);
+  await vi.advanceTimersByTimeAsync(50);
+  mocks.goTo.mockClear();
+  tell(found);
+  await vi.advanceTimersByTimeAsync(50);
+  expect(mocks.goTo).not.toHaveBeenCalled();
 });
