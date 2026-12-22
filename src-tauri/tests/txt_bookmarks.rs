@@ -572,6 +572,87 @@ fn position_keeps_its_share_when_the_encoding_changes() {
     assert!(novel(40).contains(position.snippet.split('。').next().unwrap()));
 }
 #[test]
+fn trying_another_encoding_and_going_back_restores_every_place() {
+    let text = novel(40);
+    let (_t, db) = database(&text);
+    let mut st = TxtSettings {
+        chapter_regex: CHAPTERS.into(),
+        ..settings()
+    };
+    let read_in = |encoding: &str, st: &TxtSettings| {
+        db.txt_prefs_set(ID, json!({"encoding":encoding})).unwrap();
+        db.txt_prepare(ID, st).unwrap()
+    };
+    let right = read_in("auto", &st);
+    let (reading, marked) = ("第31天，记号31之7。", "第9天，记号9之59。");
+    db.position_save(ID, place(&right, reading)).unwrap();
+    let title = Some("〈9〉 起点".to_string());
+    db.bookmark_add(ID, place(&right, marked), title, Some(marked.into()))
+        .unwrap();
+    db.bookmark_add(ID, place(&right, reading), None, None)
+        .unwrap();
+    // The last page: progress 1, whatever its first line is.
+    let mut end = place(&right, "第40天，记号40之58。");
+    end["progress"] = json!(1.0);
+    db.bookmark_add(ID, end, None, None).unwrap();
+    let position = db.position_get(ID).unwrap().unwrap();
+    let marks = db.bookmarks_list(ID).unwrap();
+
+    let garbled = read_in("windows-1252", &st);
+    let guess = db.position_get(ID).unwrap().unwrap();
+    assert!((guess.progress - position.progress).abs() < 0.001);
+    let guesses = db.bookmarks_list(ID).unwrap();
+    assert_ne!(guesses[0].snippet, marks[0].snippet);
+    assert!(
+        guesses[2].locator.global_char_offset.unwrap() < garbled.total_chars,
+        "the first line of the last page, not the end"
+    );
+    // The reader saves its place again as laid out now, a little before the guess.
+    let mut resaved = serde_json::to_value(&guess).unwrap();
+    resaved["charOffset"] = json!(guess.char_offset - 90);
+    resaved["globalCharOffset"] = json!(guess.global_char_offset.unwrap() - 90);
+    db.position_save(ID, resaved).unwrap();
+    // Another wrong one, another way to split, and back.
+    read_in("big5", &st);
+    st.chapter_regex = settings().chapter_regex;
+    read_in("big5", &st);
+    st.chapter_regex = CHAPTERS.into();
+    assert_eq!(read_in("auto", &st), right);
+    let restored = db.position_get(ID).unwrap().unwrap();
+    assert!((restored.progress - position.progress).abs() < 1e-15);
+    assert_eq!(db.get(ID).unwrap().progress, restored.progress);
+    shows(&right, &restored, reading);
+    assert_eq!(restored.snippet, position.snippet);
+    let mut back = db.bookmarks_list(ID).unwrap();
+    for (mark, before) in back.iter_mut().zip(&marks) {
+        // JSON can lose the last bit of a fraction.
+        assert!((mark.progress - before.progress).abs() < 1e-15);
+        mark.progress = before.progress;
+        mark.locator.progress = before.locator.progress;
+    }
+    assert_eq!(back, marks);
+
+    // Back with another split: the same text, in the new pages.
+    read_in("windows-1252", &st);
+    st.chapter_regex = settings().chapter_regex;
+    let parts = read_in("auto", &st);
+    shows(&parts, &db.position_get(ID).unwrap().unwrap(), reading);
+    let first = &db.bookmarks_list(ID).unwrap()[0];
+    shows(&parts, &first.locator, marked);
+    assert_eq!(first.snippet.as_deref(), Some(marked));
+
+    // Reading on in the other encoding counts. The old place does not come back.
+    let garbled = read_in("windows-1252", &st);
+    let far = garbled.total_chars / 10;
+    db.position_save(ID, json!({"sectionIndex":0,"cfi":null,"charOffset":far,"globalCharOffset":far,"progress":0.1,"snippet":"x"}))
+        .unwrap();
+    read_in("auto", &st);
+    let position = db.position_get(ID).unwrap().unwrap();
+    assert!((position.progress - 0.1).abs() < 0.02);
+    // The bookmarks are still where they were set.
+    shows(&parts, &db.bookmarks_list(ID).unwrap()[0].locator, marked);
+}
+#[test]
 fn a_page_name_that_is_not_a_plain_file_is_rebuilt() {
     let (_t, db) = database(&novel(3));
     let st = TxtSettings {

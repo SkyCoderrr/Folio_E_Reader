@@ -79,12 +79,11 @@ impl Prepared<'_> {
             .map(|w| from + w[0].0)
             .min_by_key(|at| at.abs_diff(near))
     }
-    /// Moves a locator to these pages. `old_total` is set when the text itself was read in another
-    /// encoding: then only the relative position means anything.
-    pub fn relocate(&self, old: &Locator, old_total: Option<u64>) -> Option<Locator> {
+    /// Moves a locator to these pages. `share` is set when the text itself was read in another
+    /// encoding: then only how far into the text the place is means anything.
+    pub fn relocate(&self, old: &Locator, share: Option<f64>) -> Option<Locator> {
         let global = old.global_char_offset?;
-        let byte = if let Some(old_total) = old_total {
-            let share = global.min(old_total) as f64 / old_total.max(1) as f64;
+        let byte = if let Some(share) = share {
             self.byte_at((share * self.total as f64) as u64)
         } else {
             let start = self.byte_at(global.saturating_sub(old.char_offset));

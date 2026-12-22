@@ -4,6 +4,7 @@ pub mod decode;
 pub mod html;
 pub mod language;
 pub mod paragraphs;
+mod places;
 pub mod split;
 use crate::{
     contract::*,

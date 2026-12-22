@@ -56,7 +56,7 @@ it('lists a chapter in several sections once', () => {
     },
     { title: 'Book' },
   );
-  expect(book.sections).toHaveLength(3);
+  expect(book.sections.map((s) => !!s.continued)).toEqual([false, true, false]);
   expect(book.toc.map((t) => [t.label, book.resolveHref(t.href)?.index])).toEqual([
     ['第一章', 0],
     ['第二章', 2],

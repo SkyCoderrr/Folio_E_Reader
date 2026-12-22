@@ -37,6 +37,7 @@ export function txtSource(manifest: TxtManifest, metadata: BookMetadata): BookSo
       id: `s${entry.index}.html`,
       linear: true,
       size: entry.chars,
+      continued: entry.continued,
       async load() {
         check();
         refs++;

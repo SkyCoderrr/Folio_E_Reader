@@ -36,7 +36,7 @@ fn validate_locator(locator: &Locator) -> Result<(), AppError> {
 }
 /// Whether the reader went elsewhere. Opening a book saves the position again as laid out now,
 /// which can start up to a page before the stored one (page snapping) or a line after it.
-fn moved(from: &Locator, to: &Locator) -> bool {
+pub(crate) fn moved(from: &Locator, to: &Locator) -> bool {
     const LINE: u64 = 100;
     const PAGE: u64 = 4096;
     let (from, to) = match (from.global_char_offset, to.global_char_offset) {

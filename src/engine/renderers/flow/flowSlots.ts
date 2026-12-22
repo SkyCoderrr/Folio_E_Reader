@@ -107,7 +107,7 @@ export class FlowSlots {
         overflow: 'hidden',
         contain: 'layout paint',
       });
-      if (i > 0) {
+      if (i > 0 && !book.sections[i]!.continued) {
         const sep = document.createElement('div');
         sep.className = 'er-flow-sep';
         sep.setAttribute('aria-hidden', 'true');
@@ -133,7 +133,12 @@ export class FlowSlots {
     host.append(sc);
     this.scroller = sc;
     this.track = track;
-    this.layout = new SlotLayout(n, { padTop: 0, padBottom: 0, separatorPx: 0 });
+    this.layout = new SlotLayout(
+      n,
+      { padTop: 0, padBottom: 0, separatorPx: 0 },
+      0,
+      book.sections.map((s) => s.continued),
+    );
     this.applyStyle(style);
   }
 

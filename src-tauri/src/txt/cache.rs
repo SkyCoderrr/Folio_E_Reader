@@ -33,12 +33,6 @@ fn complete(dir: &Path, manifest: &TxtManifest) -> bool {
         s.path == dir.join(&name).to_string_lossy() && files.contains(std::ffi::OsStr::new(&name))
     })
 }
-/// Which preparation the saved places of a book belong to.
-struct Basis {
-    params: Option<String>,
-    encoding: Option<String>,
-    total: Option<u64>,
-}
 pub use super::language::language;
 impl Database {
     pub fn txt_prepare(&self, id: &str, settings: &TxtSettings) -> Result<TxtManifest, AppError> {
@@ -93,7 +87,7 @@ impl Database {
                     mode,
                     total: manifest.total_chars,
                 };
-                self.txt_reanchor(&manifest, &hash, basis, &text)?;
+                self.txt_move_places(&manifest, &hash, basis, &text)?;
             }
             self.txt_metadata(&manifest)?;
             return Ok(manifest);
@@ -143,96 +137,9 @@ impl Database {
             mode,
             total: manifest.total_chars,
         };
-        self.txt_reanchor(&manifest, &hash, basis, &text)?;
+        self.txt_move_places(&manifest, &hash, basis, &text)?;
         self.txt_metadata(&manifest)?;
         Ok(manifest)
-    }
-    fn txt_basis(&self, id: &str) -> Result<Basis, AppError> {
-        self.with(|c| {
-            c.query_row(
-                "SELECT json_extract(meta_json,'$.txtBasis.params'),coalesce(json_extract(meta_json,'$.txtBasis.encoding'),(SELECT txt_detected_enc FROM book_prefs WHERE book_id=id)),total_chars FROM books WHERE id=?1",
-                [id],
-                |r| {
-                    Ok(Basis {
-                        params: r.get(0)?,
-                        encoding: r.get(1)?,
-                        total: r.get::<_, Option<i64>>(2)?.and_then(|n| n.try_into().ok()),
-                    })
-                },
-            )
-            .map_err(db_error)
-        })
-    }
-    /// Moves the reading position and the bookmarks of a book to newly prepared pages.
-    fn txt_reanchor(
-        &self,
-        manifest: &TxtManifest,
-        params: &str,
-        basis: Basis,
-        text: &Prepared,
-    ) -> Result<(), AppError> {
-        if basis.params.as_deref() == Some(params) {
-            return Ok(());
-        }
-        let id = &manifest.book_id;
-        let encoding = super::enum_string(manifest.encoding)?;
-        let old_total = basis
-            .total
-            .filter(|_| basis.encoding.is_some_and(|old| old != encoding));
-        // Places that cannot be read or moved stay as they are.
-        let relocate = |json: &str| {
-            let old = serde_json::from_str::<Locator>(json).ok()?;
-            let new = text.relocate(&old, old_total)?;
-            Some((serde_json::to_string(&new).ok()?, new))
-        };
-        self.with(|c| {
-            let tx = c.transaction().map_err(db_error)?;
-            let rows = |sql: &str| {
-                tx.prepare(sql)
-                    .and_then(|mut s| {
-                        s.query_map([id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?
-                            .collect::<Result<Vec<_>, _>>()
-                    })
-                    .map_err(db_error)
-            };
-            for (_, json) in rows("SELECT 0,locator_json FROM positions WHERE book_id=?1")? {
-                if let Some((json, new)) = relocate(&json) {
-                    tx.execute(
-                        "UPDATE positions SET locator_json=?2 WHERE book_id=?1",
-                        params![id, json],
-                    )
-                    .map_err(db_error)?;
-                    tx.execute(
-                        "UPDATE books SET progress=?2 WHERE id=?1",
-                        params![id, new.progress],
-                    )
-                    .map_err(db_error)?;
-                }
-            }
-            for (bookmark, json) in rows("SELECT id,locator_json FROM bookmarks WHERE book_id=?1")? {
-                if let Some((json, new)) = relocate(&json) {
-                    // The label names the new chapter. Text read in the wrong encoding goes too.
-                    tx.execute(
-                        "UPDATE bookmarks SET locator_json=?2,progress=?3,chapter_title=CASE WHEN chapter_title IS NULL THEN NULL ELSE ?4 END,snippet=CASE WHEN ?5 AND snippet IS NOT NULL THEN ?6 ELSE snippet END WHERE id=?1",
-                        params![
-                            bookmark,
-                            json,
-                            new.progress,
-                            text.sections[new.section_index as usize].title,
-                            old_total.is_some(),
-                            new.snippet
-                        ],
-                    )
-                    .map_err(db_error)?;
-                }
-            }
-            tx.execute(
-                "UPDATE books SET meta_json=json_set(meta_json,'$.txtBasis',json_object('params',?2,'encoding',?3)) WHERE id=?1",
-                params![id, params, encoding],
-            )
-            .map_err(db_error)?;
-            tx.commit().map_err(db_error)
-        })
     }
     fn txt_metadata(&self, manifest: &TxtManifest) -> Result<(), AppError> {
         self.with(|c| {
