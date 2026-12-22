@@ -4,8 +4,8 @@ import App from './App';
 import './style.css';
 async function start() {
   if (import.meta.env.DEV && !('__TAURI_INTERNALS__' in window)) {
-    const { installMocks } = await import('./ipc/mocks');
-    installMocks();
+    const { installDevBackend } = await import('./ipc/mocks/devBackend');
+    installDevBackend();
   }
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
