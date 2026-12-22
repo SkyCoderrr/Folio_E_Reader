@@ -135,3 +135,37 @@ fn v2_migration_preserves_existing_data_and_creates_cache() {
     );
     assert!(profile.root.join("library.db.bak-v2").exists());
 }
+#[test]
+fn v3_migration_keeps_txt_preferences() {
+    let (_temp, db) = setup();
+    let profile = db.profile.clone();
+    let library = db.library_dir();
+    drop(db);
+    let c = Connection::open(&profile.database).unwrap();
+    // The table as version 1 made it.
+    let initial = include_str!("../src/db/001_initial.sql");
+    let start = initial.find("CREATE TABLE book_prefs").unwrap();
+    let end = start + initial[start..].find(") STRICT;").unwrap() + ") STRICT;".len();
+    c.execute_batch(&format!(
+        "DROP TABLE book_prefs; {} INSERT INTO book_prefs VALUES ('{ID}','big5','gb18030','^x$',30,'line'); PRAGMA user_version=3;",
+        &initial[start..end]
+    ))
+    .unwrap();
+    assert!(
+        c.execute("UPDATE book_prefs SET txt_encoding='euc-jp'", [])
+            .is_err()
+    );
+    drop(c);
+    drop(Database::open(profile.clone(), library));
+    let c = Connection::open(&profile.database).unwrap();
+    let row: String = c
+        .query_row(
+            "SELECT txt_encoding||txt_detected_enc||txt_chapter_regex||txt_heading_max||txt_paragraph_mode FROM book_prefs WHERE book_id=?1",
+            [ID],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(row, "big5gb18030^x$30line");
+    c.execute("UPDATE book_prefs SET txt_encoding='euc-jp'", [])
+        .unwrap();
+}

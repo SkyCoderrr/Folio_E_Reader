@@ -1578,6 +1578,48 @@ it('a bookmark stores the progress the footer shows (one locator, one progress)'
   const add = mocks.invoke.mock.calls.find(([command]) => command === 'bookmark_add')!;
   expect((add[1] as { locator: Locator }).locator.progress).toBe(0.4567);
 });
+it('takes the TXT position again after txt_prepare, which moves it to new pages', async () => {
+  const original = mocks.invoke.getMockImplementation()!;
+  const at = (n: number) => ({ ...mocks.current, charOffset: n, globalCharOffset: n });
+  let saved = at(1);
+  let marks: unknown[] = [];
+  mocks.invoke.mockImplementation(async (command: string, args: never) => {
+    if (command === 'position_get') return saved;
+    if (command === 'position_save') return null;
+    if (command === 'bookmarks_list') return marks;
+    if (command === 'txt_prepare') {
+      saved = at(saved.charOffset + 10);
+      return txtExample.result;
+    }
+    if (command === 'txt_prefs_set') return { encoding: 'gb18030' };
+    return original(command, args);
+  });
+  await act(async () =>
+    root.render(
+      createElement(ReaderView, {
+        book: { ...openExample.result.book, format: 'txt' } as BookRecord,
+        onBack: back,
+        onQuit: quit,
+        saveRef,
+      }),
+    ),
+  );
+  expect(mocks.mount.mock.calls[0]![3]).toEqual(at(11));
+  const button = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === label)!;
+  const resplit = async () => {
+    await act(async () => button('Text encoding…').click());
+    await act(async () => button('Pick test encoding').click());
+  };
+  mocks.getLocator.mockReturnValue(at(11));
+  marks = [{ id: '7', bookId: 'txt', locator: at(5), progress: 0.1, chapterTitle: 'Moved', snippet: null, createdAt: 1 }];
+  await resplit();
+  expect(mocks.mount.mock.calls[1]![3]).toEqual(at(21));
+  expect(mocks.invoke.mock.calls.filter(([c]) => c === 'bookmarks_list')).toHaveLength(2);
+  // Reading that went on meanwhile wins over the saved place.
+  mocks.getLocator.mockReturnValueOnce(at(21)).mockReturnValueOnce(at(21)).mockReturnValue(at(40));
+  await resplit();
+  expect(mocks.mount.mock.calls[2]![3]).toEqual(at(40));
+});
 it('one transition queue: a layout swap waits for a running TXT re-split, then remounts once', async () => {
   const initial = txtExample.result;
   let release!: () => void;

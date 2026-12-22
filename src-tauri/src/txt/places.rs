@@ -1,0 +1,218 @@
+//! The reading position and the bookmarks of a TXT book, moved along when its pages change.
+use super::{anchor::Prepared, *};
+use crate::db::positions::moved;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Which preparation the saved places of a book belong to. Kept in books.meta_json.txtBasis.
+#[derive(Serialize, Deserialize, Default)]
+pub(super) struct Basis {
+    pub params: Option<String>,
+    encoding: Option<String>,
+    /// Places as they were before the encoding changed, by bookmark id, or `POSITION`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    originals: BTreeMap<String, Original>,
+}
+const POSITION: &str = "position";
+/// Text read in another encoding cannot be searched for the old place, so a place moved there is
+/// a guess. The real one stays here until its encoding returns, or the reader goes elsewhere.
+#[derive(Serialize, Deserialize)]
+struct Original {
+    place: Place,
+    encoding: String,
+    params: Option<String>,
+    share: f64,
+    /// The guess made from it.
+    moved_to: Locator,
+}
+#[derive(Clone, Serialize, Deserialize)]
+struct Place {
+    locator: Locator,
+    title: Option<String>,
+    snippet: Option<String>,
+}
+impl Place {
+    /// How far into the text it is. The offset cannot tell: pages lack indents and line ends.
+    fn share(&self, total: Option<u64>) -> f64 {
+        let old = &self.locator;
+        match (old.global_char_offset, total) {
+            // 1 means that the end was on screen. The place is the first line there.
+            (Some(at), Some(total)) if old.progress >= 1.0 && total > 0 => {
+                (at as f64 / total as f64).min(1.0)
+            }
+            _ => old.progress,
+        }
+    }
+}
+/// What `Basis` turns into. `encoding` is the one the new pages were read in.
+struct Move<'a> {
+    text: &'a Prepared<'a>,
+    old: Basis,
+    old_total: Option<u64>,
+    encoding: &'a str,
+    params: &'a str,
+    originals: BTreeMap<String, Original>,
+}
+impl Move<'_> {
+    /// The place in the new pages. None when it cannot be moved; it stays as it is then.
+    fn place(&mut self, key: String, now: Place) -> Option<Place> {
+        let same_text = self
+            .old
+            .encoding
+            .as_deref()
+            .is_none_or(|e| e == self.encoding);
+        let original = self
+            .old
+            .originals
+            .remove(&key)
+            .filter(|o| !moved(&o.moved_to, &now.locator));
+        let Some(mut original) = original else {
+            if same_text {
+                return self.on(&now, None);
+            }
+            let share = now.share(self.old_total);
+            let new = self.on(&now, Some(share))?;
+            let original = Original {
+                share,
+                encoding: self.old.encoding.clone().unwrap_or_default(),
+                params: self.old.params.clone(),
+                moved_to: new.locator.clone(),
+                place: now,
+            };
+            self.originals.insert(key, original);
+            return Some(new);
+        };
+        if original.encoding == self.encoding {
+            // The same pages again need no search.
+            return if original.params.as_deref() == Some(self.params) {
+                Some(original.place)
+            } else {
+                self.on(&original.place, None)
+            };
+        }
+        let new = if same_text {
+            self.on(&now, None)
+        } else {
+            // Guessing from the last guess would add up the errors.
+            self.on(&original.place, Some(original.share))
+        }?;
+        original.moved_to = new.locator.clone();
+        self.originals.insert(key, original);
+        Some(new)
+    }
+    fn on(&self, from: &Place, share: Option<f64>) -> Option<Place> {
+        let locator = self.text.relocate(&from.locator, share)?;
+        let title = &self.text.sections[locator.section_index as usize].title;
+        Some(Place {
+            // The label names the new chapter. Text read in the wrong encoding goes too.
+            title: from.title.as_ref().map(|_| title.clone()),
+            snippet: from.snippet.as_ref().map(|snippet| match share {
+                Some(_) => locator.snippet.clone(),
+                None => snippet.clone(),
+            }),
+            locator,
+        })
+    }
+}
+fn to_json<T: Serialize>(value: &T) -> Result<String, AppError> {
+    serde_json::to_string(value).map_err(db_error)
+}
+impl Database {
+    pub(super) fn txt_basis(&self, id: &str) -> Result<Basis, AppError> {
+        self.with(|c| {
+            let (basis, encoding): (Option<String>, Option<String>) = c
+                .query_row(
+                    "SELECT json_extract(meta_json,'$.txtBasis'),(SELECT txt_detected_enc FROM book_prefs WHERE book_id=id) FROM books WHERE id=?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .map_err(db_error)?;
+            let mut basis: Basis = basis
+                .and_then(|json| serde_json::from_str(&json).ok())
+                .unwrap_or_default();
+            basis.encoding = basis.encoding.or(encoding);
+            Ok(basis)
+        })
+    }
+    /// Moves the reading position and the bookmarks of a book to newly prepared pages.
+    pub(super) fn txt_move_places(
+        &self,
+        manifest: &TxtManifest,
+        params: &str,
+        basis: Basis,
+        text: &Prepared,
+    ) -> Result<(), AppError> {
+        if basis.params.as_deref() == Some(params) {
+            return Ok(());
+        }
+        let id = &manifest.book_id;
+        let encoding = super::enum_string(manifest.encoding)?;
+        self.with(|c| {
+            let tx = c.transaction().map_err(db_error)?;
+            let old_total: Option<i64> = tx
+                .query_row("SELECT total_chars FROM books WHERE id=?1", [id], |r| r.get(0))
+                .map_err(db_error)?;
+            let mut to = Move {
+                text,
+                old: basis,
+                old_total: old_total.and_then(|n| n.try_into().ok()),
+                encoding: &encoding,
+                params,
+                originals: BTreeMap::new(),
+            };
+            type Row = (Option<i64>, String, Option<String>, Option<String>);
+            let rows: Vec<Row> = tx
+                .prepare("SELECT NULL,locator_json,NULL,NULL FROM positions WHERE book_id=?1 UNION ALL SELECT id,locator_json,chapter_title,snippet FROM bookmarks WHERE book_id=?1")
+                .and_then(|mut s| {
+                    s.query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+                        .collect()
+                })
+                .map_err(db_error)?;
+            for (bookmark, json, title, snippet) in rows {
+                let key = bookmark.map_or_else(|| POSITION.to_owned(), |id| id.to_string());
+                // Places that cannot be read or moved stay as they are.
+                let Ok(locator) = serde_json::from_str(&json) else {
+                    continue;
+                };
+                let now = Place {
+                    locator,
+                    title,
+                    snippet,
+                };
+                let Some(new) = to.place(key, now) else {
+                    continue;
+                };
+                let json = to_json(&new.locator)?;
+                if let Some(bookmark) = bookmark {
+                    tx.execute(
+                        "UPDATE bookmarks SET locator_json=?2,progress=?3,chapter_title=?4,snippet=?5 WHERE id=?1",
+                        params![bookmark, json, new.locator.progress, new.title, new.snippet],
+                    )
+                    .map_err(db_error)?;
+                } else {
+                    tx.execute(
+                        "UPDATE positions SET locator_json=?2 WHERE book_id=?1",
+                        params![id, json],
+                    )
+                    .map_err(db_error)?;
+                    tx.execute(
+                        "UPDATE books SET progress=?2 WHERE id=?1",
+                        params![id, new.locator.progress],
+                    )
+                    .map_err(db_error)?;
+                }
+            }
+            let basis = Basis {
+                params: Some(params.to_owned()),
+                encoding: Some(encoding.clone()),
+                originals: to.originals,
+            };
+            tx.execute(
+                "UPDATE books SET meta_json=json_set(meta_json,'$.txtBasis',json(?2)) WHERE id=?1",
+                params![id, to_json(&basis)?],
+            )
+            .map_err(db_error)?;
+            tx.commit().map_err(db_error)
+        })
+    }
+}

@@ -434,3 +434,22 @@ fn duplicate_presets_and_invalid_names_are_reported() {
     }
     assert!(!p.settings.exists());
 }
+#[test]
+fn a_saved_old_default_chapter_pattern_moves_to_the_new_default() {
+    // As version 1.0.0 wrote it into every settings file.
+    let old = r"^[ \t　]*(?:第[0-9０-９零〇一二三四五六七八九十百千万两]+[章回节節卷集部篇](?:[ \t　:：·.、-].*)?|卷[0-9０-９一二三四五六七八九十百千]+.*|(?:Chapter|CHAPTER)\s+(?:\d+|[IVXLCDM]+)\b.*|序章|序言|楔子|引子|尾声|尾聲|后记|後記|番外.*)[ \t　]*$";
+    let (_temp, profile, settings) = fixture();
+    let default = settings.effective.txt.chapter_regex.clone();
+    assert_ne!(default, old);
+    let mut saved = serde_json::to_value(settings.effective).unwrap();
+    for (pattern, expected) in [(old, default.as_str()), ("^mine$", "^mine$")] {
+        saved["txt"]["chapterRegex"] = json!(pattern);
+        fs::write(&profile.settings, serde_json::to_vec(&saved).unwrap()).unwrap();
+        let mut loaded = settings::load(&profile, || panic!("Documents")).unwrap();
+        assert_eq!(loaded.effective.txt.chapter_regex, expected);
+        let patch = json!({"txt":{"headingMaxChars":50}});
+        loaded.change(&profile.settings, patch, true, true).unwrap();
+        let written: Value = serde_json::from_slice(&fs::read(&profile.settings).unwrap()).unwrap();
+        assert_eq!(written["txt"]["chapterRegex"], expected);
+    }
+}

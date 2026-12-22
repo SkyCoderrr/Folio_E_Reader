@@ -364,11 +364,13 @@ export class ReaderSession {
     const seed = opened.statsSeed;
     this.#readMs = seed.activeMs;
     if (settings.stats.enabled) this.#tracker.seed(seed.activeMs, seed.chars, seed.charsPerMin);
-    const at = await this.#persistence.restore();
+    let at = await this.#persistence.restore();
     if (this.#disposed) return;
     let measurement: { source: BookSource; cached: EpubSectionChars } | undefined;
     if (this.book.format === 'txt') {
       const manifest = await invoke('txt_prepare', { bookId: this.book.id });
+      // Preparing moves the saved position when the pages are new.
+      at = await this.#persistence.restore();
       if (this.#disposed) return;
       this.#useSource(txtSource(manifest, { title: this.book.title }), manifest);
     } else {
@@ -521,14 +523,25 @@ export class ReaderSession {
   async #resplit(patch?: TxtPrefsPatch): Promise<boolean> {
     if (!this.#renderer) return false;
     await this.save();
+    const saved = this.#capture();
     const manifest = patch
       ? (await prepareTxtPreferences(this.book.id, patch)).manifest
       : await invoke('txt_prepare', { bookId: this.book.id });
     if (this.#disposed) return false;
-    // Reading may have continued while the text was prepared: take the latest position.
-    const at = this.#capture();
+    // Reading may have continued while the text was prepared: take the latest position. If it did
+    // not, the saved one is better, because txt_prepare moved it exactly to the new pages.
+    let at = this.#capture();
+    if (at && at.globalCharOffset === saved?.globalCharOffset)
+      at = (await this.#persistence?.restore().catch(() => null)) ?? at;
+    if (this.#disposed) return false;
     this.#teardownRenderer();
     this.#useSource(txtSource(manifest, { title: this.book.title }), manifest);
+    // The bookmarks moved with the position.
+    void invoke('bookmarks_list', { bookId: this.book.id })
+      .then((list) => {
+        if (!this.#disposed) this.#setBookmarks(list ?? []);
+      })
+      .catch(this.#notify);
     await this.#mount(at);
     return !this.#disposed && this.#ready;
   }

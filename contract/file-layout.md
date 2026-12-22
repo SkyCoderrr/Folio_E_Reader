@@ -31,7 +31,7 @@ profileDir = E_READER_PROFILE_DIR   if the variable is present and valid (isTest
 ```
 
 - Resolve the profile before any persistence plugin or window. Disable config-driven window auto-creation; create `main` programmatically after settings resolution with absolute `WebviewWindowBuilder::data_directory(profileDir.join("webview"))`. Pin logging to `TargetKind::Folder { path: profileDir.join("logs"), ... }` and window-state to `<profile>/window-state.json`; never rely on plugin default paths. Restore size/position/maximized state, never hidden/minimized/fullscreen state.
-- **Asset-protocol scope** (commands.md › Book bytes): checked individual library, cover and TXT-cache files. Nothing else under the profile can be read by the webview.
+- **Asset-protocol scope** (commands.md › Book bytes): checked individual library and cover files, and the TXT-cache directory of a prepared book (not recursive). Nothing else under the profile can be read by the webview.
 - In a test profile, the default library folder is `<profileDir>\library\`, which also holds `covers\`. That is harmless: book copies are flat `<id>.epub|.txt` files, and nothing in `covers\` matches that pattern. Rust uses DB rows and its import ownership journal for managed-file recovery; a hash-shaped name alone never establishes ownership.
 
 ## 2. Library folder (owner decision 2026-11-09)

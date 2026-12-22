@@ -416,3 +416,284 @@ fn detection_after_long_ascii_preamble_and_supplementary_chinese() {
     assert_eq!(enc, TxtEncoding::Gb18030);
     assert_eq!(decoded, source);
 }
+
+// Saved places when a text is prepared differently.
+const NOVEL: &str = "　　二愣子睁大着双眼，直直望着茅草和烂泥糊成的黑屋顶，身上盖着的旧棉被，已呈深黄色。\n　　在他身边紧挨着的另一人，是二哥韩铸，酣睡的十分香甜。\n";
+fn novel(chapters: usize) -> String {
+    (1..=chapters)
+        .map(|i| {
+            let lines: String = (0..60)
+                .map(|n| format!("　　第{i}天，记号{i}之{n}。\n{NOVEL}"))
+                .collect();
+            format!("〈{i}〉 起点\n{lines}")
+        })
+        .collect()
+}
+const CHAPTERS: &str = "^〈[0-9]+〉.*$";
+fn page(manifest: &TxtManifest, section: usize) -> String {
+    let html = fs::read_to_string(&manifest.sections[section].path).unwrap();
+    let body = &html[html.find("<body>").unwrap()..];
+    let mut out = String::new();
+    let mut tag = false;
+    for c in body.chars() {
+        match c {
+            '<' => tag = true,
+            '>' => tag = false,
+            c if !tag => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+fn units(s: &str) -> u64 {
+    s.encode_utf16().count() as u64
+}
+/// The locator the reader makes for the page that shows `needle` at its top.
+fn place(manifest: &TxtManifest, needle: &str) -> serde_json::Value {
+    let (index, page, at) = (0..manifest.sections.len())
+        .find_map(|i| {
+            let page = page(manifest, i);
+            page.find(needle).map(|at| (i, page.clone(), at))
+        })
+        .unwrap();
+    let section = &manifest.sections[index];
+    let offset = units(&page[..at]);
+    let within = offset as f64 / units(&page) as f64;
+    json!({"sectionIndex":index,"cfi":null,"charOffset":offset,
+        "globalCharOffset":section.start_char + offset.min(section.chars),
+        "progress":(section.start_char as f64 + within * section.chars as f64) / manifest.total_chars as f64,
+        "snippet":page[at..].chars().take(32).collect::<String>()})
+}
+fn shows(manifest: &TxtManifest, locator: &Locator, needle: &str) {
+    let expected: Locator = serde_json::from_value(place(manifest, needle)).unwrap();
+    assert_eq!(
+        (
+            locator.section_index,
+            locator.char_offset,
+            locator.global_char_offset
+        ),
+        (
+            expected.section_index,
+            expected.char_offset,
+            expected.global_char_offset
+        )
+    );
+    assert!((locator.progress - expected.progress).abs() < 1e-9);
+    assert!(locator.snippet.starts_with(needle), "{}", locator.snippet);
+}
+#[test]
+fn position_and_bookmarks_follow_the_text_when_it_is_split_again() {
+    let (_t, db) = database(&novel(40));
+    let mut st = settings();
+    let parts = db.txt_prepare(ID, &st).unwrap();
+    assert_eq!(parts.sections[1].title, "Part 2");
+    let (reading, marked) = ("第31天，记号31之7。", "第9天，记号9之59。");
+    db.position_save(ID, place(&parts, reading)).unwrap();
+    db.bookmark_add(
+        ID,
+        place(&parts, marked),
+        Some("Part 5".into()),
+        Some(marked.into()),
+    )
+    .unwrap();
+    db.bookmark_add(ID, place(&parts, reading), None, None)
+        .unwrap();
+
+    st.chapter_regex = CHAPTERS.into();
+    let chapters = db.txt_prepare(ID, &st).unwrap();
+    assert_eq!(chapters.sections.len(), 40);
+    let position = db.position_get(ID).unwrap().unwrap();
+    assert_eq!(position.section_index, 30);
+    shows(&chapters, &position, reading);
+    assert_eq!(db.get(ID).unwrap().progress, position.progress);
+    let marks = db.bookmarks_list(ID).unwrap();
+    shows(&chapters, &marks[0].locator, marked);
+    assert_eq!(marks[0].chapter_title.as_deref(), Some("〈9〉 起点"));
+    assert_eq!(marks[0].snippet.as_deref(), Some(marked));
+    assert_eq!(marks[1].chapter_title, None);
+    // Nothing moves when the pages stay the same, and the way back is exact too.
+    db.txt_prepare(ID, &st).unwrap();
+    assert_eq!(db.position_get(ID).unwrap().unwrap(), position);
+    st.chapter_regex = settings().chapter_regex;
+    let again = db.txt_prepare(ID, &st).unwrap();
+    assert_eq!(again, parts);
+    shows(&again, &db.position_get(ID).unwrap().unwrap(), reading);
+}
+#[test]
+fn places_from_the_first_generator_are_carried_over() {
+    // Version 1 left no record of what its places belong to.
+    let text = novel(40);
+    let (_t, db) = database(&text);
+    let st = TxtSettings {
+        chapter_regex: CHAPTERS.into(),
+        ..settings()
+    };
+    let reading = "第31天，记号31之7。";
+    let source = units(&text[..text.find(reading).unwrap()]);
+    // Its pages lacked about two indent characters and one line end per line, so in a long
+    // section the place is thousands of characters away from the same offset in the text.
+    let lines = text[..text.find(reading).unwrap()].lines().count() as u64;
+    let shown = source - lines * 3;
+    assert!(source - shown > 5000);
+    db.position_save(ID, json!({"sectionIndex":0,"cfi":null,"charOffset":shown,"globalCharOffset":shown,"progress":0.7,"snippet":reading}))
+        .unwrap();
+    let chapters = db.txt_prepare(ID, &st).unwrap();
+    shows(&chapters, &db.position_get(ID).unwrap().unwrap(), reading);
+}
+#[test]
+fn position_keeps_its_share_when_the_encoding_changes() {
+    let text = novel(40);
+    let (_t, db) = database(&text);
+    let st = TxtSettings {
+        chapter_regex: CHAPTERS.into(),
+        ..settings()
+    };
+    db.txt_prefs_set(ID, json!({"encoding":"windows-1252"}))
+        .unwrap();
+    let wrong = db.txt_prepare(ID, &st).unwrap();
+    assert_eq!(wrong.encoding, TxtEncoding::Windows1252);
+    assert_eq!(wrong.detected_encoding, TxtEncoding::Utf8);
+    assert_eq!(
+        db.txt_prefs(ID).unwrap().detected_encoding,
+        Some(TxtEncoding::Utf8)
+    );
+    let half = wrong.total_chars / 2;
+    db.position_save(ID, json!({"sectionIndex":0,"cfi":null,"charOffset":half,"globalCharOffset":half,"progress":0.5,"snippet":"äºŒ"}))
+        .unwrap();
+    db.txt_prefs_set(ID, json!({"encoding":"auto"})).unwrap();
+    let right = db.txt_prepare(ID, &st).unwrap();
+    assert!(right.total_chars < half);
+    let position = db.position_get(ID).unwrap().unwrap();
+    assert!(
+        (position.progress - 0.5).abs() < 0.02,
+        "{}",
+        position.progress
+    );
+    assert!(novel(40).contains(position.snippet.split('。').next().unwrap()));
+}
+#[test]
+fn trying_another_encoding_and_going_back_restores_every_place() {
+    let text = novel(40);
+    let (_t, db) = database(&text);
+    let mut st = TxtSettings {
+        chapter_regex: CHAPTERS.into(),
+        ..settings()
+    };
+    let read_in = |encoding: &str, st: &TxtSettings| {
+        db.txt_prefs_set(ID, json!({"encoding":encoding})).unwrap();
+        db.txt_prepare(ID, st).unwrap()
+    };
+    let right = read_in("auto", &st);
+    let (reading, marked) = ("第31天，记号31之7。", "第9天，记号9之59。");
+    db.position_save(ID, place(&right, reading)).unwrap();
+    let title = Some("〈9〉 起点".to_string());
+    db.bookmark_add(ID, place(&right, marked), title, Some(marked.into()))
+        .unwrap();
+    db.bookmark_add(ID, place(&right, reading), None, None)
+        .unwrap();
+    // The last page: progress 1, whatever its first line is.
+    let mut end = place(&right, "第40天，记号40之58。");
+    end["progress"] = json!(1.0);
+    db.bookmark_add(ID, end, None, None).unwrap();
+    let position = db.position_get(ID).unwrap().unwrap();
+    let marks = db.bookmarks_list(ID).unwrap();
+
+    let garbled = read_in("windows-1252", &st);
+    let guess = db.position_get(ID).unwrap().unwrap();
+    assert!((guess.progress - position.progress).abs() < 0.001);
+    let guesses = db.bookmarks_list(ID).unwrap();
+    assert_ne!(guesses[0].snippet, marks[0].snippet);
+    assert!(
+        guesses[2].locator.global_char_offset.unwrap() < garbled.total_chars,
+        "the first line of the last page, not the end"
+    );
+    // The reader saves its place again as laid out now, a little before the guess.
+    let mut resaved = serde_json::to_value(&guess).unwrap();
+    resaved["charOffset"] = json!(guess.char_offset - 90);
+    resaved["globalCharOffset"] = json!(guess.global_char_offset.unwrap() - 90);
+    db.position_save(ID, resaved).unwrap();
+    // Another wrong one, another way to split, and back.
+    read_in("big5", &st);
+    st.chapter_regex = settings().chapter_regex;
+    read_in("big5", &st);
+    st.chapter_regex = CHAPTERS.into();
+    assert_eq!(read_in("auto", &st), right);
+    let restored = db.position_get(ID).unwrap().unwrap();
+    assert!((restored.progress - position.progress).abs() < 1e-15);
+    assert_eq!(db.get(ID).unwrap().progress, restored.progress);
+    shows(&right, &restored, reading);
+    assert_eq!(restored.snippet, position.snippet);
+    let mut back = db.bookmarks_list(ID).unwrap();
+    for (mark, before) in back.iter_mut().zip(&marks) {
+        // JSON can lose the last bit of a fraction.
+        assert!((mark.progress - before.progress).abs() < 1e-15);
+        mark.progress = before.progress;
+        mark.locator.progress = before.locator.progress;
+    }
+    assert_eq!(back, marks);
+
+    // Back with another split: the same text, in the new pages.
+    read_in("windows-1252", &st);
+    st.chapter_regex = settings().chapter_regex;
+    let parts = read_in("auto", &st);
+    shows(&parts, &db.position_get(ID).unwrap().unwrap(), reading);
+    let first = &db.bookmarks_list(ID).unwrap()[0];
+    shows(&parts, &first.locator, marked);
+    assert_eq!(first.snippet.as_deref(), Some(marked));
+
+    // Reading on in the other encoding counts. The old place does not come back.
+    let garbled = read_in("windows-1252", &st);
+    let far = garbled.total_chars / 10;
+    db.position_save(ID, json!({"sectionIndex":0,"cfi":null,"charOffset":far,"globalCharOffset":far,"progress":0.1,"snippet":"x"}))
+        .unwrap();
+    read_in("auto", &st);
+    let position = db.position_get(ID).unwrap().unwrap();
+    assert!((position.progress - 0.1).abs() < 0.02);
+    // The bookmarks are still where they were set.
+    shows(&parts, &db.bookmarks_list(ID).unwrap()[0].locator, marked);
+}
+#[test]
+fn a_page_name_that_is_not_a_plain_file_is_rebuilt() {
+    let (_t, db) = database(&novel(3));
+    let st = TxtSettings {
+        chapter_regex: CHAPTERS.into(),
+        ..settings()
+    };
+    let manifest = db.txt_prepare(ID, &st).unwrap();
+    fs::remove_file(&manifest.sections[1].path).unwrap();
+    fs::create_dir(&manifest.sections[1].path).unwrap();
+    assert!(
+        db.txt_prepare(ID, &st).is_err(),
+        "never served from the cache"
+    );
+    fs::remove_dir(&manifest.sections[1].path).unwrap();
+    assert_eq!(db.txt_prepare(ID, &st).unwrap(), manifest);
+}
+#[test]
+fn new_encodings_can_be_stored() {
+    let (_t, db) = database("book");
+    for encoding in ["euc-jp", "windows-1251", "koi8-r", "windows-1250"] {
+        db.txt_prefs_set(ID, json!({"encoding":encoding})).unwrap();
+        db.txt_prepare(ID, &settings()).unwrap();
+        assert_eq!(
+            serde_json::to_value(db.txt_prefs(ID).unwrap().encoding).unwrap(),
+            encoding
+        );
+    }
+}
+#[test]
+#[ignore = "performance benchmark; run with --ignored --nocapture"]
+fn benchmark_reopen_3000_chapters() {
+    let text: String = (1..=3000)
+        .map(|i| format!("第{i}章 起点\n{NOVEL}"))
+        .collect();
+    let (_t, db) = database(&text);
+    let st = settings();
+    let start = std::time::Instant::now();
+    let manifest = db.txt_prepare(ID, &st).unwrap();
+    let cold = start.elapsed();
+    assert_eq!(manifest.sections.len(), 3000);
+    let start = std::time::Instant::now();
+    assert_eq!(db.txt_prepare(ID, &st).unwrap(), manifest);
+    println!("3000 chapters: first {cold:?}, again {:?}", start.elapsed());
+}

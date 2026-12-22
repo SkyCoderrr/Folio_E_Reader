@@ -18,6 +18,14 @@ describe('SlotLayout', () => {
     expect(l.totalHeight).toBe(40 + 1000 + 560 + 2060 + 40);
   });
 
+  it('puts no separator before a section that continues a chapter', () => {
+    const l = new SlotLayout(3, geo, 100, [false, true, false]);
+    expect([0, 1, 2].map((i) => l.separatorOf(i))).toEqual([0, 0, 60]);
+    expect(l.contentTop(1)).toBe(140);
+    expect(l.slotTop(2)).toBe(240);
+    expect(l.totalHeight).toBe(40 + 100 + 100 + 160 + 40);
+  });
+
   it('indexAt maps padding to the first/last slot and boundaries to the lower slot', () => {
     const l = new SlotLayout(3, geo, 100);
     expect(l.indexAt(-5)).toBe(0);

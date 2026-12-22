@@ -386,6 +386,7 @@ mod tests {
             path: book.join("two/s0001.html").to_string_lossy().into_owned(),
             start_char: 0,
             chars: 1,
+            continued: false,
         });
         db.drop_old_txt_caches(&manifest);
         assert!(!book.join("one").exists());
