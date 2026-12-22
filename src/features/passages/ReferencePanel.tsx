@@ -21,6 +21,7 @@ import { noteFontSize } from '../reader-parts/noteType';
 import type { ReaderSession } from '../reader/session/ReaderSession';
 import { useFocusReturn } from '../reader/useFocusReturn';
 import { bookPercent } from '../toc/bookPercent';
+import { openingScroll } from './openingScroll';
 import type { Reference } from './reference';
 import { CARD_EDGE_PX, sideRoom } from './sideRoom';
 import styles from './reference.module.css';
@@ -151,16 +152,6 @@ function Tab({
 
 const LINE_PX = 40;
 
-/**
- * How far to scroll so that a line at `top` can be read, about in the middle, with no line cut at
- * the upper edge. `height` is that of its letters, which stand in the middle of the line.
- */
-export function openingScroll(at: { top: number; height: number; view: number; line: number }) {
-  const start = at.top + at.height / 2 - at.line / 2;
-  if (!(at.line > 0) || start + at.line <= at.view) return 0;
-  return Math.round(start - Math.floor(at.view / 2 / at.line) * at.line);
-}
-
 function Card({
   session,
   item,
@@ -192,7 +183,7 @@ function Card({
     const mark = el?.querySelector('mark')?.getClientRects()[0];
     if (!el || !mark) return;
     el.scrollTop = openingScroll({
-      top: mark.top - el.getBoundingClientRect().top,
+      top: mark.top - el.getBoundingClientRect().top + el.scrollTop,
       height: mark.height,
       view: el.clientHeight,
       line: parseFloat(getComputedStyle(el).lineHeight),

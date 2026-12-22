@@ -7,6 +7,7 @@ import type { MenuEntry } from '../../ui/Menu';
 import { useScrollEdges } from '../../ui/scrollEdges';
 import kit from '../../ui/kit.module.css';
 import { useBookPress } from './bookPress';
+import { EDGE_PX, OFFSET_PX, tooHigh } from './menuRoom';
 import { useLast } from './useLast';
 import styles from './parts.module.css';
 
@@ -18,14 +19,6 @@ export interface ReaderContextMenuProps {
   /** Where focus goes on close: the reading surface. */
   focusHome?: () => HTMLElement | null;
 }
-
-/** From the window's edge, and from the point. */
-const EDGE_PX = 4;
-const OFFSET_PX = 2;
-
-/** Neither above nor below `y` is there room for a menu this high. */
-export const tooHigh = (height: number, y: number, windowHeight: number): boolean =>
-  height > Math.max(y, windowHeight - y) - OFFSET_PX - EDGE_PX - 2; // it flips 2 px early
 
 /** Menu at a point: arrows, type-ahead, Escape; a press on the page closes it. */
 export function ReaderContextMenu({

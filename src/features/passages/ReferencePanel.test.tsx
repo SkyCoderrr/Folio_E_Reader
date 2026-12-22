@@ -5,7 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ReaderSession } from '../reader/session/ReaderSession';
 import { ReferenceShelf, textLocator } from './reference';
 import { ReferenceButton } from './ReferenceButton';
-import { openingScroll, ReferencePanel } from './ReferencePanel';
+import { openingScroll } from './openingScroll';
+import { ReferencePanel } from './ReferencePanel';
 import { useSettings } from '../../state/settingsStore';
 
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { dismiss: vi.fn() }) }));

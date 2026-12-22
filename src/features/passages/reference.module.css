@@ -54,16 +54,21 @@
   padding: var(--space-1) var(--space-4);
   overflow-wrap: anywhere;
   user-select: text;
-  /* A thin line where the text goes on out of sight (ui/scrollEdges.ts). */
-  box-shadow:
-    inset 0 var(--above, 0) var(--border-strong),
-    inset 0 var(--below, 0) var(--border-strong);
 }
+/* Where the text goes on out of sight (ui/scrollEdges.ts): a thin line under the head, and a last
+   line that fades out instead of being cut through. */
 .body[data-more-above] {
-  --above: 1px;
+  box-shadow: inset 0 1px var(--border-strong);
 }
-.body[data-more-below] {
-  --below: -1px;
+.body[data-more-below]::after {
+  content: '';
+  position: sticky;
+  bottom: calc(var(--space-1) * -1);
+  display: block;
+  height: var(--space-5);
+  margin: calc(var(--space-1) - var(--space-5)) calc(var(--space-4) * -1) calc(var(--space-1) * -1);
+  background: linear-gradient(transparent, var(--page-bg));
+  pointer-events: none;
 }
 .body :is(p, div, ul, ol, dl, blockquote, pre, table) {
   margin: 0 0 0.6em;
