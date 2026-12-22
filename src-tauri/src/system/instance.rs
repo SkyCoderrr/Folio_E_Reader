@@ -150,7 +150,40 @@ fn security() -> Result<Security, AppError> {
         Ok(Security(descriptor))
     }
 }
+/// One attempt to give `message` to the running instance.
+fn hand_over(pipe_name: &[u16], message: &[u8]) -> bool {
+    let Ok(pipe) = (unsafe {
+        CreateFileW(
+            PCWSTR(pipe_name.as_ptr()),
+            GENERIC_WRITE.0,
+            FILE_SHARE_NONE,
+            None,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            None,
+        )
+    }) else {
+        return false;
+    };
+    let pipe = Handle(pipe);
+    // The newly launched foreground process can transfer its focus permission
+    // to this profile's pipe server before asking that server to show its window.
+    let mut server_pid = 0;
+    if unsafe { GetNamedPipeServerProcessId(pipe.raw(), &mut server_pid) }.is_ok() {
+        let _ = unsafe {
+            windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(server_pid)
+        };
+    }
+    let mut written = 0;
+    // A failed write means the server gave up on us: connect again.
+    unsafe { WriteFile(pipe.raw(), Some(message), Some(&mut written), None) }.is_ok()
+        && written as usize == message.len()
+}
 impl Instance {
+    /// This instance is closing: later launches wait for it to exit and then start on their own.
+    pub fn stop_accepting(&self) {
+        self.stop.store(true, Ordering::Release);
+    }
     /// The first instance keeps the profile and receives later launches through `on_launch`, with
     /// the book paths they were given. A later instance hands over `paths` and gets None.
     pub fn acquire(
@@ -165,57 +198,33 @@ impl Instance {
             bInheritHandle: false.into(),
         };
         let mutex_name = wide(&format!(r"Local\{key}"));
-        let mutex = Handle(
-            unsafe { CreateMutexW(Some(&attributes), false, PCWSTR(mutex_name.as_ptr())) }
-                .map_err(io_error)?,
-        );
-        let exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
         // Local named pipe + user-only DACL. One bounded message per launch: see encode/decode.
         let mut session = 0;
         unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) }.map_err(io_error)?;
         let pipe_name = wide(&format!(r"\\.\pipe\{key}.{session}"));
-        if exists {
-            let message = encode(paths);
-            // Explorer starts one process per selected file, and they queue for the single pipe.
-            let deadline = Instant::now() + Duration::from_secs(5);
-            loop {
-                if let Ok(pipe) = unsafe {
-                    CreateFileW(
-                        PCWSTR(pipe_name.as_ptr()),
-                        GENERIC_WRITE.0,
-                        FILE_SHARE_NONE,
-                        None,
-                        OPEN_EXISTING,
-                        FILE_ATTRIBUTE_NORMAL,
-                        None,
-                    )
-                } {
-                    let pipe = Handle(pipe);
-                    // The newly launched foreground process can transfer its focus permission
-                    // to this profile's pipe server before asking that server to show its window.
-                    let mut server_pid = 0;
-                    if unsafe { GetNamedPipeServerProcessId(pipe.raw(), &mut server_pid) }.is_ok() {
-                        let _ = unsafe {
-                            windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
-                                server_pid,
-                            )
-                        };
-                    }
-                    let mut written = 0;
-                    // A failed write means the server gave up on us: connect again.
-                    if unsafe { WriteFile(pipe.raw(), Some(&message), Some(&mut written), None) }
-                        .is_ok()
-                        && written as usize == message.len()
-                    {
-                        return Ok(None);
-                    }
-                }
-                if Instant::now() >= deadline {
-                    return Err(io_error("Existing profile instance did not accept handoff"));
-                }
-                std::thread::sleep(Duration::from_millis(25));
+        let message = encode(paths);
+        // Explorer starts one process per selected file, and they queue for the single pipe. An
+        // instance that is closing takes no more launches, but holds the profile until it exits,
+        // for 3 s at most: wait for that and take over.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mutex = loop {
+            let mutex = Handle(
+                unsafe { CreateMutexW(Some(&attributes), false, PCWSTR(mutex_name.as_ptr())) }
+                    .map_err(io_error)?,
+            );
+            if unsafe { GetLastError() } != ERROR_ALREADY_EXISTS {
+                break mutex;
             }
-        }
+            // Our own handle would keep the name alive after the other process is gone.
+            drop(mutex);
+            if hand_over(&pipe_name, &message) {
+                return Ok(None);
+            }
+            if Instant::now() >= deadline {
+                return Err(io_error("Existing profile instance did not accept handoff"));
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        };
         let pipe = unsafe {
             CreateNamedPipeW(
                 PCWSTR(pipe_name.as_ptr()),
@@ -246,7 +255,9 @@ impl Instance {
                     e.code() == ERROR_PIPE_CONNECTED.to_hresult()
                         || e.code() == ERROR_NO_DATA.to_hresult()
                 });
-                if client {
+                // Closing: leave the client unread. The pipe goes away with this thread, so later
+                // launches fail to connect, wait and take over.
+                if client && !thread_stop.load(Ordering::Acquire) {
                     let message = receive(&pipe);
                     unsafe {
                         let _ = DisconnectNamedPipe(pipe.raw());
@@ -310,6 +321,26 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
+    }
+    #[test]
+    fn a_launch_while_closing_waits_and_takes_over() {
+        let key = format!("ereader-test-closing-{}", std::process::id());
+        let (send, receive) = std::sync::mpsc::channel();
+        let closing = Instance::acquire(&key, &[], move |paths| send.send(paths).unwrap())
+            .unwrap()
+            .unwrap();
+        closing.stop_accepting();
+        std::thread::sleep(Duration::from_millis(60));
+        let started = Instant::now();
+        let relaunch = {
+            let key = key.clone();
+            std::thread::spawn(move || Instance::acquire(&key, &[], |_| {}).unwrap())
+        };
+        std::thread::sleep(Duration::from_millis(400));
+        drop(closing); // the old process exits
+        assert!(relaunch.join().unwrap().is_some(), "nobody is left running");
+        assert!(started.elapsed() >= Duration::from_millis(400));
+        assert!(receive.try_recv().is_err(), "the dying window was woken up");
     }
     #[test]
     fn simultaneous_launches_all_hand_over() {

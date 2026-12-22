@@ -224,7 +224,8 @@ pub fn run() {
                         #[cfg(windows)]
                         system::window_frame::install(&window)?;
                         log::info!("WebView configured");
-                        system::window::restore(&window, &profile.window_state)?;
+                        system::window_frame::watch_activation(&window)?;
+                        let opening = system::window::open(&window, &profile.window_state);
                         let event_window = window.clone();
                         window.on_window_event(move |event| match event {
                             tauri::WindowEvent::CloseRequested { api, .. } => {
@@ -240,8 +241,13 @@ pub fn run() {
                             "startup marker: boss ready {}ms",
                             started.elapsed().as_millis()
                         );
-                        system::tray::install(&handle)?;
+                        if let Err(e) = system::tray::install(&handle) {
+                            log::error!("Tray icon unavailable: {e}");
+                        }
                         window.show()?;
+                        if let Some(opening) = opening {
+                            system::window::settle(&window, opening);
+                        }
                         log::info!("Main window shown");
                         log::info!("startup marker: shown {}ms", started.elapsed().as_millis());
                         if pending.mark_ready() {
@@ -311,10 +317,10 @@ pub fn run() {
         ])
         .build(tauri::generate_context!());
     match result {
-        Ok(app) => app.run(|_, event| {
-            if matches!(event, tauri::RunEvent::Ready) {
-                log::info!("startup marker: event loop ready");
-            }
+        Ok(app) => app.run(|app, event| match event {
+            tauri::RunEvent::Ready => log::info!("startup marker: event loop ready"),
+            tauri::RunEvent::Exit => system::window::exiting(app),
+            _ => {}
         }),
         Err(error) => startup_error(error),
     }

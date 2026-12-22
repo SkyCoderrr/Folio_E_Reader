@@ -1,10 +1,14 @@
 use crate::{
     contract::{AppError, ErrorCode, WindowState, event},
     storage::{atomic_write, io_error},
+    system::placement::{self, Display, Opening, Saved},
 };
-use std::sync::{
-    Mutex,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, AtomicU32, Ordering},
+    },
+    time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 #[derive(Default)]
@@ -12,6 +16,53 @@ pub struct Lifecycle {
     pub closing: AtomicBool,
     pub last: Mutex<Option<WindowState>>,
     geometry: Mutex<Option<serde_json::Value>>,
+    writing: Mutex<()>,
+    saver: Debounce,
+}
+/// Runs a job once things have been quiet for a while, on one thread at a time.
+#[derive(Default)]
+struct Debounce {
+    changes: AtomicU32,
+    waiting: AtomicBool,
+}
+impl Debounce {
+    /// Records a change. True: the caller must start a thread that calls `settle`, then saves.
+    fn changed(&self) -> bool {
+        self.changes.fetch_add(1, Ordering::AcqRel);
+        !self.waiting.swap(true, Ordering::AcqRel)
+    }
+    /// Blocks until `quiet` passes without a change. Later changes start a new wait.
+    fn settle(&self, quiet: Duration) {
+        loop {
+            let seen = self.changes.load(Ordering::Acquire);
+            std::thread::sleep(quiet);
+            if self.changes.load(Ordering::Acquire) == seen {
+                self.waiting.store(false, Ordering::Release);
+                return;
+            }
+        }
+    }
+}
+/// The window (or anything in it) is what the user is working in. Tao's own `is_focused` is false
+/// whenever the keyboard focus is inside WebView2, which is nearly always.
+fn is_focused(window: &WebviewWindow) -> tauri::Result<bool> {
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+        Ok(unsafe { GetForegroundWindow() }.0 == window.hwnd()?.0)
+    }
+    #[cfg(not(windows))]
+    window.is_focused()
+}
+/// Tao reports a move to the maximized place before it knows that the window is maximized; asking
+/// Windows keeps that rectangle out of the saved normal geometry.
+fn is_maximized(window: &WebviewWindow) -> bool {
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        use windows::Win32::{Foundation::HWND, UI::WindowsAndMessaging::IsZoomed};
+        return unsafe { IsZoomed(HWND(hwnd.0)) }.as_bool();
+    }
+    window.is_maximized().unwrap_or(false)
 }
 pub fn state(window: &WebviewWindow) -> Result<WindowState, AppError> {
     let map = |e| AppError::new(ErrorCode::Internal, format!("{e}"));
@@ -19,7 +70,7 @@ pub fn state(window: &WebviewWindow) -> Result<WindowState, AppError> {
         maximized: window.is_maximized().map_err(map)?,
         minimized: window.is_minimized().map_err(map)?,
         fullscreen: window.is_fullscreen().map_err(map)?,
-        focused: window.is_focused().map_err(map)?,
+        focused: is_focused(window).map_err(map)?,
         visible: window.is_visible().map_err(map)?,
         scale_factor: window.scale_factor().map_err(map)?,
     })
@@ -39,101 +90,187 @@ pub fn publish(window: &WebviewWindow) {
     }
 }
 pub fn save(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let runtime = app.state::<crate::AppState>();
-        if let Err(e) = save_window(&window, &runtime.profile.window_state) {
-            log::warn!("window state save: {e}");
-        }
+    if let Some(window) = app.get_webview_window("main")
+        && let Ok(current) = state(&window)
+    {
+        capture_geometry(&window, &current);
     }
+    save_captured(app);
+}
+/// Writes the last known geometry without asking the window, so it also works while the event
+/// loop is being torn down.
+fn save_captured(app: &AppHandle) {
+    let Some(runtime) = app.try_state::<crate::AppState>() else {
+        return;
+    };
+    let lifecycle = app.state::<Lifecycle>();
+    // One writer at a time: they share a temporary file. Taken before reading the geometry, so the
+    // newest one is written last; the geometry lock itself is never held during disk work, because
+    // the window thread needs it on every move.
+    let _writing = lifecycle.writing.lock();
+    let geometry = lifecycle.geometry.lock().ok().and_then(|g| g.clone());
+    let result = geometry.map_or(Ok(()), |value| {
+        atomic_write(&runtime.profile.window_state, &value)
+    });
+    if let Err(e) = result {
+        log::warn!("window state save: {e}");
+    }
+}
+/// The event loop is ending. After app_quit everything is saved already; when Windows logs off or
+/// restarts this is the only notice, and the process ends as soon as it returns.
+pub fn exiting(app: &AppHandle) {
+    save_captured(app);
+    if let Some(runtime) = app.try_state::<crate::AppState>() {
+        runtime.library.close();
+        runtime.library.checkpoint();
+    }
+    log::logger().flush();
 }
 fn capture_geometry(window: &WebviewWindow, current: &WindowState) {
     if current.minimized || current.fullscreen {
         return;
     }
     // Read native state before taking our lock: dispatch can pump window events.
-    let normal = if !current.maximized {
+    let maximized = is_maximized(window);
+    let normal = if !maximized {
         match (
             window.inner_size(),
             window.outer_position(),
             window.current_monitor(),
         ) {
-            (Ok(size), Ok(pos), Ok(monitor)) => Some(
-                serde_json::json!({"width":size.width,"height":size.height,"x":pos.x,"y":pos.y,"monitor":monitor.map(|m|*m.position()),"maximized":false}),
-            ),
+            (Ok(size), Ok(pos), Ok(monitor)) => Some(serde_json::json!({
+                "width": size.width,
+                "height": size.height,
+                "x": pos.x,
+                "y": pos.y,
+                "scaleFactor": current.scale_factor,
+                "monitor": monitor.map(|m| *m.position()),
+                "maximized": false,
+            })),
             _ => None,
         }
     } else {
         None
     };
     let lifecycle = window.state::<Lifecycle>();
-    if let Ok(mut geometry) = lifecycle.geometry.lock() {
+    let changed = if let Ok(mut geometry) = lifecycle.geometry.lock() {
+        let before = geometry.clone();
         if let Some(normal) = normal {
             *geometry = Some(normal);
         }
         if let Some(value) = geometry.as_mut() {
-            value["maximized"] = serde_json::json!(current.maximized);
+            value["maximized"] = serde_json::json!(maximized);
         }
-    }
-}
-fn save_window(window: &WebviewWindow, path: &std::path::Path) -> Result<(), AppError> {
-    if let Ok(current) = state(window) {
-        capture_geometry(window, &current);
-    }
-    let lifecycle = window.state::<Lifecycle>();
-    let geometry = lifecycle.geometry.lock().map_err(io_error)?;
-    if let Some(value) = geometry.as_ref() {
-        atomic_write(path, value)?;
-    }
-    Ok(())
-}
-pub fn restore(window: &WebviewWindow, path: &std::path::Path) -> Result<(), AppError> {
-    let value: serde_json::Value = match std::fs::read(path) {
-        Ok(b) => match serde_json::from_slice(&b) {
-            Ok(v) => v,
-            Err(e) => {
-                log::warn!("Ignored invalid window state: {e}");
-                return Ok(());
-            }
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(io_error(e)),
+        *geometry != before
+    } else {
+        false
     };
-    *window
-        .state::<Lifecycle>()
-        .geometry
-        .lock()
-        .map_err(io_error)? = Some(value.clone());
-    let monitors = window.available_monitors().map_err(io_error)?;
-    let x = value["x"].as_i64().and_then(|v| i32::try_from(v).ok());
-    let y = value["y"].as_i64().and_then(|v| i32::try_from(v).ok());
-    let width = value["width"].as_u64().and_then(|v| u32::try_from(v).ok());
-    let height = value["height"].as_u64().and_then(|v| u32::try_from(v).ok());
-    if let (Some(x), Some(y), Some(w), Some(h)) = (x, y, width, height) {
-        let visible = monitors.iter().any(|m| {
-            let p = m.position();
-            let s = m.size();
-            x as i64 >= p.x as i64
-                && y as i64 >= p.y as i64
-                && (x as i64) < p.x as i64 + s.width as i64
-                && (y as i64) < p.y as i64 + s.height as i64
+    // A crash, a power cut or a forced shutdown must not cost more than the last second.
+    if changed && lifecycle.saver.changed() {
+        let app = window.app_handle().clone();
+        std::thread::spawn(move || {
+            app.state::<Lifecycle>()
+                .saver
+                .settle(Duration::from_secs(1));
+            save_captured(&app);
         });
-        if (480..=16384).contains(&w) && (400..=16384).contains(&h) {
-            window
-                .set_size(tauri::PhysicalSize::new(w, h))
-                .map_err(io_error)?;
-        }
-        if visible {
-            window
-                .set_position(tauri::PhysicalPosition::new(x, y))
-                .map_err(io_error)?;
-        } else {
-            window.center().map_err(io_error)?;
+    }
+}
+fn read_state(path: &std::path::Path) -> Option<serde_json::Value> {
+    match std::fs::read(path) {
+        Ok(bytes) => serde_json::from_slice(&bytes)
+            .inspect_err(|e| log::warn!("Ignored invalid window state: {e}"))
+            .ok(),
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                log::warn!("Ignored unreadable window state: {e}");
+            }
+            None
         }
     }
-    if value["maximized"].as_bool() == Some(true) {
-        window.maximize().map_err(io_error)?;
+}
+/// Puts the hidden window where it was, or at its default place (WIN-05). Where a window opens is
+/// never worth failing the start for, so problems are only logged.
+pub fn open(window: &WebviewWindow, path: &std::path::Path) -> Option<Opening> {
+    let value = read_state(path);
+    let saved = value.as_ref().and_then(Saved::from_json);
+    let display = |monitor: &tauri::Monitor| {
+        let work = monitor.work_area();
+        Display {
+            work: crate::system::window_frame::geometry::PhysicalRect {
+                left: work.position.x,
+                top: work.position.y,
+                right: work.position.x + work.size.width as i32,
+                bottom: work.position.y + work.size.height as i32,
+            },
+            scale: monitor.scale_factor(),
+        }
+    };
+    let displays: Vec<_> = window
+        .available_monitors()
+        .inspect_err(|e| log::warn!("Monitors: {e}"))
+        .unwrap_or_default()
+        .iter()
+        .map(display)
+        .collect();
+    let primary = window.primary_monitor().ok().flatten();
+    let primary = primary
+        .as_ref()
+        .map(display)
+        .or(displays.first().copied())?;
+    let opening = placement::opening(saved.as_ref(), &displays, primary);
+    apply(window, opening, Stage::Hidden);
+    if value.is_some_and(|value| value["maximized"].as_bool() == Some(true)) {
+        // Know the normal geometry before maximizing: it cannot be read afterwards.
+        if let Ok(current) = state(window) {
+            capture_geometry(window, &current);
+        }
+        if let Err(e) = window.maximize() {
+            log::warn!("Maximize at start: {e}");
+        }
     }
-    Ok(())
+    Some(opening)
+}
+/// Call once the window is shown; see `placement::settle`.
+pub fn settle(window: &WebviewWindow, opening: Opening) {
+    apply(window, opening, Stage::Shown);
+}
+#[derive(Clone, Copy)]
+enum Stage {
+    Hidden,
+    Shown,
+}
+/// Runs on the window thread and waits for it.
+#[cfg(windows)]
+fn apply(window: &WebviewWindow, opening: Opening, stage: Stage) {
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let owned = window.clone();
+    let result = window
+        .run_on_main_thread(move || {
+            let result = owned.hwnd().map_err(io_error).and_then(|hwnd| {
+                let hwnd = windows::Win32::Foundation::HWND(hwnd.0);
+                match stage {
+                    Stage::Hidden => placement::place(hwnd, &opening),
+                    Stage::Shown => placement::settle(hwnd, &opening),
+                }
+                .map_err(io_error)
+            });
+            let _ = sender.send(result);
+        })
+        .map_err(io_error)
+        .and_then(|()| receiver.recv().map_err(io_error)?);
+    if let Err(e) = result {
+        log::warn!("Window placement: {e}");
+    }
+}
+#[cfg(not(windows))]
+fn apply(window: &WebviewWindow, opening: Opening, stage: Stage) {
+    if matches!(stage, Stage::Hidden) {
+        let rect = opening.rect(placement::Insets::default());
+        let size = tauri::PhysicalSize::new(rect.right - rect.left, rect.bottom - rect.top);
+        let _ = window.set_position(tauri::PhysicalPosition::new(rect.left, rect.top));
+        let _ = window.set_size(size);
+    }
 }
 fn arm_deadline(app: &AppHandle) -> bool {
     let lifecycle = app.state::<Lifecycle>();
@@ -141,9 +278,14 @@ fn arm_deadline(app: &AppHandle) -> bool {
         return false;
     }
     app.state::<crate::AppState>().library.close();
+    // From now on a new launch must start its own process, not wake this one up.
+    #[cfg(windows)]
+    if let Some(instance) = app.try_state::<crate::system::instance::Instance>() {
+        instance.stop_accepting();
+    }
     // A separate deadline thread guarantees cleanup never extends the budget.
     std::thread::spawn(|| {
-        std::thread::sleep(std::time::Duration::from_millis(3000));
+        std::thread::sleep(Duration::from_millis(3000));
         std::process::exit(0);
     });
     true
@@ -174,9 +316,21 @@ pub fn quit(app: &AppHandle) {
 pub fn show(app: &AppHandle) {
     show_from(app, "secondInstance");
 }
+/// A minimized window still counts as visible to Windows. The boss key hides it for good, but
+/// whoever clicks the tray icon wants to see it.
+fn hides(source: &str, visible: bool, minimized: bool) -> bool {
+    visible && !(minimized && source == "tray")
+}
+fn closing(app: &AppHandle) -> bool {
+    app.state::<Lifecycle>().closing.load(Ordering::Acquire)
+}
 pub fn toggle(app: &AppHandle, source: &str) {
+    if closing(app) {
+        return;
+    }
     if let Some(window) = app.get_webview_window("main") {
-        if window.is_visible().unwrap_or(false) {
+        let visible = window.is_visible().unwrap_or(false);
+        if hides(source, visible, window.is_minimized().unwrap_or(false)) {
             let start = std::time::Instant::now();
             match window.hide() {
                 Ok(()) => {
@@ -195,6 +349,9 @@ pub fn toggle(app: &AppHandle, source: &str) {
     }
 }
 pub fn show_from(app: &AppHandle, source: &str) {
+    if closing(app) {
+        return;
+    }
     if let Some(window) = app.get_webview_window("main") {
         let hidden = window.is_visible().map(|v| !v).unwrap_or(false);
         if let Err(e) = window
@@ -237,4 +394,55 @@ pub fn configure_webview(window: &WebviewWindow) -> Result<(), AppError> {
             .map_err(io_error)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tray_click_brings_back_a_minimized_window() {
+        // (visible, minimized) -> hides
+        for (source, expected) in [
+            ("tray", [false, false, true]),
+            ("bossKey", [false, true, true]),
+        ] {
+            let states = [(false, false), (true, true), (true, false)];
+            assert_eq!(
+                states.map(|(visible, minimized)| hides(source, visible, minimized)),
+                expected,
+                "{source}"
+            );
+        }
+    }
+    #[test]
+    fn unreadable_window_state_is_no_state() {
+        let temp = tempfile::tempdir().unwrap();
+        assert_eq!(read_state(&temp.path().join("missing.json")), None);
+        // A directory cannot be read as a file: an error other than NotFound.
+        assert_eq!(read_state(temp.path()), None);
+        let path = temp.path().join("window-state.json");
+        std::fs::write(&path, "{\"width\":").unwrap();
+        assert_eq!(read_state(&path), None);
+        std::fs::write(&path, "{\"width\":900}").unwrap();
+        assert_eq!(read_state(&path).unwrap()["width"], 900);
+    }
+    #[test]
+    fn debounce_waits_for_quiet_and_never_loses_a_change() {
+        let debounce = std::sync::Arc::new(Debounce::default());
+        assert!(debounce.changed());
+        // A drag: many changes, one thread.
+        assert!(!debounce.changed());
+        let waiter = debounce.clone();
+        let started = std::time::Instant::now();
+        let thread = std::thread::spawn(move || {
+            waiter.settle(Duration::from_millis(100));
+            started.elapsed()
+        });
+        std::thread::sleep(Duration::from_millis(40));
+        assert!(!debounce.changed());
+        assert!(thread.join().unwrap() >= Duration::from_millis(140));
+        // The next change starts a new wait.
+        assert!(debounce.changed());
+    }
 }

@@ -17,6 +17,10 @@
   -webkit-user-select: none;
   cursor: default;
 }
+/* Focused only by script, as a place to go on from with Tab. */
+.bar:focus {
+  outline: none;
+}
 
 .sidebar,
 .leading,
@@ -47,7 +51,9 @@
 
 .exitFullscreen {
   display: inline-flex;
+  flex: none;
   align-items: center;
+  white-space: nowrap;
   gap: var(--space-2);
   height: var(--icon-button);
   margin-right: var(--space-2);
@@ -71,7 +77,29 @@
   transform: scale(var(--press-scale));
 }
 
+/*
+ * Touch: the page only learns of a press once the finger is up, too late to start the native move
+ * loop, so WebView2 itself must treat the bar as a caption. Not with a mouse: a drag region sends
+ * the page no pointer events, and the reader needs them to keep its bar shown under the pointer.
+ */
+@media (pointer: coarse) {
+  .bar {
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+  .bar :is(button, a, input, select, textarea, [role='button'], [data-no-drag]),
+  :global(:is([role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'])) {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+}
+
 .kbd {
   font: var(--fw-regular) var(--fs-caption) / var(--lh-caption) var(--font-ui);
   opacity: 0.7;
+}
+@media (max-width: 640px) {
+  .kbd {
+    display: none; /* the title needs the room more */
+  }
 }
