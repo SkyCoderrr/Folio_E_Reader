@@ -1,7 +1,7 @@
 //! Highlights and notes. They are what a reader wrote, so nothing here guesses: a place is only
 //! changed by annotation_update, a stale write is refused, and the quote is never rewritten.
 use super::*;
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, params};
 
 const QUOTE_MAX: usize = 4000;
 const CONTEXT_MAX: usize = 64;
@@ -126,6 +126,25 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Annotation> {
     })
 }
 impl Database {
+    /// A write that is on the disk when it returns. The connection runs with synchronous=NORMAL,
+    /// where a power cut can undo the last commits: fine for positions and statistics, which come
+    /// back by reading on, but not for what the user wrote.
+    fn write_through<T>(
+        &self,
+        write: impl FnOnce(&mut Connection) -> Result<T, AppError>,
+    ) -> Result<T, AppError> {
+        self.with(|c| {
+            // SQLite refuses to change this inside a transaction.
+            c.pragma_update(None, "synchronous", "FULL")
+                .map_err(db_error)?;
+            let result = write(c);
+            // A failure here only leaves later writes slower, and this one is already decided.
+            if let Err(e) = c.pragma_update(None, "synchronous", "NORMAL") {
+                log::warn!("synchronous=NORMAL: {e}");
+            }
+            result
+        })
+    }
     /// Those of one book, or of all books. Works without the book file: notes outlive it.
     pub fn annotations_list(&self, book: Option<&str>) -> Result<AnnotationsListResult, AppError> {
         if let Some(id) = book {
@@ -185,7 +204,7 @@ impl Database {
             return Err(invalid("createdAt", "Expected a safe integer"));
         }
         let note = note(new.note)?;
-        self.with(|c| {
+        self.write_through(|c| {
             super::repo::get(c, self, &new.book_id)?;
             let updated_at = now();
             let created_at = new.created_at.unwrap_or(updated_at);
@@ -217,7 +236,7 @@ impl Database {
     ) -> Result<Annotation, AppError> {
         let row = rowid(id)?;
         let change = patch(change)?;
-        self.with(|c| {
+        self.write_through(|c| {
             let tx = c.transaction().map_err(db_error)?;
             let mut annotation = tx
                 .query_row(
@@ -259,7 +278,7 @@ impl Database {
     }
     pub fn annotation_remove(&self, id: &str) -> Result<(), AppError> {
         let row = rowid(id)?;
-        self.with(|c| {
+        self.write_through(|c| {
             match c
                 .execute("DELETE FROM annotations WHERE id=?1", [row])
                 .map_err(db_error)?

@@ -139,6 +139,6 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 
 ### 0.11.0 - 2026-12-22
 - Owner-authorised: highlights and notes. New commands: `annotations_list`, `annotation_add`, `annotation_update`, `annotation_remove`, `annotations_count`, `text_export` (50 commands). New error codes: `ANNOTATION_NOT_FOUND`, `ANNOTATION_CHANGED`. New reader actions: `annotation.highlight` (`Ctrl+Shift+H`), `annotation.note` (`Ctrl+Shift+N`) (40 ids). No new events. Settings schema stays 1.
-- DB schema 5 (migration 005): table `annotations`. Existing tables are untouched. Rust never moves an annotation and never rewrites its quote; a change based on an old `updatedAt` is refused.
+- DB schema 5 (migration 005): table `annotations`. Existing tables are untouched. Rust never moves an annotation and never rewrites its quote; a change based on an old `updatedAt` is refused. Annotation writes run with `synchronous = FULL` (db-schema.md).
 - A default chord gives way to a chord the user set for another action (settings.md §9).
 - `library_remove` also deletes the annotations of the books. Wording: the database headings said v3 while the schema was 4.

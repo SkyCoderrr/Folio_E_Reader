@@ -847,7 +847,7 @@ An `Annotation` is a highlighted passage, with or without a note. Unlike a bookm
 - **`progress`** is a share of the book, not a `Locator`: 1 does not mean the end of the book here. A `Locator` made from an anchor keeps it below 1.
 - Rust neither merges nor rejects highlights that overlap or repeat.
 - The book file may be missing. No command here emits an event or changes the position, progress or statistics.
-- **Errors** of all but `text_export`, besides those listed: `INVALID_ARGUMENT`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`. A rejected write changes nothing.
+- **Errors** of all but `text_export`, besides those listed: `INVALID_ARGUMENT`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`. A rejected write changes nothing; one that succeeds is synced to disk before the command returns.
 
 ### `annotations_list` · M5 · stable
 - **Args:** `AnnotationsListArgs { bookId }`; `null` = all books. **Returns:** `AnnotationsListResult { annotations, books }`, both empty when there are none.

@@ -354,6 +354,64 @@ fn a_write_that_fails_half_way_changes_nothing() {
     assert_eq!(all(&db), [changed]);
 }
 
+/// PRAGMA synchronous: 2 (FULL) syncs the log at every commit, 1 (NORMAL) leaves that for later.
+#[test]
+fn what_the_user_wrote_is_synced_and_everything_else_stays_fast() {
+    let (_temp, db) = database();
+    let sql = |sql: &str| {
+        db.with(|c| {
+            c.execute_batch(sql).unwrap();
+            Ok(())
+        })
+        .unwrap()
+    };
+    let between = || {
+        db.with(|c| {
+            Ok(
+                c.pragma_query_value(None, "synchronous", |r| r.get::<_, i64>(0))
+                    .unwrap(),
+            )
+        })
+        .unwrap()
+    };
+    // Each write notes the mode it runs in.
+    sql("CREATE TABLE seen(write TEXT, mode INTEGER);
+        CREATE TRIGGER a AFTER INSERT ON annotations BEGIN INSERT INTO seen SELECT 'add',synchronous FROM pragma_synchronous; END;
+        CREATE TRIGGER u AFTER UPDATE ON annotations BEGIN INSERT INTO seen SELECT 'update',synchronous FROM pragma_synchronous; END;
+        CREATE TRIGGER r AFTER DELETE ON annotations BEGIN INSERT INTO seen SELECT 'remove',synchronous FROM pragma_synchronous; END;");
+    assert_eq!(between(), 1);
+    let row = db.annotation_add(passage(ID, place(0, 0, 4))).unwrap();
+    assert_eq!(between(), 1);
+    let patch = json!({"note":"kept"});
+    db.annotation_update(&row.id, row.updated_at, &patch)
+        .unwrap();
+    assert_eq!(between(), 1);
+    db.annotation_remove(&row.id).unwrap();
+    assert_eq!(between(), 1);
+    let seen = db
+        .with(|c| {
+            let mut statement = c.prepare("SELECT write,mode FROM seen").unwrap();
+            let rows = statement
+                .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+                .unwrap();
+            Ok(rows.collect::<Result<Vec<(String, i64)>, _>>().unwrap())
+        })
+        .unwrap();
+    let full = |write: &str| (write.to_string(), 2);
+    assert_eq!(seen, [full("add"), full("update"), full("remove")]);
+    // The mode also comes back after a write that is refused or fails.
+    let row = db.annotation_add(passage(ID, place(0, 0, 4))).unwrap();
+    db.annotation_update(&row.id, 0, &patch).unwrap_err();
+    assert_eq!(between(), 1);
+    db.annotation_remove("999").unwrap_err();
+    assert_eq!(between(), 1);
+    sql(
+        "CREATE TRIGGER full BEFORE INSERT ON annotations BEGIN SELECT RAISE(ABORT,'disk full'); END;",
+    );
+    db.annotation_add(passage(ID, place(1, 0, 4))).unwrap_err();
+    assert_eq!(between(), 1);
+}
+
 const V3: [&str; 3] = [
     include_str!("../src/db/001_initial.sql"),
     include_str!("../src/db/002_chapter_read.sql"),
