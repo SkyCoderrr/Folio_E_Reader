@@ -35,7 +35,9 @@ export function EndOfBook({ book, title, readMs, onClose, onReadAgain, onLibrary
       }
     >
       <div className={styles.book}>
-        {book.coverPath ? <img className={styles.cover} src={convertFileSrc(book.coverPath)} alt="" /> : null}
+        {book.coverPath ? (
+          <img className={styles.cover} src={convertFileSrc(book.coverPath)} alt="" />
+        ) : null}
         <div className={styles.text}>
           <p className={styles.title}>{title}</p>
           {book.author ? <p className={styles.detail}>{book.author}</p> : null}

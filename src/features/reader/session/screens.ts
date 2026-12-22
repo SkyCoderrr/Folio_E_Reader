@@ -26,7 +26,8 @@ export function screenChars(s: ScreenShape): number {
 export function charsBetween(a: Locator, b: Locator, totalChars: number): number {
   if (a.globalCharOffset !== null && b.globalCharOffset !== null)
     return Math.abs(a.globalCharOffset - b.globalCharOffset);
-  if (a.sectionIndex === b.sectionIndex && a.snippet && b.snippet) return Math.abs(a.charOffset - b.charOffset);
+  if (a.sectionIndex === b.sectionIndex && a.snippet && b.snippet)
+    return Math.abs(a.charOffset - b.charOffset);
   return Math.abs(a.progress - b.progress) * totalChars;
 }
 

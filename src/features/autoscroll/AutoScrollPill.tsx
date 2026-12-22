@@ -16,7 +16,13 @@ export interface AutoScrollPillProps {
 }
 
 /** Auto-scroll state and controls (AS-03), for the mouse as well as the keys. */
-export function AutoScrollPill({ paused, speedLabel, onAction, onHold, focusHome }: AutoScrollPillProps) {
+export function AutoScrollPill({
+  paused,
+  speedLabel,
+  onAction,
+  onHold,
+  focusHome,
+}: AutoScrollPillProps) {
   const ref = useRef<HTMLDivElement>(null);
   const sc = useShortcuts();
   useFocusReturn(ref, focusHome);
@@ -48,15 +54,34 @@ export function AutoScrollPill({ paused, speedLabel, onAction, onHold, focusHome
       <span className={styles.status} role="status">
         Auto-scroll <span className={styles.speed}>{paused ? 'Paused' : speedLabel}</span>
       </span>
-      {button('Slower', 'autoscroll.slower', 'autoscroll.slower', <Minus size={16} strokeWidth={1.5} aria-hidden />)}
+      {button(
+        'Slower',
+        'autoscroll.slower',
+        'autoscroll.slower',
+        <Minus size={16} strokeWidth={1.5} aria-hidden />,
+      )}
       {button(
         paused ? 'Resume' : 'Pause',
         'autoscroll.pause',
         'autoscroll.pause',
-        paused ? <Play size={16} strokeWidth={1.5} aria-hidden /> : <Pause size={16} strokeWidth={1.5} aria-hidden />,
+        paused ? (
+          <Play size={16} strokeWidth={1.5} aria-hidden />
+        ) : (
+          <Pause size={16} strokeWidth={1.5} aria-hidden />
+        ),
       )}
-      {button('Faster', 'autoscroll.faster', 'autoscroll.faster', <Plus size={16} strokeWidth={1.5} aria-hidden />)}
-      {button('Stop auto-scroll', 'autoscroll.toggle', 'autoscroll.toggle', <X size={16} strokeWidth={1.5} aria-hidden />)}
+      {button(
+        'Faster',
+        'autoscroll.faster',
+        'autoscroll.faster',
+        <Plus size={16} strokeWidth={1.5} aria-hidden />,
+      )}
+      {button(
+        'Stop auto-scroll',
+        'autoscroll.toggle',
+        'autoscroll.toggle',
+        <X size={16} strokeWidth={1.5} aria-hidden />,
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { parsePercent } from './GoToPosition';
+import { parsePercent } from './parsePercent';
 import { ReaderFooter } from './ReaderFooter';
 import { NO_TIME_LEFT, type TimeLeft } from './session/timeLeft';
 
@@ -35,7 +35,12 @@ const pointer = (type: string, x: number) =>
     slider().dispatchEvent(e);
   });
 const press = (key: string) =>
-  act(async () => void slider().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+  act(
+    async () =>
+      void slider().dispatchEvent(
+        new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+      ),
+  );
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -45,7 +50,9 @@ beforeEach(() => {
   text = document.body.appendChild(document.createElement('div'));
   text.tabIndex = -1;
   root = createRoot(container);
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 1000, 20));
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(0, 0, 1000, 20),
+  );
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -86,7 +93,9 @@ describe('progress bar', () => {
     const other = vi.fn();
     window.addEventListener('keydown', other);
     await pointer('pointerdown', 400);
-    await act(async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })));
+    await act(
+      async () => void window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })),
+    );
     await pointer('pointerup', 400);
     window.removeEventListener('keydown', other);
     expect(seek).not.toHaveBeenCalled();
@@ -117,16 +126,22 @@ describe('progress bar', () => {
 
 describe('ReaderFooter', () => {
   it('shows the chapter, whole percent and the time left', async () => {
-    await render(0.314, { timeLeft: { chapter: '12 min left in chapter', book: '3 h left in book' } });
+    await render(0.314, {
+      timeLeft: { chapter: '12 min left in chapter', book: '3 h left in book' },
+    });
     expect(container.textContent).toContain('Chapter 3');
     expect(container.textContent).toContain('31%');
-    expect(container.querySelector('[data-slot="time-left"]')?.textContent).toBe('12 min left in chapter3 h left in book');
+    expect(container.querySelector('[data-slot="time-left"]')?.textContent).toBe(
+      '12 min left in chapter3 h left in book',
+    );
   });
 
   it('offers the end panel instead of an estimate at the end', async () => {
     await render(1, { timeLeft: { chapter: null, book: '2 min left in book' } });
     expect(container.textContent).not.toContain('min left');
-    const button = [...container.querySelectorAll('button')].find((b) => b.textContent === 'End of book')!;
+    const button = [...container.querySelectorAll('button')].find(
+      (b) => b.textContent === 'End of book',
+    )!;
     await act(async () => button.click());
     expect(end).toHaveBeenCalledOnce();
   });
@@ -136,7 +151,10 @@ describe('ReaderFooter', () => {
     const input = document.querySelector<HTMLInputElement>('#reader-goto')!;
     const type = (value: string) =>
       act(async () => {
-        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
+          input,
+          value,
+        );
         input.dispatchEvent(new Event('input', { bubbles: true }));
       });
     const submit = () => act(async () => input.form!.requestSubmit());

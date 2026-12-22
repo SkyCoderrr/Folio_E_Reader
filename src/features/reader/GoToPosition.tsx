@@ -3,6 +3,7 @@ import { Button } from '../../ui/Button';
 import { Popover } from '../../ui/Popover';
 import { useShortcut } from '../../ui/useShortcut';
 import { bookPercent, wholePercent } from '../toc/bookPercent';
+import { parsePercent } from './parsePercent';
 import styles from './GoToPosition.module.css';
 
 export interface GoToPositionProps {
@@ -14,15 +15,15 @@ export interface GoToPositionProps {
   focusHome: () => HTMLElement | null;
 }
 
-/** "37", "37%", "37.5 %" or "37,5" as a fraction of the book; null when it is not a place in it. */
-export function parsePercent(text: string): number | null {
-  const m = /^\s*(\d{1,3}(?:[.,]\d+)?)\s*[%％]?\s*$/.exec(text);
-  const value = m ? Number(m[1]!.replace(',', '.')) : NaN;
-  return value >= 0 && value <= 100 ? value / 100 : null;
-}
-
 /** The percentage in the footer; pressing it (or Ctrl+G) asks for another one. */
-export function GoToPosition({ progress, open, onOpenChange, chapterAt, onGo, focusHome }: GoToPositionProps) {
+export function GoToPosition({
+  progress,
+  open,
+  onOpenChange,
+  chapterAt,
+  onGo,
+  focusHome,
+}: GoToPositionProps) {
   const shortcut = useShortcut('position.goto');
   return (
     <Popover
@@ -53,7 +54,11 @@ export function GoToPosition({ progress, open, onOpenChange, chapterAt, onGo, fo
   );
 }
 
-function GoToForm({ progress, chapterAt, onGo }: Pick<GoToPositionProps, 'progress' | 'chapterAt' | 'onGo'>) {
+function GoToForm({
+  progress,
+  chapterAt,
+  onGo,
+}: Pick<GoToPositionProps, 'progress' | 'chapterAt' | 'onGo'>) {
   const [text, setText] = useState(() => String(wholePercent(progress)));
   const [tried, setTried] = useState(false);
   const target = parsePercent(text);
@@ -86,7 +91,9 @@ function GoToForm({ progress, chapterAt, onGo }: Pick<GoToPositionProps, 'progre
         </Button>
       </div>
       <p id="reader-goto-hint" className={styles.hint} data-invalid={invalid || undefined}>
-        {invalid ? 'Enter a number from 0 to 100.' : (target !== null && chapterAt(target)) || 'Percent of the book'}
+        {invalid
+          ? 'Enter a number from 0 to 100.'
+          : (target !== null && chapterAt(target)) || 'Percent of the book'}
       </p>
     </form>
   );

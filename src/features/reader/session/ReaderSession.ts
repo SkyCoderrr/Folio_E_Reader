@@ -582,8 +582,12 @@ export class ReaderSession {
     return this.#sectionChars ?? this.#source?.sections.map((s) => s.size) ?? [];
   }
 
+  /** Another section is another page, however little text (a cover, a title page) lies between. */
   #screensBetween = (a: Locator, b: Locator): number =>
-    charsBetween(a, b, this.#weights().reduce((sum, n) => sum + n, 0)) / this.#screenChars;
+    Math.max(
+      a.sectionIndex === b.sectionIndex ? 0 : 1,
+      charsBetween(a, b, this.#weights().reduce((sum, n) => sum + n, 0)) / this.#screenChars,
+    );
 
   /** The position and everything derived from it, computed once (#14). */
   #setPosition(position: Locator | null): void {

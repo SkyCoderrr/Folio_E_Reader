@@ -131,7 +131,9 @@ export const ReaderScrubber = memo(function ReaderScrubber({
         setKeyed(null);
         setDrag(fraction(e));
       }}
-      onPointerMove={(e) => (dragging ? setDrag(fraction(e)) : e.pointerType !== 'touch' && setHover(fraction(e)))}
+      onPointerMove={(e) =>
+        dragging ? setDrag(fraction(e)) : e.pointerType !== 'touch' && setHover(fraction(e))
+      }
       onPointerUp={() => drag !== null && commit(drag)}
       onPointerCancel={() => setDrag(null)}
       onPointerLeave={() => setHover(null)}
@@ -142,11 +144,17 @@ export const ReaderScrubber = memo(function ReaderScrubber({
           <i key={t} className={styles.tick} style={{ left: at(t) }} />
         ))}
       </div>
-      {dragging || keyed !== null ? <i className={styles.origin} style={{ left: at(progress) }} /> : null}
+      {dragging || keyed !== null ? (
+        <i className={styles.origin} style={{ left: at(progress) }} />
+      ) : null}
       <i className={styles.thumb} style={{ left: at(value) }} />
       {preview !== null ? (
         // Shifted by its own width in proportion, so it never leaves the window at either end.
-        <div className={styles.preview} aria-hidden="true" style={{ left: at(preview), transform: `translateX(-${preview * 100}%)` }}>
+        <div
+          className={styles.preview}
+          aria-hidden="true"
+          style={{ left: at(preview), transform: `translateX(-${preview * 100}%)` }}
+        >
           {previewChapter ? <span className={styles.previewChapter}>{previewChapter}</span> : null}
           <span className={styles.previewPercent}>{bookPercent(preview)}</span>
         </div>

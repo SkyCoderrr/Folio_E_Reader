@@ -329,7 +329,7 @@ function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarPr
               <span className={styles.bmLabel}>{b.label}</span>
               <span className={styles.bmPct}>{bookPercent(b.progress)}</span>
             </span>
-            <span className={styles.bmExcerpt}>{b.excerpt}</span>
+            {b.excerpt ? <span className={styles.bmExcerpt}>{b.excerpt}</span> : null}
             <span className={styles.bmDate}>{bookmarkDate(b.createdAt)}</span>
           </button>
           <button

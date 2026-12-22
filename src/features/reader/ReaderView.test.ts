@@ -1039,6 +1039,31 @@ function controlledFrames() {
       pending.forEach((cb) => cb(time));
     });
 }
+it('the auto-scroll controls fade while it runs, and stay while it is paused or they are in use', async () => {
+  controlledFrames();
+  await open();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const pill = () => container.querySelector('[aria-label="Auto-scroll controls"]');
+  const later = () => act(async () => void vi.advanceTimersByTime(5000));
+  try {
+    await key('KeyS');
+    expect(pill()).not.toBeNull();
+    await later();
+    expect(pill()).toBeNull();
+    await act(async () => void window.dispatchEvent(new MouseEvent('pointermove', { screenX: 9, screenY: 9 })));
+    await act(async () => pill()!.querySelector<HTMLElement>('button')!.focus());
+    await later();
+    expect(pill()).not.toBeNull(); // focused
+    await act(async () => pill()!.querySelector<HTMLElement>('[aria-label="Pause"]')!.click());
+    await act(async () => container.querySelector<HTMLElement>('.reader-mount')!.focus());
+    await later();
+    expect(pill()?.textContent).toContain('Paused');
+    await act(async () => pill()!.querySelector<HTMLElement>('[aria-label="Stop auto-scroll"]')!.click());
+    expect(pill()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 it('wires S/Space and speed keys, persists globally, and keeps page Space when off', async () => {
   const frame = controlledFrames();
   await open();

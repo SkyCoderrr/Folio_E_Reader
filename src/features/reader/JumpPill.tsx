@@ -20,11 +20,23 @@ export function JumpPill({ to, onBack, onDismiss, focusHome }: Props) {
   useFocusReturn(ref, focusHome);
   return (
     <div ref={ref} className={styles.pill} role="group" aria-label="Return to where you were">
-      <button type="button" className={styles.back} title={shortcut} aria-keyshortcuts={shortcut} onClick={onBack}>
+      <button
+        type="button"
+        className={styles.back}
+        title={shortcut}
+        aria-keyshortcuts={shortcut}
+        onClick={onBack}
+      >
         <Undo2 size={16} strokeWidth={1.5} aria-hidden />
         Back to {bookPercent(to)}
       </button>
-      <button type="button" className={styles.dismiss} aria-label="Stay here" title="Stay here" onClick={onDismiss}>
+      <button
+        type="button"
+        className={styles.dismiss}
+        aria-label="Stay here"
+        title="Stay here"
+        onClick={onDismiss}
+      >
         <X size={14} strokeWidth={1.5} aria-hidden />
       </button>
     </div>

@@ -15,7 +15,15 @@ it('shows the state and does everything the keys do; the text gets the focus whe
   const home = () => text;
   const render = (paused: boolean) =>
     act(async () =>
-      root.render(<AutoScrollPill paused={paused} speedLabel="40 px/s" onAction={onAction} onHold={onHold} focusHome={home} />),
+      root.render(
+        <AutoScrollPill
+          paused={paused}
+          speedLabel="40 px/s"
+          onAction={onAction}
+          onHold={onHold}
+          focusHome={home}
+        />,
+      ),
     );
   await render(false);
   expect(container.querySelector('[role="status"]')?.textContent).toBe('Auto-scroll 40 px/s');
@@ -23,7 +31,10 @@ it('shows the state and does everything the keys do; the text gets the focus whe
     act(async () => container.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click());
   for (const label of ['Slower', 'Pause', 'Faster', 'Stop auto-scroll']) await press(label);
   expect(onAction.mock.calls.flat()).toEqual([
-    'autoscroll.slower', 'autoscroll.pause', 'autoscroll.faster', 'autoscroll.toggle',
+    'autoscroll.slower',
+    'autoscroll.pause',
+    'autoscroll.faster',
+    'autoscroll.toggle',
   ]);
   await render(true);
   expect(container.querySelector('[role="status"]')?.textContent).toBe('Auto-scroll Paused');

@@ -4,7 +4,11 @@ import { settleWithin } from './settle';
 afterEach(() => void vi.useRealTimers());
 it('waits for every task, failed ones included', async () => {
   const slow = vi.fn();
-  await settleWithin(1000, [Promise.reject(new Error('disk')), Promise.resolve().then(slow), undefined]);
+  await settleWithin(1000, [
+    Promise.reject(new Error('disk')),
+    Promise.resolve().then(slow),
+    undefined,
+  ]);
   expect(slow).toHaveBeenCalledOnce();
 });
 it('stops waiting for a task that never answers', async () => {

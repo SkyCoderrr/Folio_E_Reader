@@ -19,12 +19,21 @@ const spans = buildTocSpans(toc, {
   resolve: (h) => (h.startsWith('a') ? 1 : 2),
   weights,
   chapterKey: String,
-  offsets: new Map([['a#1', 0], ['a#2', 2000], ['a#3', 4000]]),
+  offsets: new Map([
+    ['a#1', 0],
+    ['a#2', 2000],
+    ['a#3', 4000],
+  ]),
 });
 const map = { toc, spans, labels: [null, 'I', 'IV'] };
 const at = (sectionIndex: number, charOffset: number, extra: Partial<Locator> = {}): Locator => ({
-  sectionIndex, charOffset, cfi: null, globalCharOffset: null, snippet: 'x',
-  progress: progressOf(weights, { sectionIndex, charOffset, progress: 0 } as Locator), ...extra,
+  sectionIndex,
+  charOffset,
+  cfi: null,
+  globalCharOffset: null,
+  snippet: 'x',
+  progress: progressOf(weights, { sectionIndex, charOffset, progress: 0 } as Locator),
+  ...extra,
 });
 
 describe('chapterAt', () => {
@@ -58,12 +67,18 @@ it('marks chapter starts, the top level only when there are too many, none when 
 describe('timeLeft', () => {
   const left = (position: Locator, currentKey: string | null) =>
     timeLeft({
-      charsPerMin: 100, position, totalChars: 10_000, spans,
+      charsPerMin: 100,
+      position,
+      totalChars: 10_000,
+      spans,
       reading: { currentKey, currentHref: null, currentChapterKey: null, percent: null },
     });
   it('counts to the end of the chapter shown, not of its file (stats-txt-3)', () => {
     // 2000 chars to chapter II, although the file goes on for 6000.
-    expect(left(at(1, 0), '0')).toEqual({ chapter: '20 min left in chapter', book: '1 h 30 min left in book' });
+    expect(left(at(1, 0), '0')).toEqual({
+      chapter: '20 min left in chapter',
+      book: '1 h 30 min left in book',
+    });
   });
   it('says less than a minute instead of 0, and nothing at the end or without a chapter', () => {
     expect(left(at(1, 1960), '0').chapter).toBe('Less than a minute left in chapter');
@@ -75,8 +90,14 @@ describe('timeLeft', () => {
 
 it('a screen of Latin text holds about twice the characters of a CJK one, within the column', () => {
   const shape = {
-    widthPx: 2560, heightPx: 800, pages: 1 as const, fontSizePx: 20, lineHeightPx: 40,
-    marginXPx: 40, maxLineWidthPx: 800, cjk: true,
+    widthPx: 2560,
+    heightPx: 800,
+    pages: 1 as const,
+    fontSizePx: 20,
+    lineHeightPx: 40,
+    marginXPx: 40,
+    maxLineWidthPx: 800,
+    cjk: true,
   };
   expect(screenChars(shape)).toBe(800); // 20 lines of 40, however wide the window
   expect(screenChars({ ...shape, cjk: false })).toBeGreaterThan(1700);
@@ -84,7 +105,9 @@ it('a screen of Latin text holds about twice the characters of a CJK one, within
 });
 
 it('measures distance in the best unit both places have', () => {
-  expect(charsBetween(at(0, 0, { globalCharOffset: 10 }), at(2, 0, { globalCharOffset: 7010 }), 1)).toBe(7000);
+  expect(
+    charsBetween(at(0, 0, { globalCharOffset: 10 }), at(2, 0, { globalCharOffset: 7010 }), 1),
+  ).toBe(7000);
   expect(charsBetween(at(1, 100), at(1, 400), 1)).toBe(300);
   expect(charsBetween(at(0, 0), at(2, 0), 10_000)).toBeCloseTo(7000);
 });

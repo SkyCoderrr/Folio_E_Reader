@@ -220,22 +220,31 @@ export const ReaderChrome = memo(function ReaderChrome({
 
   // Hidden chrome is not focusable, so Tab could never reach it. Show it before the browser looks for
   // the next control (synchronously: the search follows the key event); focusWithin keeps it from there.
+  // From the text itself Tab goes to the toolbar first, and on from there through the links in the text.
   const visibleRef = useRef(visible);
   useEffect(() => {
     visibleRef.current = visible;
   });
   useEffect(() => {
     const onTab = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || visibleRef.current || overlays.covering()) return;
-      flushSync(() => {
-        setHideNow(false);
-        setTabbing(true);
-      });
-      window.setTimeout(() => setTabbing(false));
+      if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || overlays.covering()) return;
+      if (!visibleRef.current) {
+        flushSync(() => {
+          setHideNow(false);
+          setTabbing(true);
+        });
+        window.setTimeout(() => setTabbing(false));
+      }
+      const a = document.activeElement;
+      if (e.shiftKey || (a !== document.body && a !== focusHome?.())) return;
+      const first = topRef.current?.querySelector<HTMLElement>('button:not(:disabled)');
+      if (!first) return;
+      e.preventDefault();
+      first.focus();
     };
     window.addEventListener('keydown', onTab);
     return () => window.removeEventListener('keydown', onTab);
-  }, []);
+  }, [focusHome]);
 
   // Hover / focus keep the chrome up; shared by the bar and the footer. Focus is read from the DOM
   // (native focusin/focusout + contains): React's synthetic focus events bubble out of portaled

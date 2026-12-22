@@ -139,6 +139,14 @@
 .dock > * {
   pointer-events: auto;
 }
+/* The chapter preview of the progress bar takes this room while the pointer looks around. */
+.frame:has([role='slider']:hover, [role='slider'][data-dragging]) .dock {
+  visibility: hidden;
+}
+/* Messages come up above the footer and the dock; the footer is where the reader is looking next. */
+:global(body):has(.frame) :global([data-sonner-toaster][data-y-position='bottom']) {
+  bottom: calc(48px + var(--control-h) + var(--space-5)) !important;
+}
 
 /* Top bar: title, then the chapter in secondary text */
 .titleText {

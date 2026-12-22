@@ -19,7 +19,17 @@ interface Props {
 }
 
 /** Reader footer (PRD 6.7): the progress bar, and under it the chapter, the time left and the percent. */
-export function ReaderFooter({ chapter, progress, ticks, timeLeft, chapterAt, onSeek, goto, focusHome, onEnd }: Props) {
+export function ReaderFooter({
+  chapter,
+  progress,
+  ticks,
+  timeLeft,
+  chapterAt,
+  onSeek,
+  goto,
+  focusHome,
+  onEnd,
+}: Props) {
   return (
     <div className={styles.footer}>
       <ReaderScrubber
@@ -45,7 +55,13 @@ export function ReaderFooter({ chapter, progress, ticks, timeLeft, chapterAt, on
             </>
           )}
         </span>
-        <GoToPosition progress={progress} chapterAt={chapterAt} onGo={onSeek} focusHome={focusHome} {...goto} />
+        <GoToPosition
+          progress={progress}
+          chapterAt={chapterAt}
+          onGo={onSeek}
+          focusHome={focusHome}
+          {...goto}
+        />
       </div>
     </div>
   );
