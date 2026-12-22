@@ -388,13 +388,12 @@ pub async fn set_fullscreen(window: WebviewWindow, fullscreen: bool) -> Result<(
                 // Windows then leaves its outer bounds at the fullscreen monitor rectangle.
                 // Reapply the pre-transition maximized bounds and recalculate the client. This
                 // happens with either title bar.
-                let restore_result = if !fullscreen
-                    && let Some(outer) = MAXIMIZED_BEFORE_FULLSCREEN.take()
-                {
-                    restore_maximized_bounds(hwnd, outer)
-                } else {
-                    Ok(())
-                };
+                let restore_result =
+                    if !fullscreen && let Some(outer) = MAXIMIZED_BEFORE_FULLSCREEN.take() {
+                        restore_maximized_bounds(hwnd, outer)
+                    } else {
+                        Ok(())
+                    };
                 super::fullscreen(&owned, fullscreen);
                 crate::system::window::publish(&owned);
                 restore_result
@@ -995,7 +994,10 @@ unsafe extern "system" fn child_proc(
             // The rest of the title bar gets its menu from the page.
             WM_NCRBUTTONDOWN => return LRESULT(0),
             WM_NCRBUTTONUP => {
-                if frame.point(lparam).is_some_and(|p| frame.button_at(p).is_some()) {
+                if frame
+                    .point(lparam)
+                    .is_some_and(|p| frame.button_at(p).is_some())
+                {
                     let _ = PostMessageW(Some(parent), SYSTEM_MENU, WPARAM(0), LPARAM(0));
                 }
                 return LRESULT(0);

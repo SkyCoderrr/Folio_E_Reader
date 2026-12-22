@@ -16,6 +16,7 @@ pub struct Lifecycle {
     pub closing: AtomicBool,
     pub last: Mutex<Option<WindowState>>,
     geometry: Mutex<Option<serde_json::Value>>,
+    writing: Mutex<()>,
     saver: Debounce,
 }
 /// Runs a job once things have been quiet for a while, on one thread at a time.
@@ -103,15 +104,14 @@ fn save_captured(app: &AppHandle) {
         return;
     };
     let lifecycle = app.state::<Lifecycle>();
-    // The lock also keeps two writers from sharing one temporary file.
-    let result = lifecycle
-        .geometry
-        .lock()
-        .map_err(io_error)
-        .and_then(|geometry| match geometry.as_ref() {
-            Some(value) => atomic_write(&runtime.profile.window_state, value),
-            None => Ok(()),
-        });
+    // One writer at a time: they share a temporary file. Taken before reading the geometry, so the
+    // newest one is written last; the geometry lock itself is never held during disk work, because
+    // the window thread needs it on every move.
+    let _writing = lifecycle.writing.lock();
+    let geometry = lifecycle.geometry.lock().ok().and_then(|g| g.clone());
+    let result = geometry.map_or(Ok(()), |value| {
+        atomic_write(&runtime.profile.window_state, &value)
+    });
     if let Err(e) = result {
         log::warn!("window state save: {e}");
     }
@@ -267,8 +267,7 @@ fn apply(window: &WebviewWindow, opening: Opening, stage: Stage) {
 fn apply(window: &WebviewWindow, opening: Opening, stage: Stage) {
     if matches!(stage, Stage::Hidden) {
         let rect = opening.rect(placement::Insets::default());
-        let size =
-            tauri::PhysicalSize::new(rect.right - rect.left, rect.bottom - rect.top);
+        let size = tauri::PhysicalSize::new(rect.right - rect.left, rect.bottom - rect.top);
         let _ = window.set_position(tauri::PhysicalPosition::new(rect.left, rect.top));
         let _ = window.set_size(size);
     }
@@ -404,8 +403,10 @@ mod tests {
     #[test]
     fn a_tray_click_brings_back_a_minimized_window() {
         // (visible, minimized) -> hides
-        for (source, expected) in [("tray", [false, false, true]), ("bossKey", [false, true, true])]
-        {
+        for (source, expected) in [
+            ("tray", [false, false, true]),
+            ("bossKey", [false, true, true]),
+        ] {
             let states = [(false, false), (true, true), (true, false)];
             assert_eq!(
                 states.map(|(visible, minimized)| hides(source, visible, minimized)),

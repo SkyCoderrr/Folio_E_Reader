@@ -255,7 +255,8 @@ impl Instance {
                     e.code() == ERROR_PIPE_CONNECTED.to_hresult()
                         || e.code() == ERROR_NO_DATA.to_hresult()
                 });
-                // A client that arrives while we stop is left unread: it tries again and takes over.
+                // Closing: leave the client unread. The pipe goes away with this thread, so later
+                // launches fail to connect, wait and take over.
                 if client && !thread_stop.load(Ordering::Acquire) {
                     let message = receive(&pipe);
                     unsafe {

@@ -371,11 +371,9 @@ mod tests {
     }
     #[test]
     fn unusable_state_is_ignored() {
-        let good = json!({"x":-7,"y":0,"width":958,"height":1031,"scaleFactor":1.25,"maximized":false});
-        assert_eq!(
-            Saved::from_json(&good),
-            Some(saved(-7, 0, 958, 1031, 1.25))
-        );
+        let good =
+            json!({"x":-7,"y":0,"width":958,"height":1031,"scaleFactor":1.25,"maximized":false});
+        assert_eq!(Saved::from_json(&good), Some(saved(-7, 0, 958, 1031, 1.25)));
         for (key, value) in [
             ("x", json!(null)),
             ("y", json!("0")),

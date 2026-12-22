@@ -105,7 +105,12 @@ mod tests {
         let clicks = Clicks::default();
         let count = |events: &[TrayIconEvent]| events.iter().filter(|e| clicks.toggles(e)).count();
         let single = [click(Left, Down), click(Left, Up)];
-        let twice = [click(Left, Down), click(Left, Up), double(Left), click(Left, Up)];
+        let twice = [
+            click(Left, Down),
+            click(Left, Up),
+            double(Left),
+            click(Left, Up),
+        ];
         assert_eq!(count(&single), 1);
         assert_eq!(count(&twice), 1);
         assert_eq!(count(&single), 1);
@@ -113,7 +118,12 @@ mod tests {
         assert_eq!(count(&twice[..3]), 1);
         assert_eq!(count(&single), 1);
         assert_eq!(
-            count(&[click(Right, Down), click(Right, Up), double(Right), click(Right, Up)]),
+            count(&[
+                click(Right, Down),
+                click(Right, Up),
+                double(Right),
+                click(Right, Up)
+            ]),
             0
         );
         assert_eq!(count(&single), 1);
