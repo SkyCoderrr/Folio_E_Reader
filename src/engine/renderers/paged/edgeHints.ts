@@ -1,9 +1,12 @@
 /**
  * A faint chevron in the margin the pointer is in, when a click there turns the page: the margins
  * look empty, so nothing else says that they work. It goes when the pointer rests or leaves, and
- * never shows for a turn that cannot happen (start and end of the book).
+ * never shows for a turn that cannot happen (start and end of the book). It stands in the margin
+ * itself; a margin narrower than the icon shows none, because it would cover the text.
  */
 const IDLE_MS = 2000;
+const SIZE_PX = 24;
+const INSET_PX = 12;
 const OPACITY = '0.45';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** lucide chevron-left / chevron-right */
@@ -25,10 +28,10 @@ export class EdgeHints {
     el.setAttribute('aria-hidden', 'true');
     Object.assign(el.style, {
       position: 'absolute',
-      top: 'calc(50% - 12px)',
-      [dir < 0 ? 'left' : 'right']: '12px',
-      width: '24px',
-      height: '24px',
+      top: `calc(50% - ${SIZE_PX / 2}px)`,
+      [dir < 0 ? 'left' : 'right']: `${INSET_PX}px`,
+      width: `${SIZE_PX}px`,
+      height: `${SIZE_PX}px`,
       opacity: '0',
       pointerEvents: 'none',
       transition: 'opacity 160ms ease-out',
@@ -54,8 +57,14 @@ export class EdgeHints {
     for (const el of Object.values(this.#els)) el.style.color = color;
   }
 
-  show(dir: -1 | 0 | 1): void {
+  /** `marginPx`: free space beside the text on that side. */
+  show(dir: -1 | 0 | 1, marginPx = Infinity): void {
     window.clearTimeout(this.#timer);
+    if (marginPx < SIZE_PX) dir = 0;
+    if (dir !== 0) {
+      const inset = Math.floor(Math.min(INSET_PX, (marginPx - SIZE_PX) / 2));
+      this.#els[`${dir}`].style[dir < 0 ? 'left' : 'right'] = `${inset}px`;
+    }
     this.#shown = dir;
     this.#els['-1'].style.opacity = dir === -1 ? OPACITY : '0';
     this.#els['1'].style.opacity = dir === 1 ? OPACITY : '0';

@@ -116,6 +116,8 @@ export class PaginatorRenderer implements Renderer {
   #base = -1;
   #nav = 0;
   #navigating = 0;
+  /** How many of those load a section again behind its placeholder: a page turn calls them off. */
+  #retrying = 0;
   #section = -1;
   #lastKey = '';
   #hold: Hold | null = null;
@@ -151,7 +153,7 @@ export class PaginatorRenderer implements Renderer {
     this.#pointer = new PagedPointer({
       zoneAt: (x, touch, onWord) => this.#zoneAt(x, touch, onWord),
       turn: (dir) => this.page(dir),
-      hover: (x) => this.#hover(x),
+      hover: (x, onWord) => this.#hover(x, onWord),
       hasSelection: () => this.#frames?.hasSelection() ?? false,
       clearSelection: () => this.#frames?.clearSelection(),
       dragStart: () => this.#dragStart(),
@@ -184,6 +186,7 @@ export class PaginatorRenderer implements Renderer {
       },
       onReflow: (f) => this.#onReflow(f),
       listen: (f, doc) => this.#pointer.attach(doc, doc, () => f.iframe.getBoundingClientRect().left),
+      onReplace: () => this.#comeToRest(),
       onRetry: (i) => this.#retry(i),
     });
     this.#frames = frames;
@@ -193,7 +196,7 @@ export class PaginatorRenderer implements Renderer {
     const onWheel = (e: WheelEvent): void => {
       if (!e.ctrlKey) this.#onWheel(e);
     };
-    const onLeave = (): void => this.#hover(null);
+    const onLeave = (): void => this.#hints?.show(0);
     root.style.touchAction = 'pan-y'; // horizontal swipes are page turns
     root.addEventListener('wheel', onWheel, { passive: true });
     root.addEventListener('pointerleave', onLeave);
@@ -248,7 +251,7 @@ export class PaginatorRenderer implements Renderer {
       (i) => frames?.frameAt(i) ?? null,
       frames?.clip ?? null,
       this.#opts.locatorBridge,
-      frames?.geometry.pitch,
+      frames?.geometry,
     );
   }
 
@@ -442,12 +445,16 @@ export class PaginatorRenderer implements Renderer {
     return clamp(Math.round(this.#motion.target / this.#pitch()), b.min, b.max);
   }
 
+  /** A navigation is loading the section to show next. */
+  #busy = (): boolean => this.#navigating > this.#retrying;
+
   /** One page in `dir` from the current target; across a section not loaded yet: navigate. */
   #step(dir: 1 | -1): void {
     const frames = this.#frames;
-    if (!frames || this.#navigating > 0) return;
+    if (!frames || this.#busy()) return;
     let b = this.#bounds();
     if (!b) return;
+    if (this.#navigating > 0) this.#nav++; // a retry: read on, it goes on loading behind its page
     const from = this.#restColumn(b);
     if (dir > 0 && from + 1 > b.max && frames.remeasure(b.block.last)) b = this.#bounds()!; // late reflow
     const to = from + dir;
@@ -489,6 +496,17 @@ export class PaginatorRenderer implements Renderer {
     let col = this.#restColumn(b);
     col = h.dir > 0 ? Math.max(col, Math.ceil(seen - 1e-6)) : Math.min(col, Math.floor(seen + 1e-6));
     this.#motion.to(clamp(col, b.min, b.max) * p, this.#reduced(), p);
+  }
+
+  /**
+   * Page counts are about to change: end a running slide on its page, or the target would count
+   * the new pages. A held key goes on from there.
+   */
+  #comeToRest(): void {
+    const hold = this.#hold;
+    this.#endHold();
+    this.#motion.finish();
+    this.#hold = hold;
   }
 
   /** Every position change (animation frame or jump): rebase on the left page's section, place. */
@@ -619,7 +637,7 @@ export class PaginatorRenderer implements Renderer {
    * saved position and the next step agree.
    */
   #keepInBounds(): void {
-    if (this.#hold || this.#dragging || this.#motion.active || this.#navigating > 0) return;
+    if (this.#hold || this.#dragging || this.#motion.active || this.#busy()) return;
     const b = this.#bounds();
     if (!b) return;
     const rest = this.#restColumn(b);
@@ -690,8 +708,10 @@ export class PaginatorRenderer implements Renderer {
     const frames = this.#frames;
     if (!frames) return false;
     const token = ++this.#nav;
+    const again = reason !== 'scroll' && frames.isPlaceholder(index);
     this.#pins.pin(index, 1);
     this.#navigating++;
+    if (again) this.#retrying++;
     try {
       const f = await frames.ensureMounted(index, reason !== 'scroll');
       if (f && token === this.#nav) await this.#pageBeside(index);
@@ -707,6 +727,7 @@ export class PaginatorRenderer implements Renderer {
       return true;
     } finally {
       this.#navigating--;
+      if (again) this.#retrying--;
       this.#pins.pin(index, -1);
     }
   }
@@ -795,16 +816,18 @@ export class PaginatorRenderer implements Renderer {
     return dir !== 0 && onText && onWord() ? 0 : dir;
   }
 
-  #hover(clientX: number | null): void {
+  /** The chevron shows exactly where a click would turn the page. */
+  #hover(clientX: number, onWord: () => boolean): void {
     const frames = this.#frames;
     if (!frames) return;
-    const box = frames.root.getBoundingClientRect();
-    const dir = clientX === null ? 0 : marginZone(clientX - box.left, box.width, frames.geometry).dir;
-    this.#hints?.show(dir !== 0 && this.canPage(dir) ? dir : 0);
+    const dir = this.#zoneAt(clientX, false, onWord);
+    if (dir === 0 || !this.canPage(dir)) return this.#hints?.show(0);
+    const { frameLeft, frameW } = frames.geometry;
+    this.#hints?.show(dir, dir < 0 ? frameLeft : frames.root.clientWidth - frameLeft - frameW);
   }
 
   #dragStart(): boolean {
-    if (!this.#bounds() || this.#navigating > 0) return false;
+    if (!this.#bounds() || this.#busy()) return false;
     this.#endWheel();
     if (this.#hold) this.#endHold();
     this.#motion.finish();

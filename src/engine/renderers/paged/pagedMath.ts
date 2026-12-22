@@ -134,12 +134,19 @@ export interface PagedGeometry extends SpreadGeometry {
 /** Most overhang shown outside the text column (px). */
 export const MAX_OVERHANG_PX = 32;
 
+/**
+ * How far content may hang out to the left of its column (negative text-indent or margin) and still
+ * be read as part of it. One page: the gap between the columns is at least this wide, so a hanging
+ * line start is never painted on the page before.
+ */
+export const HANG_PX = 96;
+
 export function pagedGeometry(i: PagedInput): PagedGeometry {
   const g = spreadGeometry({ ...i, cols: i.cols });
   const overhang = Math.min(g.pageInset, MAX_OVERHANG_PX);
   // One page: only one column is ever visible, so the gap only has to keep the neighbours'
-  // overhang out of the clip box. Two pages: the gap is fixed by the spread layout.
-  const colGap = g.cols === 1 ? 2 * overhang : g.colGap;
+  // overhang and hanging lines out of the clip box. Two pages: it is fixed by the spread layout.
+  const colGap = g.cols === 1 ? overhang + HANG_PX : g.colGap;
   // Whole lines only fit a page, so a text height that is not a multiple of the line height leaves
   // a strip below the last line (up to one line: an "empty bar at the bottom" on tall windows).
   // Trim the box to whole lines and give the remainder half to each margin: top and bottom match.
@@ -168,20 +175,38 @@ export function wholeLines(marginY: number, textH: number, lineHeightPx: number 
   return { marginY: marginY + Math.floor(spare / 2), textH: fitted };
 }
 
-/** Column index of a document x (left edge + 1 px of a rect). */
-export function columnOfX(x: number, pitch: number): number {
-  return pitch > 0 ? Math.max(0, Math.floor(x / pitch)) : 0;
+type Columns = Pick<PagedGeometry, 'pitch' | 'textW'>;
+
+/** The space that ends a line may stand this far outside its column on the right. */
+const SPILL_PX = 24;
+
+/**
+ * Column of a document x (the left edge of a rect). The gap before a column belongs to it, but for
+ * a narrow strip at its start: what begins there hangs out of the column to the left (negative
+ * text-indent or margin). Counted with the column before, a last page of hanging lines was never
+ * shown.
+ */
+export function columnOfX(x: number, g: Columns): number {
+  if (!(g.pitch > 0)) return 0;
+  const col = Math.floor((x + 1) / g.pitch); // + 1: rects start a fraction of a pixel early
+  const gapStart = col * g.pitch + g.textW;
+  const spill = Math.min(SPILL_PX, (g.pitch - g.textW) / 2);
+  return Math.max(0, x + 1 > gapStart + spill && g.pitch > g.textW ? col + 1 : col);
 }
 
-/** Columns a section occupies, from the right edge (document x) of its content. ≥ 1. */
-export function columnsForRight(right: number, pitch: number): number {
-  if (!(pitch > 0) || !(right > 1)) return 1;
-  return Math.max(1, Math.floor((right - 1) / pitch) + 1);
+/**
+ * Column of a box. Two pages with small margins leave a gap narrower than a hanging line start: a
+ * box that begins just before a column and lies mostly in it belongs to it.
+ */
+export function columnOfBox(r: { left: number; right: number }, g: Columns): number {
+  const col = columnOfX(r.left, g);
+  const next = (col + 1) * g.pitch;
+  return next - r.left <= HANG_PX && (r.left + r.right) / 2 > next ? col + 1 : col;
 }
 
 /** Reading-order key in a paged document: column, then y within the column. Monotonic. */
-export function pagedKey(x: number, y: number, g: Pick<PagedGeometry, 'pitch' | 'textH'>): number {
-  return columnOfX(x, g.pitch) * Math.max(1, g.textH) + Math.max(0, y);
+export function pagedKey(x: number, y: number, g: Pick<PagedGeometry, 'pitch' | 'textW' | 'textH'>): number {
+  return columnOfX(x, g) * Math.max(1, g.textH) + Math.max(0, y);
 }
 
 /**
@@ -206,13 +231,15 @@ export function tapZone(x: number, left: number, width: number): -1 | 0 | 1 {
 
 /** Narrowest click zone at each side: with small margins it reaches into the text column. */
 export const MIN_MARGIN_ZONE_PX = 48;
+/** At the very edge of the window a click always turns the page, even where there is no margin. */
+export const EDGE_STRIP_PX = 14;
 
 /**
  * Click zones (LM-03) for a mouse or pen: the margins beside the text, where nothing can be
  * selected. A click on text belongs to the text (select a word, follow a link, clear a selection);
  * turning the page there lost the reader's place on every double-click. `x` is relative to the
  * reader's left edge. `onText`: the zone reaches into the text column here (small margins), so the
- * caller must check that the click is not on a word.
+ * caller must check that the click is not on a word. The outermost strip never counts as text.
  */
 export function marginZone(
   x: number,
@@ -222,7 +249,8 @@ export function marginZone(
   const textRight = g.frameLeft + g.frameW;
   const min = Math.min(MIN_MARGIN_ZONE_PX, width / 3);
   const dir = x < Math.max(g.frameLeft, min) ? -1 : x >= Math.min(textRight, width - min) ? 1 : 0;
-  return { dir, onText: x >= g.frameLeft && x < textRight };
+  const strip = Math.min(EDGE_STRIP_PX, width / 6);
+  return { dir, onText: x >= Math.max(g.frameLeft, strip) && x < Math.min(textRight, width - strip) };
 }
 
 /** A swipe this fast (px/ms) at release is a flick: it turns the page at any length. */
@@ -255,6 +283,19 @@ export function isWheelNotch(px: number, deltaMode: number, gapMs: number): bool
   return px !== 0 && (deltaMode !== 0 || (gapMs > WHEEL_STREAM_GAP_MS && Math.abs(px) >= WHEEL_NOTCH_MIN_PX));
 }
 
+/** Travel of one mouse-wheel notch (three lines). */
+const WHEEL_NOTCH_PX = 100;
+/** Smallest part of a notch a high-resolution wheel sends: an eighth, on a 200 % display. */
+const WHEEL_PART_MIN_PX = 6;
+/** Parts of a notch that may arrive merged into one event. */
+const WHEEL_PARTS_MERGED = 4;
+
+/** Greatest common step of two deltas; real ones carry rounding errors. */
+function commonStep(a: number, b: number): number {
+  while (b > 0.5) [a, b] = [b, a % b > b - 0.5 ? 0 : a % b];
+  return a;
+}
+
 /**
  * Wheel → page turns, one page per gesture.
  *  - A mouse-wheel notch (isWheelNotch) turns a page at once, in either direction.
@@ -264,6 +305,10 @@ export function isWheelNotch(px: number, deltaMode: number, gapMs: number): bool
  *    to more than twice its lowest (raw deltas are too noisy to compare).
  * A page turned by a notch locks the stream too: a touchpad swipe may start with one large event.
  * One late event in a locked stream (a dropped frame) is not a notch unless it is a clear push.
+ *  - A high-resolution mouse wheel sends each notch as several small events, all multiples of one
+ *    step, which a touchpad's rising and decaying deltas are not. There a pause ends the notch, and
+ *    without pauses every notch's worth of travel is a page. Travel faster than separate notches
+ *    could be (a free-spinning wheel) stays one gesture.
  */
 export class WheelPager {
   #sum = 0;
@@ -275,6 +320,12 @@ export class WheelPager {
   #level = 0;
   #peak = 0;
   #low = 0;
+  /** Common step and greatest of the deltas since the last quiet. */
+  #unit = 0;
+  #largest = 0;
+  /** Travel since the last turn, and when it began. */
+  #travel = 0;
+  #since = 0;
   constructor(
     readonly thresholdPx = 40,
     readonly quietMs = 160,
@@ -287,27 +338,55 @@ export class WheelPager {
     if (dir === 0) return 0;
     this.#last = now;
     if (gap > this.quietMs) this.reset();
+    if (this.#isMouse(px, deltaMode) && dir === this.#locked) {
+      if (this.#streaming && gap > WHEEL_STREAM_GAP_MS) this.#unlock();
+      else if (this.#notchTravelled(Math.abs(px), now)) return this.#turn(dir, Math.abs(px), now);
+    }
     const late = this.#streaming && deltaMode === 0 && dir === this.#locked && Math.abs(px) < 2 * this.#level;
     this.#streaming = gap <= WHEEL_STREAM_GAP_MS;
-    if (!late && isWheelNotch(px, deltaMode, gap)) return this.#turn(dir, Math.abs(px));
+    if (!late && isWheelNotch(px, deltaMode, gap)) return this.#turn(dir, Math.abs(px), now);
     if (dir === this.#locked) {
       if (!this.#newPush(Math.abs(px))) return 0;
-      this.#locked = 0;
-      this.#sum = 0;
+      this.#unlock();
     }
     if (dir !== Math.sign(this.#sum)) this.#sum = 0;
     this.#sum += px;
-    return Math.abs(this.#sum) < this.thresholdPx ? 0 : this.#turn(dir, Math.abs(px));
+    return Math.abs(this.#sum) < this.thresholdPx ? 0 : this.#turn(dir, Math.abs(px), now);
   }
 
   reset(): void {
-    this.#sum = 0;
-    this.#locked = 0;
+    this.#unlock();
     this.#streaming = false;
+    this.#unit = this.#largest = 0;
   }
 
-  #turn(dir: 1 | -1, px: number): 1 | -1 {
+  #unlock(): void {
     this.#sum = 0;
+    this.#locked = 0;
+  }
+
+  /** Every delta so far, this one included, is a few whole parts of a notch. */
+  #isMouse(px: number, deltaMode: number): boolean {
+    const size = Math.abs(px);
+    this.#unit = this.#unit === 0 ? size : commonStep(this.#unit, size);
+    this.#largest = Math.max(this.#largest, size);
+    return deltaMode === 0 && this.#unit >= WHEEL_PART_MIN_PX && this.#largest < (WHEEL_PARTS_MERGED + 0.5) * this.#unit;
+  }
+
+  /** A whole further notch went by, no faster than separate notches are told apart. */
+  #notchTravelled(px: number, now: number): boolean {
+    this.#travel += px;
+    if (this.#travel < WHEEL_NOTCH_PX - 0.5) return false;
+    const steady = now - this.#since > WHEEL_STREAM_GAP_MS;
+    this.#travel = 0;
+    this.#since = now;
+    return steady;
+  }
+
+  #turn(dir: 1 | -1, px: number, now: number): 1 | -1 {
+    this.#sum = 0;
+    this.#travel = 0;
+    this.#since = now;
     this.#locked = dir;
     this.#level = this.#peak = this.#low = px;
     return dir;

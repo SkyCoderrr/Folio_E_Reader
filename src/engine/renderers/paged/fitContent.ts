@@ -5,17 +5,18 @@
  * pagedCss.ts):
  *  - tables: first drop fixed widths and nowrap, then scale the table down with its words intact,
  *    and only break inside words when it would become too small to read. No cell is ever cut off;
- *  - formulas: scaled down;
+ *  - formulas: scaled down (they are measured by their content: a wide one runs out of its box);
  *  - boxes and unwrapped lines wider than the page: limited to the column, and wrapped.
  * Only attributes and inline `zoom` are written, so text offsets and CFIs do not change.
  */
-import { columnOfX, type PagedGeometry } from './pagedMath';
+import { columnOfBox, type PagedGeometry } from './pagedMath';
 
 export const FIT_ATTR = 'data-er-fit';
 export const SOLO_ATTR = 'data-er-solo';
 
 /** Tables are not scaled below this while their words are whole. */
 const MIN_WORD_SCALE = 0.6;
+const MIN_SCALE = 0.05;
 const SLACK_PX = 1;
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
@@ -26,21 +27,40 @@ const isBlank = (n: Node): boolean =>
 
 type Geometry = Pick<PagedGeometry, 'pitch' | 'textW'>;
 
+type Box = Pick<DOMRect, 'left' | 'right' | 'width'>;
+
 /**
- * How much of `el` its column can show: 1 = it fits, 0.5 = it is twice as wide as the room it has.
- * Measured per fragment, because a table split over pages has one rect per column.
+ * How much of a box its column can show: 1 = it fits, 0.5 = it is twice as wide as the room it has.
+ * What hangs out to the left (negative margin or indent) takes no room.
  */
+function boxRatio(r: Box, g: Geometry): number {
+  if (r.width <= 0) return 1;
+  const col = columnOfBox(r, g) * g.pitch;
+  if (r.right <= col + g.textW + SLACK_PX) return 1;
+  return Math.max(MIN_SCALE, (g.textW - Math.max(0, r.left - col)) / r.width);
+}
+
+/** Per fragment, because a table split over pages has one rect per column. */
 function fitRatio(el: Element | Range, g: Geometry): number {
   let ratio = 1;
   const rects = el.getClientRects();
-  for (let i = 0; i < rects.length; i++) {
-    const r = rects[i]!;
-    if (r.width <= 0) continue;
-    const start = r.left - columnOfX(r.left + 1, g.pitch) * g.pitch;
-    const room = g.textW - Math.max(0, start);
-    if (r.width > room + SLACK_PX) ratio = Math.min(ratio, Math.max(0.05, room / r.width));
-  }
+  for (let i = 0; i < rects.length; i++) ratio = Math.min(ratio, boxRatio(rects[i]!, g));
   return ratio;
+}
+
+/** A formula never breaks, and its own box stays as wide as the column while its content runs on. */
+function mathRatio(math: Element, g: Geometry): number {
+  const box = math.getBoundingClientRect();
+  let { left, right } = box;
+  for (const part of Array.from(math.children)) {
+    const r = part.getBoundingClientRect();
+    if (r.width <= 0) continue;
+    left = Math.min(left, r.left);
+    right = Math.max(right, r.right);
+  }
+  const width = right - left;
+  // Centred content that is too wide may stand out on both sides: its width counts, too.
+  return Math.min(boxRatio({ left: Math.max(left, box.left), right, width }, g), width > g.textW + SLACK_PX ? g.textW / width : 1);
 }
 
 /** A `nowrap` block keeps its own width while its line runs on: only the text shows that. */
@@ -66,11 +86,28 @@ function fitTable(table: Element, g: Geometry): void {
   table.setAttribute(FIT_ATTR, 'wrap');
   let ratio = fitRatio(table, g);
   if (ratio === 1) return;
+  if (Array.from(table.getClientRects()).every((r) => r.width <= g.textW + SLACK_PX)) {
+    // Not a wide table, only pushed aside by a margin: never made small for that.
+    scale(table, Math.max(MIN_WORD_SCALE, ratio));
+    return;
+  }
   scale(table, Math.max(MIN_WORD_SCALE, ratio));
   if (ratio >= MIN_WORD_SCALE && fitRatio(table, g) === 1) return;
   table.setAttribute(FIT_ATTR, 'break');
   ratio = fitRatio(table, g);
   if (ratio < 1) scale(table, MIN_WORD_SCALE * ratio);
+}
+
+function fitMath(math: Element, g: Geometry): void {
+  let ratio = 1;
+  // Twice: at another size the parts of a formula do not shrink exactly in proportion.
+  for (let i = 0; i < 2; i++) {
+    const r = mathRatio(math, g);
+    if (r === 1) break;
+    ratio *= r;
+    math.setAttribute(FIT_ATTR, 'math');
+    scale(math, ratio);
+  }
 }
 
 /**
@@ -87,7 +124,8 @@ export function fitContent(doc: Document, g: Geometry, reset: boolean): void {
     }
   }
   const range = doc.createRange();
-  const tooWide = (el: Element): boolean => fitRatio(el, g) < 1 || hasLongLine(el, g, range);
+  const tooWide = (el: Element): boolean =>
+    el.localName === 'math' ? mathRatio(el, g) < 1 : fitRatio(el, g) < 1 || hasLongLine(el, g, range);
   // Read first, write after: each write would lay the section out again.
   const wide = Array.from(body.getElementsByTagName('*')).filter(
     (el) => !el.hasAttribute(FIT_ATTR) && (el.namespaceURI !== SVG_NS || el.localName === 'svg') && tooWide(el),
@@ -97,10 +135,8 @@ export function fitContent(doc: Document, g: Geometry, reset: boolean): void {
     const name = el.localName;
     if (name === 'table') fitTable(el, g);
     else if (el.closest('table')) continue; // the table grew with it and is in the list itself
-    else if (tooWide(el)) {
-      el.setAttribute(FIT_ATTR, 'box');
-      if (name === 'math') scale(el, fitRatio(el, g));
-    }
+    else if (name === 'math') fitMath(el, g);
+    else if (tooWide(el)) el.setAttribute(FIT_ATTR, 'box');
   }
 }
 

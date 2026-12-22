@@ -29,6 +29,8 @@ export interface PagedFramesHooks {
   onReflow(frame: SectionFrame): void;
   /** Attach the reader's pointer handling to a mounted document; returns the detach function. */
   listen(frame: SectionFrame, doc: Document): () => void;
+  /** A section is about to take the place of its placeholder, and may have more pages. */
+  onReplace(): void;
   /** "Try again" on the page that stands in for a section that could not be shown. */
   onRetry(index: number): void;
 }
@@ -39,6 +41,8 @@ interface Mounted {
   acquired: boolean;
   columns: number;
   off: Array<() => void>;
+  /** On a placeholder: the section itself, being loaded again behind it. */
+  next: Mounted | null;
 }
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
@@ -213,13 +217,24 @@ export class PagedFrames {
     }
   }
 
-  /** `retry`: load the section again if a placeholder stands in for it. */
+  /**
+   * `retry`: load the section again if a placeholder stands in for it. The placeholder stays, and
+   * can be paged past, until the section is ready; it is what the promise gives if that fails.
+   */
   ensureMounted(i: number, retry = false): Promise<SectionFrame | null> {
     if (i < 0 || i >= this.#book.sections.length) return Promise.resolve(null);
-    if (retry && this.isPlaceholder(i)) this.#unmount(i);
     const m = this.#mounted.get(i);
-    if (m) return m.ready;
-    return this.#mount(i);
+    if (!m) return this.#mount(i);
+    if (retry && m.frame instanceof PlaceholderFrame && m.frame.ready) return this.#remount(i, m, m.frame);
+    return m.ready;
+  }
+
+  #remount(i: number, old: Mounted, page: PlaceholderFrame): Promise<SectionFrame | null> {
+    if (old.next) return old.next.ready;
+    page.setLoading(true);
+    const m = this.#create(i, false);
+    old.next = m;
+    return (m.ready = this.#load(i, m));
   }
 
   /** Keep exactly `keep` (plus `pinned`) mounted: unmount the rest, start loading the missing. */
@@ -251,7 +266,7 @@ export class PagedFrames {
     const g = this.#g;
     if (!(m.frame instanceof PlaceholderFrame)) {
       fitContent(doc, g, refit);
-      m.columns = contentColumns(doc, g.pitch);
+      m.columns = contentColumns(doc, g);
     }
     this.#size(m);
   }
@@ -283,44 +298,67 @@ export class PagedFrames {
   }
 
   #mount(i: number, placeholder = false): Promise<SectionFrame | null> {
-    const section = this.#book.sections[i]!;
+    const m = this.#create(i, placeholder);
+    this.#mounted.set(i, m);
+    return (m.ready = this.#load(i, m));
+  }
+
+  #create(i: number, placeholder: boolean): Mounted {
     const frame = new (placeholder ? PlaceholderFrame : SectionFrame)(i, this.#frameHooks);
-    const m: Mounted = { frame, ready: Promise.resolve(null), acquired: false, columns: 1, off: [] };
+    const m: Mounted = { frame, ready: Promise.resolve(null), acquired: false, columns: 1, off: [], next: null };
     this.#size(m);
     this.clip.append(frame.iframe);
-    this.#mounted.set(i, m);
-    const run = async (): Promise<SectionFrame | null> => {
-      try {
-        if (frame instanceof PlaceholderFrame) await frame.open(this.#g.frameW, this.#css, this.#style.css);
-        else {
-          const url = await section.load();
-          if (this.#mounted.get(i)?.frame !== frame) {
-            section.unload();
-            return null;
-          }
-          m.acquired = true;
-          await frame.load(url, this.#g.frameW, this.#css, this.#style.css);
+    return m;
+  }
+
+  async #load(i: number, m: Mounted): Promise<SectionFrame | null> {
+    const section = this.#book.sections[i]!;
+    const { frame } = m;
+    /** Still wanted: mounted, or loading behind the placeholder that is. */
+    const wanted = (): boolean => this.#mounted.get(i) === m || this.#mounted.get(i)?.next === m;
+    try {
+      if (frame instanceof PlaceholderFrame) await frame.open(this.#g.frameW, this.#css, this.#style.css);
+      else {
+        const url = await section.load();
+        if (!wanted()) {
+          section.unload();
+          return null;
         }
-      } catch (e) {
-        if (this.#mounted.get(i)?.frame !== frame) return null;
-        console.warn(`[PaginatorRenderer] section ${i} could not be displayed`, e);
-        this.#unmount(i);
-        // Nothing remembers the failure: a section is tried again whenever it is mounted again.
-        return placeholder ? null : this.#mount(i, true);
+        m.acquired = true;
+        await frame.load(url, this.#g.frameW, this.#css, this.#style.css);
       }
-      if (this.#mounted.get(i)?.frame !== frame || !frame.doc) return null;
-      frame.applyCss(this.#css, this.#style.css); // style or viewport may have changed while loading
-      this.#listen(m, frame.doc);
-      markSoloImages(frame.doc);
-      frame.show();
-      frame.iframe.style.visibility = 'hidden';
-      this.#measure(m, true);
-      this.#placeAll();
-      this.#hooks.onSectionReady(frame);
-      return frame;
-    };
-    m.ready = run();
-    return m.ready;
+    } catch (e) {
+      if (!wanted()) return null;
+      console.warn(`[PaginatorRenderer] section ${i} could not be displayed`, e);
+      const page = this.#mounted.get(i)!;
+      if (page !== m) {
+        page.next = null;
+        this.#dispose(m);
+        (page.frame as PlaceholderFrame).setLoading(false);
+        return page.frame;
+      }
+      this.#unmount(i);
+      // Nothing remembers the failure: a section is tried again whenever it is mounted again.
+      return frame instanceof PlaceholderFrame ? null : this.#mount(i, true);
+    }
+    if (!wanted() || !frame.doc) return null;
+    if (this.#mounted.get(i) !== m) {
+      this.#hooks.onReplace(); // comes to rest first, which may unmount this section
+      const page = this.#mounted.get(i);
+      if (page?.next !== m) return null;
+      page.next = null;
+      this.#mounted.set(i, m);
+      this.#dispose(page);
+    }
+    frame.applyCss(this.#css, this.#style.css); // style or viewport may have changed while loading
+    this.#listen(m, frame.doc);
+    markSoloImages(frame.doc);
+    frame.show();
+    frame.iframe.style.visibility = 'hidden';
+    this.#measure(m, true);
+    this.#placeAll();
+    this.#hooks.onSectionReady(frame);
+    return frame;
   }
 
   /** Extra document listeners: content reflow (body size, late images), pointer, stray scrolling. */
@@ -361,19 +399,25 @@ export class PagedFrames {
     const m = this.#mounted.get(i);
     if (!m) return;
     this.#mounted.delete(i);
+    this.#dispose(m);
+    if (this.#base === i) this.#base = -1;
+  }
+
+  #dispose(m: Mounted): void {
+    const i = m.frame.index;
+    if (m.next) this.#dispose(m.next);
+    m.next = null;
     const raf = this.#reflowRaf.get(i);
     if (raf) cancelAnimationFrame(raf);
     this.#reflowRaf.delete(i);
     for (const off of m.off) off();
     m.frame.destroy();
-    if (m.acquired) {
-      try {
-        this.#book.sections[i]?.unload();
-      } catch (e) {
-        console.warn(`[PaginatorRenderer] section ${i} unload failed`, e);
-      }
+    if (!m.acquired) return;
+    try {
+      this.#book.sections[i]?.unload();
+    } catch (e) {
+      console.warn(`[PaginatorRenderer] section ${i} unload failed`, e);
     }
-    if (this.#base === i) this.#base = -1;
   }
 
   destroy(): void {

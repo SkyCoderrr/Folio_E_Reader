@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { pagedFrameCss } from './pagedCss';
 import {
+  columnOfBox,
   columnOfX,
-  columnsForRight,
   isWheelNotch,
   marginZone,
   pagedGeometry,
@@ -78,20 +78,39 @@ describe('pagedGeometry: one page = one text column at every width (LM-03)', () 
 });
 
 describe('column bookkeeping', () => {
-  const pitch = 700;
-  it('counts columns from the content right edge', () => {
-    expect(columnsForRight(0, pitch)).toBe(1);
-    expect(columnsForRight(648, pitch)).toBe(1);
-    expect(columnsForRight(701, pitch)).toBe(2);
-    expect(columnsForRight(3 * pitch + 10, pitch)).toBe(4);
-  });
+  const g = { pitch: 700, textW: 600 };
   it('maps a document x to its column', () => {
-    expect(columnOfX(1401, pitch)).toBe(2);
-    expect(columnOfX(-5, pitch)).toBe(0);
+    expect(columnOfX(1401, g)).toBe(2);
+    expect(columnOfX(1399.6, g)).toBe(2);
+    expect(columnOfX(-5, g)).toBe(0);
+    expect(columnOfX(599, g)).toBe(0);
+  });
+  it('what starts in the gap hangs out of the next column; a space at the end of a line does not', () => {
+    expect(columnOfX(700 - 20, g)).toBe(1);
+    expect(columnOfX(700 - 70, g)).toBe(1);
+    expect(columnOfX(600, g)).toBe(0);
+    expect(columnOfX(610, g)).toBe(0);
+    expect(columnOfX(700, { pitch: 700, textW: 700 })).toBe(1); // no gap at all
+    expect(columnOfX(699.6, { pitch: 700, textW: 700 })).toBe(1);
+    expect(columnOfX(690, { pitch: 700, textW: 700 })).toBe(0);
+  });
+  it('without a gap, a line that begins just before a column and lies in it belongs to it', () => {
+    const tight = { pitch: 600, textW: 600 };
+    expect(columnOfBox({ left: 573, right: 800 }, tight)).toBe(1);
+    expect(columnOfBox({ left: 573, right: 599 }, tight)).toBe(0);
+    expect(columnOfBox({ left: 300, right: 1500 }, tight)).toBe(0); // too wide, but not hanging
+  });
+  it('one page: a hanging line start is not painted on the page before', () => {
+    for (const marginXPx of [0, 16, 48]) {
+      const p = pagedGeometry({ ...base, marginXPx, maxLineWidthPx: null, viewportW: 1280, cols: 1 });
+      expect(p.clipLeft + p.clipW).toBeLessThanOrEqual(p.frameLeft + p.pitch - 96);
+    }
   });
   it('the reading key is monotonic across columns', () => {
-    const g = { pitch, textH: 900 };
-    expect(pagedKey(10, 890, g)).toBeLessThan(pagedKey(pitch + 1, 5, g));
+    const k = { ...g, textH: 900 };
+    expect(pagedKey(10, 890, k)).toBeLessThan(pagedKey(701, 5, k));
+    expect(pagedKey(610, 100, k)).toBeLessThan(pagedKey(10, 130, k)); // space at the end of a line
+    expect(pagedKey(675, 5, k)).toBeLessThan(pagedKey(701, 30, k)); // hanging line at a page top
   });
 });
 
@@ -114,6 +133,11 @@ describe('input', () => {
     expect(marginZone(40, 480, narrow)).toEqual({ dir: -1, onText: true });
     expect(marginZone(60, 480, narrow).dir).toBe(0);
     expect(marginZone(440, 480, narrow)).toEqual({ dir: 1, onText: true });
+    // No margin: a strip at the very edge still turns the page, whatever is printed there.
+    const none = { frameLeft: 0, frameW: 1280 };
+    expect(marginZone(8, 1280, none)).toEqual({ dir: -1, onText: false });
+    expect(marginZone(1270, 1280, none)).toEqual({ dir: 1, onText: false });
+    expect(marginZone(1256, 1280, none)).toEqual({ dir: 1, onText: true });
   });
 
   it('swipes turn by distance or by speed; a flick back takes it back', () => {
@@ -171,6 +195,38 @@ describe('input', () => {
     expect(turns).toBe(0);
     expect(w.feed(100, 0, 1000)).toBe(1); // after a quiet gap
     expect(w.feed(-3, 1, 1400)).toBe(-1); // line mode: one 3-line notch = 48 px
+  });
+
+  /** Notches of a high-resolution wheel, each sent as `parts` equal events `within` ms apart. */
+  const hiRes = (w: WheelPager, notches: number, every: number, parts: number, within = 8, notch = 100): number => {
+    let turns = 0;
+    for (let i = 0; i < notches; i++)
+      for (let k = 0; k < parts; k++) turns += w.feed(notch / parts, 0, 1000 + i * every + k * within);
+    return turns;
+  };
+
+  it('wheel: a high-resolution notch in several small events is one page, too', () => {
+    for (const parts of [1, 2, 4, 8])
+      for (const every of [100, 120, 150, 200, 300]) expect(hiRes(new WheelPager(), 6, every, parts), `${parts} parts, ${every} ms`).toBe(6);
+    expect(hiRes(new WheelPager(), 6, 120, 8, 8, 100 / 1.5)).toBe(6); // 150 % display
+    // Parts merged into one event by a slow frame, and a change of direction.
+    const w = new WheelPager();
+    expect([25, 50, 25].map((d, i) => w.feed(d, 0, i * 16))).toEqual([1, 0, 0]);
+    expect([75, 25].map((d, i) => w.feed(d, 0, 120 + i * 16))).toEqual([1, 0]);
+    expect([-25, -25, -50].map((d, i) => w.feed(d, 0, 240 + i * 16))).toEqual([-1, 0, 0]);
+  });
+
+  it('wheel: a high-resolution wheel turned without pauses is a page per notch of travel; spinning freely it is one', () => {
+    const steady = (gap: number, n: number, px = 12.5): number => {
+      const w = new WheelPager();
+      let turns = 0;
+      for (let i = 0; i < n; i++) turns += w.feed(px, 0, 1000 + i * gap);
+      return turns;
+    };
+    expect(steady(16, 64)).toBe(8);
+    expect(steady(60, 48)).toBe(6);
+    expect(steady(8, 200, 25)).toBe(1);
+    expect(steady(16, 100, 100)).toBe(1);
   });
 
   it('wheel: small deltas accumulate; direction changes reset', () => {

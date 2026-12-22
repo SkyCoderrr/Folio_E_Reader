@@ -29,8 +29,9 @@ const PAGE = `<!DOCTYPE html>
   height: 32px; margin-top: 20px !important; padding: 0 16px; font-size: 14px; line-height: 20px; font-weight: 400;
   border: 1px solid color-mix(in srgb, currentColor 30%, transparent) !important; border-radius: 6px;
 }
-#er-missing button:hover { background-color: color-mix(in srgb, currentColor 8%, transparent) !important; }
-#er-missing button:active { background-color: color-mix(in srgb, currentColor 14%, transparent) !important; }
+#er-missing button:disabled { opacity: 0.6; }
+#er-missing button:enabled:hover { background-color: color-mix(in srgb, currentColor 8%, transparent) !important; }
+#er-missing button:enabled:active { background-color: color-mix(in srgb, currentColor 14%, transparent) !important; }
 #er-missing button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 </style></head><body><div id="er-missing">
 <p id="er-title">This chapter could not be displayed</p>
@@ -39,6 +40,8 @@ const PAGE = `<!DOCTYPE html>
 </div></body></html>`;
 
 export class PlaceholderFrame extends SectionFrame {
+  #loading = false;
+
   constructor(index: number, hooks: FrameHooks) {
     super(index, {
       ...hooks,
@@ -59,6 +62,16 @@ export class PlaceholderFrame extends SectionFrame {
     } finally {
       URL.revokeObjectURL(url);
     }
+    this.setLoading(this.#loading);
+  }
+
+  /** The section is being loaded again behind this page. */
+  setLoading(on: boolean): void {
+    this.#loading = on;
+    const button = this.doc?.querySelector<HTMLButtonElement>(`[${RETRY_ATTR}]`);
+    if (!button) return;
+    button.disabled = on;
+    button.textContent = on ? 'Loading…' : 'Try again';
   }
 
   override text(): SectionText | null {

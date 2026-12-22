@@ -4,10 +4,19 @@
  * the strip so that its column is the left page.
  */
 import { caretAt, rangeAtOffset, type SectionText } from '../flow/sectionText';
-import { columnOfX, pagedKey, type PagedGeometry } from './pagedMath';
+import { columnOfBox, columnOfX, pagedKey, type PagedGeometry } from './pagedMath';
 
 const TEXT_NODE = 3;
 const ELEMENT_NODE = 1;
+
+interface Start {
+  x: number;
+  y: number;
+  /** Right edge of the box that starts here. */
+  right: number;
+}
+
+const startOf = (r: DOMRect): Start => ({ x: r.left, y: r.top, right: r.right });
 
 function firstRect(list: DOMRectList): DOMRect | null {
   for (let i = 0; i < list.length; i++) {
@@ -18,9 +27,9 @@ function firstRect(list: DOMRectList): DOMRect | null {
 }
 
 /** Document point (left, top) where a range starts; null when it has no box. */
-export function rangePoint(range: Range): { x: number; y: number } | null {
+export function rangePoint(range: Range): Start | null {
   const direct = firstRect(range.getClientRects());
-  if (direct) return { x: direct.left, y: direct.top };
+  if (direct) return startOf(direct);
   const c = range.startContainer;
   const o = range.startOffset;
   const r2 = range.cloneRange();
@@ -29,29 +38,28 @@ export function rangePoint(range: Range): { x: number; y: number } | null {
     if (o < len) r2.setEnd(c, o + 1);
     else if (o > 0) r2.setStart(c, o - 1);
     const r = firstRect(r2.getClientRects());
-    if (r) return { x: r.left, y: r.top };
+    if (r) return startOf(r);
   } else {
     const child = c.childNodes[o] ?? c;
     if (child.nodeType === ELEMENT_NODE) return elementPoint(child as Element);
     r2.selectNodeContents(child);
     const r = firstRect(r2.getClientRects());
-    if (r) return { x: r.left, y: r.top };
+    if (r) return startOf(r);
   }
   const el = c.nodeType === ELEMENT_NODE ? (c as Element) : c.parentElement;
   return el ? elementPoint(el) : null;
 }
 
 /** First fragment of an element (a block split across columns has one rect per column). */
-export function elementPoint(el: Element): { x: number; y: number } {
-  const r = firstRect(el.getClientRects()) ?? el.getBoundingClientRect();
-  return { x: r.left, y: r.top };
+export function elementPoint(el: Element): Start {
+  return startOf(firstRect(el.getClientRects()) ?? el.getBoundingClientRect());
 }
 
 /** Column (page) holding a range or element in a section document; null when it has no box. */
-export function columnOfTarget(target: Range | Element, g: Pick<PagedGeometry, 'pitch'>): number | null {
+export function columnOfTarget(target: Range | Element, g: Pick<PagedGeometry, 'pitch' | 'textW'>): number | null {
   const p = 'nodeType' in target ? elementPoint(target) : rangePoint(target);
   if (!p) return null;
-  return columnOfX(p.x + 1, g.pitch);
+  return columnOfBox({ left: p.x, right: p.right }, g);
 }
 
 /**
@@ -74,7 +82,7 @@ export function firstVisibleInColumn(
     r.setStart(caret.node, Math.min(caret.offset, (caret.node as Text).data.length));
     r.collapse(true);
     const p = rangePoint(r);
-    if (p && columnOfX(p.x + 1, g.pitch) === col && p.y <= probeY + 3 * lineH) return r;
+    if (p && columnOfX(p.x, g) === col && p.y <= probeY + 3 * lineH) return r;
   }
   return bisectByKey(doc, t, pagedKey(x0, 0, g), (x, y) => pagedKey(x, y, g));
 }
@@ -88,7 +96,7 @@ function keyOf(rects: DOMRectList, key: PointKey, last: boolean): number {
   for (let i = 0; i < rects.length; i++) {
     const r = rects[i]!;
     if (r.height <= 0) continue;
-    const k = key(r.left + 1, (r.top + r.bottom) / 2);
+    const k = key(r.left, (r.top + r.bottom) / 2);
     if (!last) return k;
     out = Math.max(out, k);
   }

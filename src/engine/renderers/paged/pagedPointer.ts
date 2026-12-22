@@ -13,8 +13,8 @@ export interface PagedPointerHooks {
   /** Page turn of a click or tap at host x; `onWord`: it hit a character of the text. */
   zoneAt(clientX: number, touch: boolean, onWord: () => boolean): -1 | 0 | 1;
   turn(dir: 1 | -1): void;
-  /** A mouse or pen moves over the reader (null = it left). */
-  hover(clientX: number | null): void;
+  /** A mouse or pen moves over the reader; `onWord` as in zoneAt. */
+  hover(clientX: number, onWord: () => boolean): void;
   hasSelection(): boolean;
   clearSelection(): void;
   /** The page follows the finger. dragStart: false = not now. dragEnd: travel, and speed in px/ms. */
@@ -79,14 +79,13 @@ export class PagedPointer {
       target.addEventListener(type, fn as EventListener, o);
       off.push(() => target.removeEventListener(type, fn as EventListener, o));
     };
+    const onWord = (e: MouseEvent) => (): boolean => !!doc && wordAt(doc, e.clientX, e.clientY);
     const zone = (e: MouseEvent): -1 | 0 | 1 =>
-      this.#hooks.zoneAt(left() + e.clientX, (e as PointerEvent).pointerType === 'touch', () =>
-        !!doc && wordAt(doc, e.clientX, e.clientY),
-      );
+      this.#hooks.zoneAt(left() + e.clientX, (e as PointerEvent).pointerType === 'touch', onWord(e));
     on<PointerEvent>('pointerdown', (e) => this.#down(e), true);
     on<PointerEvent>('pointermove', (e) => {
       if (e.pointerType === 'touch') this.#move(e);
-      else this.#hooks.hover(left() + e.clientX);
+      else this.#hooks.hover(left() + e.clientX, onWord(e));
     });
     on<PointerEvent>('pointerup', (e) => this.#up(e, false), true);
     on<PointerEvent>('pointercancel', (e) => this.#up(e, true), true);

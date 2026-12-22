@@ -49,7 +49,7 @@ export function pagedFrameCss(g: PagedGeometry): string {
 :root code, :root kbd, :root samp, :root tt { overflow-wrap: anywhere !important; }
 :root table { max-width: 100% !important; }
 :root td, :root th { overflow-wrap: break-word !important; }
-:root [${FIT_ATTR}] {
+:root [${FIT_ATTR}]:not(math) {
   box-sizing: border-box !important;
   width: auto !important; min-width: 0 !important; max-width: 100% !important;
 }

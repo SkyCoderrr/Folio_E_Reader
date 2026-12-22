@@ -4,23 +4,16 @@
  * column and showed as an empty page. Counted here is ink: text, media, and boxes with a visible
  * border, background image or generated content.
  */
-import { columnOfX, columnsForRight } from './pagedMath';
+import { columnOfBox, columnOfX, type PagedGeometry } from './pagedMath';
+
+type Geometry = Pick<PagedGeometry, 'pitch' | 'textW'>;
 
 const TEXT_NODE = 3;
-/** NodeFilter.SHOW_ELEMENT | SHOW_TEXT */
-const SHOW_NODES = 1 | 4;
+const ELEMENT_NODE = 1;
 /** \s covers no-break and ideographic spaces, but not the zero-width characters. */
 const INK = /[^\s\u200b-\u200d\u2060\ufeff]/;
 const MEDIA = new Set(['img', 'svg', 'image', 'video', 'audio', 'canvas', 'object', 'embed', 'iframe', 'hr', 'math', 'input', 'button']);
 const HIDDEN = new Set(['script', 'style', 'template', 'noscript', 'head', 'title']);
-
-/** Content right edge (document x) of a section: union of every box in its body. */
-function contentRight(doc: Document, body: Element): number {
-  const r = doc.createRange();
-  r.selectNodeContents(body);
-  const rect = r.getBoundingClientRect();
-  return rect.width > 0 || rect.height > 0 ? rect.right : 0;
-}
 
 function isDecorated(el: Element): boolean {
   const view = el.ownerDocument.defaultView;
@@ -35,45 +28,55 @@ function isDecorated(el: Element): boolean {
   });
 }
 
-/** Last column with ink of this node itself (not of its descendants); -1 when it has none. */
-function inkColumn(node: Node, pitch: number): number {
-  let rects: DOMRectList;
-  if (node.nodeType === TEXT_NODE) {
-    const parent = node.parentNode as Element | null;
-    if (!INK.test((node as Text).data) || (parent && HIDDEN.has(parent.localName))) return -1;
-    const r = node.ownerDocument!.createRange();
-    r.selectNodeContents(node);
-    rects = r.getClientRects();
-  } else {
-    const el = node as Element;
-    if (HIDDEN.has(el.localName) || (!MEDIA.has(el.localName) && !isDecorated(el))) return -1;
-    rects = el.getClientRects();
-  }
-  let col = -1;
-  // The column a rect starts in: what is too wide for its column does not make further pages.
-  for (let i = 0; i < rects.length; i++) {
-    const r = rects[i]!;
-    if (r.height > 0 && r.width > 0) col = Math.max(col, columnOfX(r.left + 1, pitch));
-  }
-  return col;
-}
-
 /** Columns (pages) of a section, at least 1. */
-export function contentColumns(doc: Document, pitch: number): number {
+export function contentColumns(doc: Document, g: Geometry): number {
   const body = doc.body ?? doc.documentElement;
   if (!body) return 1;
-  const boxes = columnsForRight(contentRight(doc, body), pitch);
-  if (boxes === 1) return 1;
-  const walker = doc.createTreeWalker(body, SHOW_NODES);
-  let node: Node = body;
-  while (node.lastChild) node = node.lastChild;
-  walker.currentNode = node;
-  // Usually the last inked node ends the last column, and this stops at once. Otherwise the end is
-  // blank, or something earlier reaches further (a float): then every node counts.
-  let last = -1;
-  for (let n: Node | null = node; n && n !== body; n = walker.previousNode()) {
-    last = Math.max(last, inkColumn(n, pitch));
-    if (last + 1 >= boxes) return boxes;
-  }
-  return last < 0 ? 1 : last + 1;
+  const range = doc.createRange();
+  /** Last column with ink so far. The first page is always there. */
+  let last = 0;
+
+  /** Nothing in the range reaches past `last` (one native call, however much is in it). */
+  const isBehind = (): boolean => {
+    const r = range.getBoundingClientRect();
+    return (r.width <= 0 && r.height <= 0) || columnOfX(r.right, g) <= last;
+  };
+
+  /** Ink of this node itself, not of its descendants. Styles are read only when they matter. */
+  const count = (node: Text | Element): void => {
+    let rects: DOMRectList;
+    if (node.nodeType === TEXT_NODE) {
+      if (!INK.test((node as Text).data)) return;
+      range.selectNodeContents(node);
+      rects = range.getClientRects();
+    } else rects = (node as Element).getClientRects();
+    // The column a rect belongs to: what is too wide for its column does not make further pages.
+    let col = 0;
+    for (let i = 0; i < rects.length; i++) {
+      const r = rects[i]!;
+      if (r.height > 0 && r.width > 0) col = Math.max(col, columnOfBox(r, g));
+    }
+    if (col <= last) return;
+    if (node.nodeType === TEXT_NODE || MEDIA.has((node as Element).localName) || isDecorated(node as Element)) last = col;
+  };
+
+  /** From the end, where the last page nearly always is, skipping whatever cannot add a page. */
+  const scan = (parent: Element): void => {
+    for (let child = parent.lastChild; child; child = child.previousSibling) {
+      if (child.nodeType !== TEXT_NODE && child.nodeType !== ELEMENT_NODE) continue;
+      if (HIDDEN.has((child as Element).localName)) continue;
+      range.selectNode(child);
+      if (isBehind()) continue;
+      const before = last;
+      if (child.nodeType === ELEMENT_NODE) scan(child as Element);
+      count(child as Text | Element);
+      if (last === before) continue;
+      range.setStart(parent, 0);
+      range.setEndBefore(child);
+      if (isBehind()) return;
+    }
+  };
+
+  scan(body);
+  return last + 1;
 }

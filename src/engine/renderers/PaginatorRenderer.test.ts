@@ -47,7 +47,7 @@ const state = vi.hoisted(() => ({
   retries: [] as number[],
   hooks: null as unknown as PagedFramesHooks,
   selected: false,
-  rectCalls: [] as Array<{ frameAt: (i: number) => unknown; viewport: unknown; pitch: unknown }>,
+  rectCalls: [] as Array<{ frameAt: (i: number) => unknown; viewport: unknown; columns: unknown }>,
   frames: null as unknown as {
     geometry: PagedGeometry;
     root: HTMLDivElement;
@@ -79,8 +79,8 @@ vi.mock('./paged/pagedAnchor', async () => {
 });
 
 vi.mock('./locatorRect', () => ({
-  locatorViewportRect(_l: unknown, frameAt: (i: number) => unknown, viewport: unknown, _b: unknown, pitch: unknown) {
-    state.rectCalls.push({ frameAt, viewport, pitch });
+  locatorViewportRect(_l: unknown, frameAt: (i: number) => unknown, viewport: unknown, _b: unknown, columns: unknown) {
+    state.rectCalls.push({ frameAt, viewport, columns });
     return null;
   },
 }));
@@ -519,6 +519,42 @@ describe('page turn slide, paged + 1 (t20u #5)', () => {
     expect(shown()).toEqual([false, false]);
   });
 
+  it('the chevron stands in the margin, never on the text, and only where the click works', async () => {
+    const withMargin = (marginX: number) => ({ ...style(), marginXPx: marginX, maxLineWidthPx: null });
+    const { r } = await mount(1, undefined, withMargin(48));
+    click(r, 1590);
+    const hints = [...r.scrollElement!.querySelectorAll<HTMLElement>('.er-edge-hint')];
+    const shown = () => hints.map((e) => e.style.opacity !== '0');
+    const move = (target: EventTarget, x: number) =>
+      target.dispatchEvent(Object.assign(new MouseEvent('pointermove', { clientX: x, bubbles: true }), { pointerType: 'mouse' }));
+    move(r.scrollElement!, 20);
+    expect([shown(), hints[0]!.style.left]).toEqual([[true, false], '12px']);
+    await r.setStyle(withMargin(32));
+    move(r.scrollElement!, 1580);
+    expect([shown(), hints[1]!.style.right]).toEqual([[false, true], '4px']);
+    // Over a word that reaches into the click zone: a click there is for the word.
+    const doc = state.docs[0]!;
+    const word = doc.querySelector('p')!.firstChild!;
+    doc.caretRangeFromPoint = () => {
+      const at = doc.createRange();
+      at.setStart(word, 1);
+      return at;
+    };
+    const rects = vi.spyOn(Range.prototype, 'getClientRects').mockReturnValue([{ left: 1500, right: 1600, top: 0, bottom: 20 }] as unknown as DOMRectList);
+    const off = state.hooks.listen({ index: 0, iframe: document.createElement('iframe') } as unknown as SectionFrame, doc);
+    move(doc, 1560);
+    expect(shown()).toEqual([false, false]);
+    move(doc, 1590); // the strip at the very edge
+    expect(shown()).toEqual([false, true]);
+    off();
+    rects.mockRestore();
+    await r.setStyle(withMargin(16));
+    move(r.scrollElement!, 1595);
+    expect(shown()).toEqual([false, false]); // no room beside the text
+    click(r, 8);
+    expect(pos(r).column).toBe(0);
+  });
+
   describe('swipes (renderer-paged-7)', () => {
     const touch = (r: PaginatorRenderer, type: string, x: number, y = 400) =>
       r.scrollElement!.dispatchEvent(
@@ -647,7 +683,7 @@ describe('two-page filmstrip (t20u #6, ADR-005)', () => {
     expect(call.frameAt(0)).not.toBeNull();
     expect(call.frameAt(1)).not.toBeNull(); // marks on the right page (next chapter) resolve too
     expect(call.viewport).toBe(state.frames.clip);
-    expect(call.pitch).toBe(pitch());
+    expect(call.columns).toBe(state.frames.geometry);
     r.page(1);
     settle();
     expect(pos(r)).toEqual({ index: 1, column: 0 });
@@ -1145,6 +1181,40 @@ describe('a section that cannot be shown is a page, not a wall (renderer-paged-1
     state.hooks.onRetry(2);
     await vi.advanceTimersByTimeAsync(0);
     expect(r.getLocator()).toMatchObject({ sectionIndex: 2, charOffset: 700 });
+  });
+
+  it.each([1, 2] as const)('%i page(s): while "Try again" is loading, page keys read on, and it does not pull the reader back', async (pages) => {
+    const { r } = await mount(pages);
+    await r.goToSectionEdge(2, 'start');
+    const mounted = state.frames as unknown as { ensureMounted(i: number, retry?: boolean): Promise<unknown> };
+    const real = mounted.ensureMounted.bind(mounted);
+    let arrive = (): void => {};
+    mounted.ensureMounted = (i, retry) =>
+      retry && i === 2 ? new Promise((done) => (arrive = () => void real(i).then(done))) : real(i, retry);
+    state.hooks.onRetry(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pos(r)).toEqual({ index: 2, column: 0 });
+    r.page(1);
+    settle();
+    expect(pos(r)).toEqual({ index: 3, column: 0 });
+    r.page(-1);
+    settle();
+    r.page(-1);
+    settle();
+    expect(pos(r)).toEqual({ index: 1, column: state.frames.columns(1) - 1 });
+    // It arrives in the middle of a page turn: the turn ends first, then the pages are counted.
+    r.page(1);
+    r.page(1);
+    frame();
+    state.hooks.onReplace();
+    state.broken.clear();
+    arrive();
+    await vi.advanceTimersByTimeAsync(0);
+    settle();
+    expect(pos(r)).toEqual({ index: 3, column: 0 });
+    r.page(-1);
+    settle();
+    expect(pos(r)).toEqual({ index: 2, column: state.frames.columns(2) - 1 });
   });
 
   it('its own text is never the position, and a jump to it tries again', async () => {
