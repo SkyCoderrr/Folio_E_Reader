@@ -21,6 +21,15 @@
   color: var(--text-2);
   white-space: nowrap;
 }
+/* As wide as the longer of the two words: pausing moves no button from under the pointer. */
+.state {
+  display: inline-grid; /* in line with the speed by its first row, the word that shows */
+}
+.state::after {
+  content: 'Auto-scroll';
+  height: 0;
+  visibility: hidden;
+}
 .speed {
   display: inline-block;
   min-width: 48px; /* the buttons stay put while the number changes */

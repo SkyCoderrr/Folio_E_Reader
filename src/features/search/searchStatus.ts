@@ -19,7 +19,7 @@ export const earlierLabel = (s: SearchState): string =>
  */
 export function statusText(s: SearchState): string {
   if (s.status === 'idle') return '';
-  if (s.status === 'short') return 'Type at least two letters';
+  if (s.status === 'short') return 'Two letters, or one in Chinese';
   if (!s.count) {
     if (s.status === 'searching') return 'Searching…';
     return s.earlier ? 'No earlier mention' : 'No matches';

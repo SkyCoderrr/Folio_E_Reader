@@ -277,6 +277,9 @@
   color: var(--text-1);
   font-weight: var(--fw-strong);
 }
+.empty .keys {
+  margin-block-start: var(--space-3);
+}
 .note {
   display: grid;
   justify-items: start;

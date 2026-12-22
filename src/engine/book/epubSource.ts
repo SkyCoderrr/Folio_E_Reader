@@ -8,7 +8,8 @@ import {
   ZipReader,
   // @ts-expect-error -- vendored JavaScript has no declaration file
 } from '../../../vendor/foliate-js/vendor/zip.js';
-import type { BookSource, ResolvedHref, Section, TocItem } from './BookSource';
+import type { BookSource, ResolvedHref, Section } from './BookSource';
+import { linkedToc, type RawTocItem } from './tocLinks';
 
 type LanguageMap = string | Record<string, string> | null;
 type Contributor = string | { name: LanguageMap };
@@ -23,7 +24,7 @@ interface FoliateBook {
     linear?: string;
     load(): Promise<string | null>;
   })[];
-  toc?: TocItem[];
+  toc?: RawTocItem[];
   transformTarget: EventTarget;
   resolveHref(
     href: string,
@@ -208,6 +209,30 @@ export async function epubSource(
         },
       };
     });
+    const resolveHref = (href: string): ResolvedHref | null => {
+      assertOpen();
+      // External/non-spine links and malformed URI escapes are not navigable book targets.
+      if (!href || /^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) return null;
+      try {
+        const hash = href.indexOf('#');
+        const path = hash < 0 ? href : href.slice(0, hash);
+        const fragment = hash < 0 ? '' : decodeURIComponent(href.slice(hash + 1));
+        const resolved = parsed.resolveHref(path);
+        if (!resolved || resolved.index < 0 || resolved.index >= sections.length) return null;
+        return {
+          index: resolved.index,
+          anchor: (doc) =>
+            fragment
+              ? (doc.getElementById(fragment) ??
+                Array.from(doc.getElementsByName(fragment))[0] ??
+                null)
+              : null,
+        };
+      } catch (error) {
+        if (error instanceof URIError) return null;
+        throw error;
+      }
+    };
     return {
       format: 'epub',
       metadata: {
@@ -223,32 +248,9 @@ export async function epubSource(
             ? parsed.metadata.language
             : parsed.metadata.language?.[0],
       },
-      toc: parsed.toc ?? [],
+      toc: linkedToc(parsed.toc, (href) => resolveHref(href) !== null),
       sections,
-      resolveHref(href): ResolvedHref | null {
-        assertOpen();
-        // External/non-spine links and malformed URI escapes are not navigable book targets.
-        if (/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) return null;
-        try {
-          const hash = href.indexOf('#');
-          const path = hash < 0 ? href : href.slice(0, hash);
-          const fragment = hash < 0 ? '' : decodeURIComponent(href.slice(hash + 1));
-          const resolved = parsed.resolveHref(path);
-          if (!resolved || resolved.index < 0 || resolved.index >= sections.length) return null;
-          return {
-            index: resolved.index,
-            anchor: (doc) =>
-              fragment
-                ? (doc.getElementById(fragment) ??
-                  Array.from(doc.getElementsByName(fragment))[0] ??
-                  null)
-                : null,
-          };
-        } catch (error) {
-          if (error instanceof URIError) return null;
-          throw error;
-        }
-      },
+      resolveHref,
       splitTOCHref(href) {
         const hash = href.indexOf('#');
         return hash < 0 ? [href] : [href.slice(0, hash), href.slice(hash + 1)];

@@ -73,6 +73,11 @@ export function bookmarkDate(iso: string, now: number = Date.now(), locale?: str
   return d.toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
+const exactDate = (iso: string): string | undefined => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? undefined : d.toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' });
+};
+
 /** Memoised; its tab content is rendered only while open (N3). Escape: the overlay store (#13). */
 export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
   const { open, tab, focusStamp = 0 } = p;
@@ -142,8 +147,8 @@ export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
   );
 });
 
-function reveal(toc: TocItem[], href: string | null, base: Set<string>): Set<string> {
-  const anc = ancestorsOf(toc, href);
+function reveal(key: string | null, base: Set<string>): Set<string> {
+  const anc = ancestorsOf(key);
   return anc.every((k) => base.has(k)) ? base : new Set([...base, ...anc]);
 }
 
@@ -187,20 +192,17 @@ function Contents({
   scroller,
 }: TocSidebarProps & { scroller: RefObject<HTMLElement | null> }) {
   const chapterKeys = useMemo(() => new Map(spans.map((sp) => [sp.key, sp.chapterKey])), [spans]);
-  const currentHref = reading.currentHref;
-  const [exp, setExp] = useState(() => ({
-    toc,
-    href: currentHref,
-    set: reveal(toc, currentHref, defaultExpanded(toc)),
-  }));
+  // By its key, not its address: a part often leads to the same place as its first chapter.
+  const reached = reading.currentKey;
+  const [exp, setExp] = useState(() => ({ toc, reached, set: reveal(reached, defaultExpanded(toc)) }));
   const [active, setActive] = useState<string | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
 
   // Reset expansion when the book changes; reveal the current chapter's ancestors (derived during render).
   let expanded = exp.set;
-  if (exp.toc !== toc || exp.href !== currentHref) {
-    expanded = reveal(toc, currentHref, exp.toc === toc ? exp.set : defaultExpanded(toc));
-    setExp({ toc, href: currentHref, set: expanded });
+  if (exp.toc !== toc || exp.reached !== reached) {
+    expanded = reveal(reached, exp.toc === toc ? exp.set : defaultExpanded(toc));
+    setExp({ toc, reached, set: expanded });
   }
   const setExpanded = (fn: (s: Set<string>) => Set<string>) =>
     setExp((e) => ({ ...e, set: fn(e.set) }));
@@ -245,6 +247,13 @@ function Contents({
       return n;
     });
 
+  // An entry can lead nowhere in the text (a dead link, or a heading over none of the chapters there).
+  const leadsNowhere = (key: string) => chapterKeys.get(key) === null;
+  const choose = (row: TocRow) => {
+    if (!leadsNowhere(row.key)) onNavigate(row.href);
+    else if (row.hasChildren) toggle(row.key, !expanded.has(row.key));
+  };
+
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = rows.findIndex((r) => r.key === focusKey);
     const row = rows[i];
@@ -273,7 +282,7 @@ function Contents({
         break;
       case 'Enter':
       case ' ':
-        onNavigate(row.href);
+        choose(row);
         break;
       default:
         return;
@@ -297,6 +306,7 @@ function Contents({
         // t29u: every visited chapter except the last-read one is muted; the % belongs to the last-read one only
         const ck = chapterKeys.get(r.key);
         const isRead = !isCur && !!ck && readKeys.has(ck);
+        const dead = leadsNowhere(r.key);
         return (
           <div
             key={r.key}
@@ -308,6 +318,7 @@ function Contents({
             aria-expanded={r.hasChildren ? isOpen : undefined}
             aria-current={isCur ? 'true' : undefined}
             aria-selected={isCur}
+            aria-disabled={(dead && !r.hasChildren) || undefined}
             tabIndex={r.key === focusKey ? 0 : -1}
             className={styles.item}
             data-current={isCur}
@@ -318,7 +329,7 @@ function Contents({
             }}
             onClick={() => {
               setActive(r.key);
-              onNavigate(r.href);
+              choose(r);
             }}
             onFocus={() => setActive(r.key)}
           >
@@ -341,7 +352,7 @@ function Contents({
               <span className={styles.chevronGap} aria-hidden="true" />
             )}
             {isCur && <span className={styles.dot} aria-hidden="true" />}
-            <span className={styles.label} title={r.label}>
+            <span className={styles.label} title={dead ? `${r.label}\nLeads nowhere in the text` : r.label}>
               {r.label}
             </span>
             {isCur && reading.currentKey === r.key && reading.percent !== null && (
@@ -403,7 +414,9 @@ function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarPr
               <span className={styles.bmPct}>{bookPercent(b.progress)}</span>
             </span>
             {b.excerpt ? <span className={styles.bmExcerpt}>{b.excerpt}</span> : null}
-            <span className={styles.bmDate}>{bookmarkDate(b.createdAt)}</span>
+            <time className={styles.bmDate} dateTime={b.createdAt} title={exactDate(b.createdAt)}>
+              {bookmarkDate(b.createdAt)}
+            </time>
           </button>
           <button
             type="button"

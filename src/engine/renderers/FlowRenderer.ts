@@ -26,12 +26,13 @@ import {
   type LocatorBridge,
   type Placement,
 } from './flow/flowAnchor';
-import { clamp, pageStep, ScrollVelocity, startInset } from './flow/flowMath';
+import { CHAPTER_END_PX, clamp, pageStep, ScrollVelocity, startInset } from './flow/flowMath';
 import { FlowSlots, type AnchorStats } from './flow/flowSlots';
 import type { SectionFrame } from './flow/sectionFrame';
-import { rangeTop } from './flow/sectionText';
+import { positionBox, rangeTop, targetTop } from './flow/sectionText';
 import { mountBudget, selectWindow } from './flow/slotWindow';
 import { resolveLink } from './rendererParts';
+import { edgeTarget, endSection, firstOf, lastBefore, type ChapterEdge } from './chapterEdge';
 import type {
   GoToTarget,
   RelocateReason,
@@ -435,6 +436,40 @@ export class FlowRenderer implements Renderer {
         : layout.contentTop(i) + layout.contentHeight(i) - scroller.clientHeight;
       return { y, range: null };
     }, reason);
+  }
+  /**
+   * The end of a chapter: its last line at the bottom of the view, clear of what lies over it. `end` is
+   * where the next one starts, null at the end of the book. A chapter that fits the view is shown from
+   * its start, never with more above it.
+   */
+  async goToChapterEnd(start: ChapterEdge, end: ChapterEdge | null): Promise<void> {
+    const index = endSection(end, this.sectionCount);
+    const slots = this.#slots;
+    if (!slots || index < 0 || index >= this.sectionCount) return;
+    const place = (): { y: number; range: Range | null } | null => {
+      const { layout, scroller } = slots;
+      const f = slots.frameAt(index);
+      if (!f) return null;
+      const next = end && edgeTarget(this.#book, end, f);
+      const last = next && lastBefore(f, next).map((at) => ('nodeType' in at ? at.getBoundingClientRect() : positionBox(at))?.bottom ?? 0);
+      const bottom = last
+        ? Math.max(targetTop(next) ?? 0, Math.max(0, ...last) + CHAPTER_END_PX)
+        : layout.contentHeight(index) + CHAPTER_END_PX;
+      const y = end ? layout.contentTop(index) + bottom - scroller.clientHeight : this.#endTop();
+      const first = slots.frameAt(start.index);
+      if (!first?.doc) return { y, range: null }; // it starts sections before
+      const own = edgeTarget(this.#book, start, first);
+      const top = own ? layout.contentTop(start.index) + (targetTop(own) ?? 0) - startInset(this.#style?.marginYPx ?? 0) : this.#startY(start.index);
+      if (y >= top) return { y, range: null };
+      return { y: top, range: start.index === index ? firstOf(f, own) : null };
+    };
+    const to = place();
+    if (to && !to.range && Math.abs(to.y - this.getScrollTop()) <= 2 * this.getViewportHeight()) {
+      this.#nav++;
+      this.#motion.to(to.y, this.#reducedMotion());
+      return;
+    }
+    await this.#navigate(index, place);
   }
   /** Dev perf overlay and spike measurements (ADR-001). */
   debugStats(): { mounted: number[]; pxPerUnit: number; anchoring: AnchorStats } | null {

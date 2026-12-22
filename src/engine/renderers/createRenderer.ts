@@ -14,6 +14,7 @@
 import { FlowRenderer, type FlowRendererOptions, type LocatorBridge } from './FlowRenderer';
 import { DEFAULT_MIN_SPREAD_WIDTH_PX } from './paged/pagedMath';
 import { PaginatorRenderer } from './PaginatorRenderer';
+import type { ChapterEdge } from './chapterEdge';
 import type { Renderer } from './Renderer';
 import type { ContinuousTarget, PagedTarget } from '../input/smoothScroller';
 
@@ -33,6 +34,8 @@ interface ReaderRenderer extends Renderer {
   getLineHeight(): number;
   getSectionIndex(): number;
   goToSectionEdge(index: number, edge: 'start' | 'end'): Promise<void>;
+  /** The last page of the chapter between `start` and `end`, the start of the next one. */
+  goToChapterEnd(start: ChapterEdge, end: ChapterEdge | null): Promise<void>;
   /** Pages actually shown (1 below layout.minSpreadWidthPx even when 2 is saved). */
   getEffectivePagesPerView(): 1 | 2;
   /** layout.minSpreadWidthPx changed at runtime (relayout, locator preserved). */

@@ -82,11 +82,29 @@
   bottom: calc(100% + var(--space-3));
 }
 .percent {
+  display: inline-block;
   min-width: 48px;
   color: var(--text-2);
   font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
   text-align: center;
+}
+/* The number is a button too: it goes to 100%. */
+.percentButton {
+  height: var(--icon-button);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+  transition: background-color var(--dur-hover) ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .percentButton:hover {
+    background: var(--active-tint);
+  }
 }
 .divider {
   width: 1px;

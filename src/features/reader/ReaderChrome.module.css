@@ -175,6 +175,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* Front matter: there is no chapter to leave room for. */
+.titleBook:last-child {
+  flex: 0 1 auto;
+  max-width: none;
+}
 .titleChapter {
   min-width: 0;
   overflow: hidden;

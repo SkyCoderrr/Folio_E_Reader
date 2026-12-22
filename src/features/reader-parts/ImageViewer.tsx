@@ -286,9 +286,23 @@ function Viewer({
         >
           <ZoomOut size={20} strokeWidth={1.5} aria-hidden />
         </IconButton>
-        <output className={styles.percent} aria-label="Zoom">
-          {natural ? `${percent}%` : ''}
-        </output>
+        {natural && !image.vector ? (
+          <IconButton
+            className={styles.percentButton}
+            label={`Actual size, ${natural.width} × ${natural.height}`}
+            shortcut="1"
+            aria-disabled={off(percent === 100)}
+            onClick={() => zoomTo(1)}
+          >
+            <output className={styles.percent} aria-label="Zoom">
+              {percent}%
+            </output>
+          </IconButton>
+        ) : (
+          <output className={styles.percent} aria-label="Zoom">
+            {natural ? `${percent}%` : ''}
+          </output>
+        )}
         <IconButton
           label="Zoom in"
           shortcut="+"

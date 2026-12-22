@@ -22,6 +22,7 @@ import { locatorRange, locatorViewportRect } from './locatorRect';
  * says so (paged/placeholderFrame.ts), never a wall.
  */
 import type { Locator } from '@contract/types';
+import { edgeTarget, endSection, firstOf, lastBefore, type ChapterEdge } from './chapterEdge';
 import type { BookSource } from '../book/BookSource';
 import type { FrameClock } from '../input/scrollAnimation';
 import type { CompiledStyle } from '../style/types';
@@ -29,7 +30,6 @@ import { forwardCtrlWheel, forwardKey } from './flow/eventForward';
 import { anchorCfi, isBookEnd, locatorAttempts, locatorOf, type Anchor, type LocatorBridge } from './flow/flowAnchor';
 import { clamp } from './flow/flowMath';
 import type { SectionFrame } from './flow/sectionFrame';
-import { rangeAtOffset } from './flow/sectionText';
 import { EdgeHints } from './paged/edgeHints';
 import { columnOfTarget, firstVisibleInColumn } from './paged/pagedAnchor';
 import { PagedFrames } from './paged/pagedFrames';
@@ -234,13 +234,10 @@ export class PaginatorRenderer implements Renderer {
     }
     await this.#navigate(r.index, (f) => {
       const t = f.doc && r.anchor ? r.anchor(f.doc) : null;
-      if (!t || !f.doc) return { column: 0, range: null };
-      const range = 'nodeType' in t ? f.doc.createRange() : t;
-      if ('nodeType' in t) {
-        range.selectNodeContents(t);
-        range.collapse(true);
-      }
-      return { column: columnOfTarget(t, this.#g()) ?? 0, range };
+      if (!t) return this.#startOf(f);
+      // An empty anchor can be left behind at the foot of the page before its heading.
+      const range = firstOf(f, t);
+      return { column: columnOfTarget(range ?? t, this.#g()) ?? 0, range };
     });
   }
 
@@ -402,15 +399,37 @@ export class PaginatorRenderer implements Renderer {
       i,
       (f) => {
         const columns = this.#frames?.columns(f.index) ?? 1;
-        if (edge === 'start') return { column: 0, range: null };
-        if (columns >= this.#cols()) return { column: columns - this.#cols(), range: null };
-        // A section shorter than the view: at the book end it sits on the right, and it is still
-        // the position asked for, not the end of the section on the left.
-        const text = f.text();
-        return { column: 0, range: f.doc && text?.total ? rangeAtOffset(f.doc, text, 0) : null };
+        const last = columns - this.#cols();
+        return edge === 'start' || last < 0 ? this.#startOf(f) : { column: last, range: null };
       },
       reason,
     );
+  }
+  /**
+   * The start of a section. One that is shorter than the view sits on the right at the end of the
+   * book, and it is still the position asked for, not the end of the section on the left.
+   */
+  #startOf(f: SectionFrame): { column: number; range: Range | null } {
+    const short = (this.#frames?.columns(f.index) ?? 1) < this.#cols() && !this.#frames?.isPlaceholder(f.index);
+    return { column: 0, range: short ? firstOf(f, null) : null };
+  }
+  /**
+   * The end of a chapter: its last page, on the right of a spread. `end` is where the next one
+   * starts, null at the end of the book. A chapter that fits the view is shown from its start.
+   */
+  async goToChapterEnd(start: ChapterEdge, end: ChapterEdge | null): Promise<void> {
+    const index = endSection(end, this.sectionCount);
+    if (index < 0 || index >= this.sectionCount) return;
+    await this.#navigate(index, (f) => {
+      const columnOf = (at: Range | Element): number => columnOfTarget(at, this.#g()) ?? 0;
+      const next = end && edgeTarget(this.#book, end, f);
+      const last = next ? Math.max(0, ...lastBefore(f, next).map(columnOf)) : (this.#frames?.columns(f.index) ?? 1) - 1;
+      const column = Math.max(0, last - this.#cols() + 1);
+      if (start.index !== index) return { column, range: null };
+      const own = edgeTarget(this.#book, start, f);
+      const first = own ? columnOf(own) : 0;
+      return column > first ? { column, range: null } : { column: first, range: firstOf(f, own) };
+    });
   }
   /** Pages per view actually shown: the request, or 1 below layout.minSpreadWidthPx. */
   getEffectivePagesPerView(): 1 | 2 {

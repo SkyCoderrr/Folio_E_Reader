@@ -32,6 +32,12 @@ export function planTocAnchors(source: BookSource, toc: TocItem[]): AnchorPlan {
   return plan;
 }
 
+/** Where the contents enter each section, looked up only when somebody asks. */
+export function contentsAnchors(source: BookSource): (index: number) => AnchorTarget['anchor'][] {
+  let plan: AnchorPlan | undefined;
+  return (index) => ((plan ??= planTocAnchors(source, source.toc)).get(index) ?? []).map((t) => t.anchor);
+}
+
 /**
  * Char offset (the same UTF-16 body-text measure as Locator.charOffset) of each planned fragment
  * in section `index`, written into `out`. A fragment that cannot be found stays at section start.

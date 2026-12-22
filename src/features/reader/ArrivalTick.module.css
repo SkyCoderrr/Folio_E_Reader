@@ -1,0 +1,28 @@
+.layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* CUE_MS (session/arrivalCue.ts) takes it away when it has faded. */
+.tick {
+  position: absolute;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--page-accent);
+  animation: fade 2400ms linear forwards;
+}
+@keyframes fade {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tick {
+    animation: none;
+  }
+}

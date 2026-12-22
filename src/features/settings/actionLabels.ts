@@ -27,7 +27,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   'search.open': 'Search in book',
   'history.back': 'Back to previous place',
   'history.forward': 'Forward to next place',
-  'position.goto': 'Go to position',
+  'position.goto': 'Go to a chapter or position',
   'autoscroll.pause': 'Pause or resume',
   'autoscroll.faster': 'Faster',
   'autoscroll.slower': 'Slower',

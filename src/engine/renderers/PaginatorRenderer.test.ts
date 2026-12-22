@@ -228,14 +228,14 @@ const style = (size = DEFAULT_READING_STYLE.font.size): CompiledStyle =>
   compileStyle({ ...DEFAULT_READING_STYLE, font: { ...DEFAULT_READING_STYLE.font, size } });
 
 let live: PaginatorRenderer[] = [];
-async function mount(pagesPerView: 1 | 2, at?: Locator, css = style(), minSpreadWidthPx?: number, extra: PaginatorRendererOptions = {}) {
+async function mount(pagesPerView: 1 | 2, at?: Locator, css = style(), minSpreadWidthPx?: number, extra: PaginatorRendererOptions = {}, source = book()) {
   const r = new PaginatorRenderer({ pagesPerView, minSpreadWidthPx, reducedMotion: () => reduced, ...extra });
   live.push(r);
   const host = document.createElement('div');
   document.body.append(host);
   const spreads: Array<RendererEventMap['spread']> = [];
   r.on('spread', (e) => spreads.push(e));
-  await r.mount(host, book(), css, at);
+  await r.mount(host, source, css, at);
   return { r, spreads };
 }
 
@@ -420,6 +420,59 @@ describe('page turn slide, paged + 1 (t20u #5)', () => {
     r.page(1);
     settle();
     expect(pos(r)).toEqual(end);
+  });
+
+  it('the end of a chapter inside a file is the page of its last words, on the right of a spread', async () => {
+    const source: BookSource = {
+      ...book(),
+      resolveHref: (h) => ({ index: Number(h.split('#')[0]), anchor: (d) => d.querySelectorAll('p')[Number(h.split('#')[1])] ?? null }),
+    };
+    const p = (n: number) => ({ index: 1, href: `1#${n}` });
+    const columnOf = (n: number, last = false) => {
+      const offset = [...state.docs[1]!.querySelectorAll('p')].slice(0, n).reduce((sum, el) => sum + el.textContent!.length, 0);
+      return Math.floor((last ? offset - 1 : offset) / state.cpc(state.frames.geometry));
+    };
+    const one = await mount(1, undefined, style(), undefined, {}, source);
+    await one.r.goToChapterEnd(p(2), p(14));
+    expect(pos(one.r)).toEqual({ index: 1, column: columnOf(14, true) });
+    expect(columnOf(14, true)).toBeGreaterThan(columnOf(2));
+    const { r } = await mount(2, undefined, style(), undefined, {}, source);
+    await r.goToChapterEnd(p(2), p(14));
+    expect(pos(r)).toEqual({ index: 1, column: columnOf(14, true) - 1 });
+    // It fits the view: from its start, and that is the position, also when it is not the first on the page.
+    await r.goToChapterEnd(p(5), p(6));
+    expect(pos(r)).toEqual({ index: 1, column: columnOf(5) });
+    expect(r.getLocator().snippet).toMatch(/^s1p5w0 /);
+    await r.goToChapterEnd(p(14), { index: 2, href: null });
+    expect(pos(r)).toEqual({ index: 1, column: state.frames.columns(1) - 2 });
+  });
+
+  it('a last chapter shorter than the spread is on its right page: it is the position all the same', async () => {
+    state.docs = [makeDoc(0, 20), makeDoc(1, 1)];
+    const source: BookSource = {
+      ...book(),
+      resolveHref: (h) => ({ index: Number(h.split('#')[0]), anchor: (d) => (h.includes('#') ? d.querySelector('p') : null) }),
+    };
+    const last = { index: 1, href: null };
+    for (const go of [
+      (r: PaginatorRenderer) => r.goTo({ href: '1' }),
+      (r: PaginatorRenderer) => r.goToSectionEdge(1, 'start'),
+      (r: PaginatorRenderer) => r.goToSectionEdge(1, 'end'),
+      (r: PaginatorRenderer) => r.goToChapterEnd(last, null),
+    ]) {
+      const { r } = await mount(2, undefined, style(), undefined, {}, source);
+      await go(r);
+      expect(r.isAtEnd()).toBe(true);
+      expect(visual().base).toBe(0); // the end of the chapter before is on the left
+      expect(r.getLocator()).toMatchObject({ sectionIndex: 1, charOffset: 0, progress: 1 });
+    }
+  });
+
+  it('the end of the last chapter is the end of the book', async () => {
+    const { r } = await mount(1);
+    await r.goToChapterEnd({ index: 3, href: null }, null);
+    expect(r.isAtEnd()).toBe(true);
+    expect(pos(r)).toEqual({ index: 3, column: state.frames.columns(3) - 1 });
   });
 
   it('asking for a page past the end is reported, whatever asks for it', async () => {

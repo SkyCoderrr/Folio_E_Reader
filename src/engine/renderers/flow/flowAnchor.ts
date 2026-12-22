@@ -27,6 +27,7 @@ import {
   type SectionText,
 } from './sectionText';
 import { findNearestSnippet } from './textOffsets';
+import { pictureOffset, type ContentsAnchor } from '../pictureOffset';
 
 /**
  * Optional CFI / TXT bridge, implemented by locator.ts (M1.5b) on top of foliate-js epubcfi.
@@ -41,6 +42,8 @@ export interface LocatorBridge {
   fromGlobalCharOffset?(
     globalCharOffset: number,
   ): { sectionIndex: number; charOffset: number } | null;
+  /** Where the contents enter a section: they decide which chapter a picture belongs to. */
+  contentsAnchors?(sectionIndex: number): readonly ContentsAnchor[];
 }
 
 export interface Anchor {
@@ -173,8 +176,9 @@ export function locatorOf(
   let cfi: string | null = null;
   let fraction = a.fraction;
   if (a.range && text) {
-    charOffset = a.charOffset = offsetOfBoundary(text, a.range.startContainer, a.range.startOffset);
-    snippet = snippetAt(text, charOffset);
+    const offset = (a.charOffset = offsetOfBoundary(text, a.range.startContainer, a.range.startOffset));
+    snippet = snippetAt(text, offset);
+    charOffset = pictureOffset(a.range, offset, text, () => bridge?.contentsAnchors?.(a.index) ?? []);
     // In a section that counts as empty (a picture) the white space passed says nothing.
     fraction = text.total > 0 && chars?.[a.index] !== 0 ? charOffset / text.total : 0;
     cfi = anchorCfi(a, bridge);

@@ -8,6 +8,8 @@ import styles from './JumpPill.module.css';
 interface Props {
   /** Progress of the place the reader jumped from. */
   to: number;
+  /** The chapter that place is in. */
+  chapter?: string | null;
   onBack: () => void;
   onDismiss: () => void;
   focusHome: () => HTMLElement | null;
@@ -21,7 +23,7 @@ interface Props {
 const BRIEF_MS = 6000;
 
 /** After a jump: the way back to the page the reader left. It goes once they have read on. */
-export function JumpPill({ to, onBack, onDismiss, focusHome, compact = false, brief = false }: Props) {
+export function JumpPill({ to, chapter, onBack, onDismiss, focusHome, compact = false, brief = false }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const shortcut = useShortcut('history.back');
   useFocusReturn(ref, focusHome);
@@ -38,7 +40,7 @@ export function JumpPill({ to, onBack, onDismiss, focusHome, compact = false, br
       <button
         type="button"
         className={styles.back}
-        title={shortcut}
+        title={[chapter, shortcut && `(${shortcut})`].filter(Boolean).join(' ') || undefined}
         aria-keyshortcuts={shortcut}
         onClick={onBack}
       >

@@ -24,9 +24,11 @@ export function resolveCharOffset(doc: Document, offset: number): Range {
 export function createLocatorBridge(
   sectionCount: number,
   sectionChars: () => readonly number[] | null = () => null,
+  contentsAnchors?: LocatorBridge['contentsAnchors'],
 ): LocatorBridge {
   return {
     sectionChars,
+    contentsAnchors,
     globalCharOffset(index, offset) {
       const chars = sectionChars();
       if (!chars || index < 0 || index >= chars.length) return null;

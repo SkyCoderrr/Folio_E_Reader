@@ -148,3 +148,51 @@ it('hands on the raw address of an external link and follows internal ones itsel
   onLink({ index: 0 } as never, ' //example.com/x ');
   expect(onExternalLink.mock.calls).toEqual([['https://example.com/a?b=1#c'], ['//example.com/x']]);
 });
+
+it('the end of a chapter inside a file: its last line at the bottom; one that fits the view is shown from its start', async () => {
+  const doc = document.implementation.createHTMLDocument();
+  doc.body.innerHTML = '<p>before</p><h2 id="a">A</h2><p>text</p><h2 id="b">B</h2><p>more</p>';
+  Object.assign(Range.prototype, { // jsdom has no layout
+    getClientRects: () => [],
+    getBoundingClientRect: () => ({ top: 0, bottom: 0, height: 0 }),
+  });
+  const top = (id: string, y: number) => {
+    doc.getElementById(id)!.getBoundingClientRect = () => ({ top: y, height: 30, bottom: y + 30 }) as DOMRect;
+  };
+  top('a', 1000);
+  top('b', 5000);
+  state.doc = doc;
+  vi.spyOn(book, 'resolveHref').mockImplementation((h) => ({ index: 1, anchor: (d) => d.getElementById(h) }));
+  await open();
+  await renderer.goTo({ href: 'b' });
+  const next = renderer.getScrollTop();
+  const lead = 40; // startInset: what a jump keeps above its target
+  const a = { index: 1, href: 'a' };
+  const b = { index: 1, href: 'b' };
+  await renderer.goToChapterEnd(a, b);
+  expect(renderer.getScrollTop()).toBe(next + lead - 800);
+  top('a', 4500);
+  await renderer.goToChapterEnd(a, b);
+  const start = renderer.getScrollTop();
+  expect(start).toBe(next - 500);
+  expect(renderer.getLocator().charOffset).toBe('before'.length); // in this chapter, although the one before shows above it
+  await renderer.goToChapterEnd(a, b);
+  expect(renderer.getScrollTop()).toBe(start);
+  // To the end of the file, above the footer, where the next chapter has a file of its own.
+  await renderer.goToChapterEnd(b, { index: 2, href: null });
+  expect(renderer.getScrollTop()).toBe(next + lead - 5000 + 35_000 + 104 - 800);
+  // The end of the last chapter is the end of the book; a short one keeps its heading at the top.
+  await renderer.goToSectionEdge(2, 'end');
+  const bottom = renderer.getScrollTop();
+  await renderer.goToChapterEnd({ index: 1, href: null }, null);
+  expect(renderer.getScrollTop()).toBe(bottom);
+  await renderer.goToSectionEdge(2, 'start');
+  const heading = renderer.getScrollTop();
+  expect(heading).toBeGreaterThan(bottom);
+  await renderer.goToChapterEnd({ index: 2, href: null }, null);
+  expect(renderer.getScrollTop()).toBe(heading);
+  expect(renderer.getLocator().progress).toBe(1);
+  vi.mocked(book.resolveHref).mockRestore();
+  Reflect.deleteProperty(Range.prototype, 'getClientRects');
+  Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');
+});

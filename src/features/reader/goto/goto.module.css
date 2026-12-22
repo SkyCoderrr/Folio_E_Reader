@@ -1,0 +1,152 @@
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: min(400px, calc(100vw - var(--space-6)));
+}
+.input {
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--quiet-mark);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+  color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+.input::placeholder {
+  color: var(--text-3);
+}
+.input[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+/* The room is taken from the start, so nothing moves while the reader types. */
+.list {
+  position: relative;
+  height: min(var(--list-h), calc(100dvh - 190px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+  scrollbar-width: thin;
+}
+.row {
+  position: absolute;
+  inset-inline: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  color: var(--text-1);
+  cursor: default;
+  user-select: none;
+}
+.row[aria-selected='true'] {
+  background: var(--active-tint);
+}
+.row[aria-disabled='true'] {
+  color: var(--text-3);
+}
+.number {
+  flex: none;
+  width: calc(var(--number-w) * 1.1); /* room for the current number, which is bold */
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+/* Where the reader is now, as in the contents. The column is measured in its own weight. */
+.row[aria-current] .number {
+  color: var(--accent-text);
+}
+.row[aria-current] .number > span {
+  font-weight: var(--fw-strong);
+}
+.label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.label b {
+  font-weight: var(--fw-strong);
+  font-variant-numeric: tabular-nums;
+}
+.more {
+  margin-inline-start: var(--space-2);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+}
+/* What the page says, then the chapter it is in, which keeps a part of the row to itself. */
+.bookmark {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.excerpt,
+.chapter {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chapter {
+  flex: none;
+  max-width: 40%;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+}
+.percent {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+}
+.row[aria-selected='true'] :is(.number, .percent) {
+  color: var(--text-2);
+}
+.row[aria-selected='true'][aria-current] .number {
+  color: var(--accent-text);
+}
+.icon {
+  flex: none;
+  color: var(--text-2);
+}
+.text mark {
+  background: none;
+  color: var(--accent-text);
+  font-weight: var(--fw-strong);
+}
+.foot {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--lh-caption);
+  padding: 0 var(--space-3) var(--space-1);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  white-space: nowrap;
+}
+.note {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+.note[data-invalid] {
+  color: var(--text-1);
+}
+.hint {
+  flex: none;
+  margin: 0;
+  color: var(--text-3);
+}
+.hint b {
+  color: var(--text-2);
+  font-weight: var(--fw-strong);
+}

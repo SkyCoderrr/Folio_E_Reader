@@ -58,7 +58,7 @@ export function AutoScrollPill({
       onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && hold({ focused: false })}
     >
       <span className={styles.status} role="status">
-        Auto-scroll <span className={styles.speed}>{paused ? 'Paused' : speedLabel}</span>
+        <span className={styles.state}>{paused ? 'Paused' : 'Auto-scroll'}</span> <span className={styles.speed}>{speedLabel}</span>
       </span>
       {button(
         'Slower',

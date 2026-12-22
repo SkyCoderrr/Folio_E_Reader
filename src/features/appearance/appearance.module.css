@@ -463,6 +463,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The list makes way for the sample below it. */
+.fontPop:has(.fontSample) {
+  --sample-h: 49px;
+}
 .fontPop {
   display: flex;
   flex-direction: column;
@@ -491,9 +495,21 @@
 }
 .fontList {
   position: relative;
-  height: min(var(--font-list-h), calc(100vh - 170px));
+  height: min(var(--font-list-h), calc(100vh - 170px - var(--sample-h, 0px)));
   min-height: 88px;
   overflow-y: auto;
+}
+.fontSample {
+  height: var(--lh-title);
+  margin: 0;
+  padding: var(--space-2) var(--space-3) 0;
+  border-top: 1px solid var(--border);
+  box-sizing: content-box;
+  overflow: hidden;
+  color: var(--text-1);
+  font-size: 20px;
+  line-height: var(--lh-title);
+  white-space: nowrap;
 }
 .fontRow {
   position: absolute;
