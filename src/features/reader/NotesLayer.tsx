@@ -20,7 +20,7 @@ export function NotesLayer({
   focusHome: () => HTMLElement | null;
 }) {
   const { notes } = session;
-  const { strip, rows } = useSyncExternalStore(notes.subscribe, notes.getState);
+  const { strip, rows, layout } = useSyncExternalStore(notes.subscribe, notes.getState);
   const row = (strip?.id && rows.find((r) => r.id === strip.id)) || null;
   const copy = async () => {
     const marked = notes.current();
@@ -50,7 +50,12 @@ export function NotesLayer({
           onClose={notes.closeStrip}
         />
       )}
-      <NoteCard bookId={session.book.id} focusHome={focusHome} />
+      <NoteCard
+        bookId={session.book.id}
+        focusHome={focusHome}
+        lines={notes.draftLines}
+        layout={layout}
+      />
     </>
   );
 }

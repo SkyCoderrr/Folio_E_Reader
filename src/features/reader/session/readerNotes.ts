@@ -83,6 +83,8 @@ export interface NotesState {
   /** Those whose words are not in the text as it is now, or not in one certain place. */
   lost: ReadonlySet<string>;
   strip: Strip | null;
+  /** Another number each time the text was laid out in another way (scroll, pages, a new TXT). */
+  layout: number;
   /** The Notes tab: what it shows, and the row that was opened last. They outlive the sidebar. */
   filter: NoteFilter;
   opened: string | null;
@@ -125,6 +127,7 @@ export class ReaderNotes {
     rows: [],
     lost: new Set(),
     strip: null,
+    layout: 0,
     filter: NO_FILTER,
     opened: null,
   };
@@ -221,6 +224,7 @@ export class ReaderNotes {
   /** The text is on the page. */
   mounted(): void {
     this.#mounted = true;
+    this.#set({ layout: this.#state.layout + 1 });
     this.#checkAll();
   }
 
@@ -637,6 +641,11 @@ export class ReaderNotes {
     this.#recent = id;
     await noteEditor.open({ row }, near ?? this.#linesOnPage(id));
     this.closeStrip();
+  };
+  /** Where the passage of the note that is being written is now; nothing when it is not on the page. */
+  draftLines = (): Box[] => {
+    const draft = noteEditor.get();
+    return draft ? this.#linesOnPage(draft.row?.id ?? NEW_ID) : [];
   };
   #linesOnPage(id: string): Box[] {
     for (const [index, entry] of this.#docs) {
