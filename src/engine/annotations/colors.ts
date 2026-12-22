@@ -49,19 +49,21 @@ export function noteMarks(theme: { background: string; text: string }): NoteMark
   const dark = luminance(page) < luminance(text) || (luminance(page) === luminance(text) && luminance(page) < 0.18);
   const base = lightness(page);
   const mark = ([shift, chroma, hue]: Tint): NoteMark => {
-    // Toward the page, and past it if need be, until the text is readable.
+    // Toward the page, and past it if need be, until the text is readable: the further, the more.
     const away = Math.sign(shift);
-    let best = 0;
-    const reaching = (enough: number): Rgb | null => {
-      for (let l = shift; l * away > -FURTHEST; l -= away * STEP) {
-        const fill = fromLch(Math.min(1, Math.max(0, base + l)), chroma, hue);
-        const ratio = contrast(text, fill);
-        if (ratio >= enough) return fill;
-        best = Math.max(best, ratio);
+    const steps = Math.ceil((shift * away + FURTHEST) / STEP) - 1;
+    const at = (n: number) => fromLch(Math.min(1, Math.max(0, base + shift - n * away * STEP)), chroma, hue);
+    const reaching = (enough: number): Rgb => {
+      let [lo, hi] = [0, steps];
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (contrast(text, at(mid)) >= enough) hi = mid;
+        else lo = mid + 1;
       }
-      return null;
+      return at(lo);
     };
-    const fill = reaching(TEXT_CONTRAST) ?? reaching(best * KEEP) ?? page;
+    const best = contrast(text, at(steps));
+    const fill = reaching(best >= TEXT_CONTRAST ? TEXT_CONTRAST : best * KEEP);
     const ink = fromLch(dark ? 0.72 : 0.5, LINE_CHROMA, hue);
     return { fill: toHex(fill), line: toHex(readable(ink, [page, fill], LINE_CONTRAST, farthest(fill))) };
   };

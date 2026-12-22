@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import type { BookSource } from '../book/BookSource';
-import { findPlaces, holds, readText, squash, wanted } from './anchor';
+import { buildSectionText } from '../renderers/flow/sectionText';
+import { findPlaces, holds, quoteAt, readText, squash, wanted } from './anchor';
 
 const page = (html: string) => new DOMParser().parseFromString(`<html><body>${html}</body></html>`, 'text/html');
 const book = (...sections: string[]): BookSource => ({
@@ -60,6 +61,30 @@ describe('a place in the text', () => {
     const start = raw(html).indexOf('漢');
     const want = wanted({ quote: '漢字と', prefix: '前文', suffix: '後文' });
     expect(holds(text, { startChar: start, endChar: raw(html).indexOf('消') }, want)).toBe(true);
+  });
+});
+
+describe('the words of a new highlight', () => {
+  const quote = (html: string, from: string, to: string) => {
+    const doc = page(html);
+    const text = buildSectionText(doc);
+    const startChar = raw(html).indexOf(from);
+    const endChar = raw(html).indexOf(to) + to.length;
+    const words = quoteAt(doc, text, startChar, endChar)!;
+    expect(holds(readText(doc), { startChar, endChar }, wanted(words))).toBe(true);
+    return words;
+  };
+  it('are what is on the reading line, with what stands around them', () => {
+    expect(quote('<p>前文<ruby>漢<rt>かん</rt></ruby>字<a href="#n1" role="doc-noteref">1</a>と後文</p><p>次</p>', '漢', 'と')).toEqual({
+      quote: '漢字と', prefix: '前文', suffix: '後文\n次',
+    });
+  });
+  it('keep the paragraphs apart', () => {
+    expect(quote('<p>One.</p><p>Two.</p><p>Three.</p>', 'One.', 'Two.')).toEqual({ quote: 'One.\nTwo.', prefix: '', suffix: '\nThree.' });
+  });
+  it('are nothing where only a picture or space is selected', () => {
+    const doc = page('<p>a</p> <p>b</p>');
+    expect(quoteAt(doc, buildSectionText(doc), 1, 2)).toBeNull();
   });
 });
 

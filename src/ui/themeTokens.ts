@@ -9,7 +9,8 @@
  *    hover, selected and other tints on top;
  *  - marks, focus rings and fills (--accent, --danger) have 3:1 on every surface, and so have the
  *    outlines of fields and disabled icons (--quiet-mark), but no more than that;
- *  - the text on an accent, danger or close button has 4.5:1.
+ *  - the text on an accent, danger or close button has 4.5:1;
+ *  - a highlight colour in the interface (--note-*-line) has 3:1. --note-* is the tint on the page.
  * A colour that falls short moves toward black or white only as far as it must. The page keeps the
  * chosen colours (--page-bg and the reading style); what the interface writes on it is --page-*.
  */
@@ -26,6 +27,7 @@ import {
   toHex,
   type Rgb,
 } from '../engine/style/color';
+import { noteMarks } from '../engine/annotations/colors';
 
 const TEXT_CONTRAST = 4.5;
 const MARK_CONTRAST = 3;
@@ -167,6 +169,10 @@ export function themeTokens(background: string, text: string, accent: string): T
   const accentHover = mix(accentMark, accentEnd === WHITE ? BLACK : WHITE, 0.12);
   const accentInk = readable(mix(accentMark, accentEnd, 0.88), [accentMark, accentHover], TEXT, accentEnd);
   const close = fill(CLOSE, [s0], strong);
+  const notes = Object.entries(noteMarks({ background, text })).flatMap(([name, { fill: tint, line }]) => [
+    [`--note-${name}`, tint],
+    [`--note-${name}-line`, toHex(readable(parseHex(line)!, [...rows, parseHex(tint)!], MARK, strong))],
+  ]);
   const away = (c: { fill: Rgb; ink: Rgb }, t: number) => mix(c.fill, c.ink === WHITE ? BLACK : WHITE, t);
 
   return {
@@ -208,5 +214,6 @@ export function themeTokens(background: string, text: string, accent: string): T
     '--page-text-2': toHex(faded(pageText, page, 0.38, TEXT)),
     '--page-accent': toHex(readable(mark, [page], MARK, pageEnd)),
     '--page-accent-text': toHex(readable(mark, [page], TEXT, pageEnd)),
+    ...Object.fromEntries(notes),
   } as ThemeTokens;
 }

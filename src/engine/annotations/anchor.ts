@@ -13,6 +13,7 @@
 import type { Annotation } from '@contract/types';
 import type { BookSource } from '../book/BookSource';
 import { readSection } from '../book/readSection';
+import { contextAround } from '../../ipc/annotationLimits';
 import { buildSectionText, sectionString, type SectionText } from '../renderers/flow/sectionText';
 import { breather } from '../search/bookSearch';
 import { readingRuns } from '../search/sectionIndex';
@@ -48,6 +49,31 @@ export function readText(doc: Document, text: SectionText = buildSectionText(doc
     keep(piece.length);
   }
   return { chars: kept.join(''), at: at.subarray(0, n) };
+}
+
+/**
+ * The words of a passage and what stands around them, for a new highlight: only what is on the
+ * reading line, with a line break where the page has one. Null when there is nothing to read in it.
+ */
+export function quoteAt(
+  doc: Document,
+  text: SectionText,
+  startChar: number,
+  endChar: number,
+): { quote: string; prefix: string; suffix: string } | null {
+  const raw = sectionString(text);
+  let line = '';
+  let start = -1;
+  let end = -1;
+  for (const run of readingRuns(doc, text)) {
+    if (run.note) continue;
+    if (run.gap && line) line += '\n';
+    if (start < 0 && run.end > startChar) start = line.length + Math.max(0, startChar - run.start);
+    if (run.start < endChar) end = line.length + Math.min(run.end, endChar) - run.start;
+    line += raw.slice(run.start, run.end);
+  }
+  if (start < 0 || end <= start || !squash(line.slice(start, end))) return null;
+  return { quote: line.slice(start, end), ...contextAround(line, start, end) };
 }
 
 /** The first character at or after an offset. */
