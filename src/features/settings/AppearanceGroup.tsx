@@ -72,11 +72,15 @@ export function AppearanceGroup() {
   return (
     <Group title="Appearance">
       <Preview />
-      <div className={styles.themes} {...THEMES_ROOT}>
+      <div className={styles.themes} data-editing={editing || undefined} {...THEMES_ROOT}>
         {editing ? null : <Themes />}
         <ThemeBar />
       </div>
-      {editing ? <ColourRows /> : null}
+      {editing ? (
+        <div className={styles.colours}>
+          <ColourRows />
+        </div>
+      ) : null}
       <StyleRow title="Text size" path="font.size">
         <TextSize bare />
       </StyleRow>

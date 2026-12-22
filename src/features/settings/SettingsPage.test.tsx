@@ -383,3 +383,20 @@ it('with two pages the reading flow cannot be chosen, and says why', () => {
   click(options[0]);
   expect(p.onPatch).not.toHaveBeenCalled();
 });
+
+it('a saved theme is edited here too: its colours stand in the place of the themes', () => {
+  mount({ pane: 'reading' });
+  const api = useSettings.getState();
+  let id = '';
+  act(() => void (id = api.saveAsPreset('Forest')));
+  click(button('Edit theme…'));
+  expect(useSettings.getState().edit?.id).toBe(id);
+  expect(byLabel('Themes')).toBeNull();
+  expect(document.activeElement).toBe(host.querySelector('[aria-label="Edit theme"] input'));
+  expect(byLabel('Background')).not.toBeNull();
+  expect(host.textContent).toContain('The edit stays open until you save or cancel it.');
+  click(button('Cancel'));
+  expect(byLabel('Themes')).not.toBeNull();
+  expect(byLabel('Background')).toBeNull();
+  act(() => void api.deletePreset(id));
+});

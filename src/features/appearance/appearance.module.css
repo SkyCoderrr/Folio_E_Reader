@@ -127,7 +127,8 @@
   border-bottom: 1px solid var(--chrome-border, var(--border));
 }
 .panel .themeBar {
-  padding: 0 var(--space-5) var(--space-3);
+  /* right: in line with the controls below, which leave room for the scrollbar */
+  padding: 0 calc(var(--space-5) + 10px) var(--space-3) var(--space-5);
 }
 .title {
   margin: 0;
@@ -341,7 +342,6 @@
   transition: opacity var(--dur-hover) ease;
 }
 .theme:hover .themeMore,
-.theme[data-active='true'] .themeMore,
 .theme:focus-within .themeMore,
 .themeMore[data-popup-open] {
   opacity: 1;

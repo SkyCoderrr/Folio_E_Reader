@@ -180,8 +180,9 @@ function ContrastNote() {
         <p className={styles.note}>
           <Info size={14} strokeWidth={1.5} aria-hidden />
           {/* Rounded down: never "4.5:1" for a ratio that falls short of it. */}
-          Hard to read: text and background are close to each other. Their contrast is{' '}
-          {(Math.floor(ratio * 10) / 10).toLocaleString()}:1; aim for 4.5:1 or more.
+          Hard to read on this background. The contrast is{' '}
+          {(Math.floor(ratio * 10) / 10).toLocaleString()}:1; aim for {READABLE.toLocaleString()}:1
+          or more.
         </p>
       ) : null}
     </div>

@@ -5,7 +5,7 @@ A lean, keyboard-first e-book reader for Windows, built for long reading session
 ## Features
 
 - Smooth scroll or paged reading, in a single column (default) or an optional two-page spread
-- Typography controls: fonts (Sitka Text, Microsoft YaHei and others), size, spacing and width, plus light, sepia and dark reading themes
+- Typography controls: fonts (Sitka Text, Microsoft YaHei and others), size, spacing and width, plus light, sepia and dark reading themes and themes of your own, which can be edited later
 - Table of contents that remembers which chapters you've read and where you left off
 - Optional progress readout (percentage and/or chapter) that stays visible while the chrome is hidden
 - Remembers your position in every book, with bookmarks and reading stats

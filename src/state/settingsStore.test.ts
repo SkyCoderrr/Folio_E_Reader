@@ -170,6 +170,123 @@ it('undo brings back only what was thrown away: edits made since then stay', () 
   state().revertPreset();
   expect(state().revertPreset()).toBeNull(); // nothing to bring back
 });
+describe('editing a saved theme', () => {
+  const green = { colors: { background: '#20302A' } };
+  /** "Mine" is saved; Dark is in use, with a change of its own. */
+  const setUp = () => {
+    state().patchStyle({ font: { size: 24 } });
+    const id = state().saveAsPreset('Mine');
+    state().selectPreset('builtin.dark');
+    state().patchStyle({ font: { size: 30 }, text: { lineHeight: 2 } });
+    return id;
+  };
+  const mine = () => state().settings.presets.find((p) => p.name === 'Mine')!;
+  it('shows the theme at once; Cancel brings back exactly what was there', async () => {
+    const id = setUp();
+    await state().flush();
+    const saved = structuredClone(disk);
+    state().startEdit(id);
+    expect(state().settings.activePresetId).toBe(id);
+    expect(state().effectiveStyle.font.size).toBe(24);
+    state().patchStyle({ ...green, font: { size: 40 } });
+    state().setEditName('Yours');
+    await state().flush();
+    expect(state().effectiveStyle.colors.background).toBe('#20302A');
+    expect(mine().style.font.size).toBe(24); // the saved theme is untouched until it is saved
+    expect(state().cancelEdit()).not.toBeNull();
+    expect(state().edit).toBeNull();
+    await state().flush();
+    expect(disk).toEqual(saved);
+  });
+  it('Cancel keeps the unsaved changes the theme itself had before', () => {
+    const id = setUp();
+    state().selectPreset(id);
+    state().patchStyle({ font: { size: 28 } });
+    state().startEdit(id);
+    expect(state().effectiveStyle.font.size).toBe(28);
+    state().patchStyle({ font: { size: 24 }, text: { lineHeight: 3 } }); // back to the saved size
+    state().cancelEdit();
+    expect(state().settings.styleOverrides).toEqual({ font: { size: 28 } });
+  });
+  it('saves name and look in one patch and tells what only Cancel would have kept', async () => {
+    const id = setUp();
+    state().startEdit(id);
+    state().patchStyle(green);
+    state().setEditName(' Forest ');
+    await state().flush();
+    ipc.invoke.mockClear();
+    const lost = state().saveEdit()!;
+    await state().flush();
+    expect(writes()).toHaveLength(1);
+    expect(disk.presets).toHaveLength(1);
+    expect(disk.presets[0]).toMatchObject({ id, name: 'Forest', style: green });
+    expect(disk.styleOverrides).toEqual({});
+    expect(state().edit).toBeNull();
+    lost.undo();
+    expect(state().settings.activePresetId).toBe('builtin.dark');
+    expect(state().effectiveStyle).toMatchObject({ font: { size: 30 }, text: { lineHeight: 2 } });
+  });
+  it('refuses a name in use and goes on; without a change nothing is written', async () => {
+    const id = setUp();
+    state().selectPreset(id);
+    await state().flush();
+    ipc.invoke.mockClear();
+    state().startEdit(id);
+    state().setEditName('dark');
+    expect(() => state().saveEdit()).toThrow();
+    expect(state().edit?.name).toBe('dark');
+    state().setEditName('Mine');
+    expect(state().saveEdit()).toBeNull();
+    await state().flush();
+    expect(writes()).toHaveLength(0);
+    expect(() => state().startEdit('builtin.dark')).toThrow();
+  });
+  it('undo after Cancel, or after another theme was chosen, goes on with the edit', () => {
+    const id = setUp();
+    state().startEdit(id);
+    state().patchStyle(green);
+    state().setEditName('Forest');
+    const resumed = () => {
+      expect(state().edit).toMatchObject({ id, name: 'Forest' });
+      expect(state().settings.activePresetId).toBe(id);
+      expect(state().settings.styleOverrides).toEqual(green);
+    };
+    state().cancelEdit()!.undo();
+    resumed();
+    const switched = state().selectPreset('builtin.sepia')!;
+    expect(state().edit).toBeNull();
+    switched.undo();
+    resumed();
+    state().cancelEdit();
+    expect(state().settings.activePresetId).toBe('builtin.sepia');
+  });
+  it('an edit left without a change still gives back the changes it had put aside', () => {
+    state().startEdit(setUp());
+    state().selectPreset('builtin.light')!.undo();
+    expect(state().settings.activePresetId).toBe('builtin.dark');
+    expect(state().effectiveStyle.font.size).toBe(30);
+  });
+  it('quitting in the middle keeps the changes, unsaved, on the theme as it was', async () => {
+    const id = setUp();
+    state().startEdit(id);
+    state().patchStyle(green);
+    await state().flush();
+    store = createSettingsStore();
+    await state().load();
+    expect(state().edit).toBeNull();
+    expect(state().settings.activePresetId).toBe(id);
+    expect(state().settings.styleOverrides).toEqual(green);
+    expect(mine().style.colors.background).toBe(state().presetsList[0]!.style.colors.background);
+  });
+  it('ends when its theme goes away, and outlives an unrelated settings event', () => {
+    const id = setUp();
+    state().startEdit(id);
+    state().replace({ ...state().settings, bossKey: { ...state().settings.bossKey, enabled: true } });
+    expect(state().edit?.id).toBe(id);
+    state().deletePreset(id);
+    expect(state().edit).toBeNull();
+  });
+});
 describe('a value the backend refuses', () => {
   const refuseRegex = () => {
     const accept = ipc.invoke.getMockImplementation()!;

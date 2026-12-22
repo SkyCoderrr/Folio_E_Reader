@@ -177,6 +177,24 @@
   flex-direction: column;
   gap: var(--space-3);
 }
+/* Save and Cancel stay in view while the look is edited below them. */
+.themes[data-editing] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: var(--space-2);
+  background: var(--surface-0);
+}
+.colours {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+/* Named like the rows around them. */
+.colours [data-field] > :first-child > span:first-child {
+  color: var(--text-1);
+  font-size: var(--fs-body);
+}
 .preview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
