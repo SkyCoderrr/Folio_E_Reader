@@ -51,6 +51,11 @@
 .pill[data-compact] .dismiss {
   width: 24px;
 }
+/* Inside the pill: around it lies the page. */
+.back:focus-visible,
+.dismiss:focus-visible {
+  outline-offset: calc(var(--focus-ring) * -1);
+}
 @media (hover: hover) and (pointer: fine) {
   .back:hover,
   .dismiss:hover {

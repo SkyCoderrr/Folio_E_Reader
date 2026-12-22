@@ -12,14 +12,15 @@ const CSS = `
 }
 .er-missing p { margin: 0; }
 .er-missing-title { font-size: 18px; line-height: 24px; font-weight: 600; }
-.er-missing-help { max-width: 380px; margin-top: 8px !important; font-size: 14px; line-height: 20px; opacity: 0.75; }
+.er-missing-help { max-width: 380px; margin-top: 8px !important; font-size: 14px; line-height: 20px; color: var(--er-text-2); }
 .er-missing button {
   height: 32px; margin-top: 20px; padding: 0 16px; font: inherit; font-size: 14px; line-height: 20px;
   color: inherit; background: transparent; border-radius: 6px;
   border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
 }
-.er-missing button:hover { background: color-mix(in srgb, currentColor 8%, transparent); }
-.er-missing button:active { background: color-mix(in srgb, currentColor 14%, transparent); }
+/* No fill: the label may have no contrast to spare on this page. */
+.er-missing button:hover { border-color: color-mix(in srgb, currentColor 65%, transparent); }
+.er-missing button:active { border-color: currentColor; }
 .er-missing button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 `;
 

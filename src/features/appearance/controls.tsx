@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Info } from 'lucide-react';
 import { ColorField, ResetDot, Segmented, Slider, Switch } from '../../ui/kit';
 import { useSettings } from '../../state/settingsStore';
-import { contrast } from '../reader/ReaderChrome.colors';
+import { contrast, parseHex } from '../../engine/style/color';
 import { FontPicker } from './FontPicker';
 import { resetStyle, setStyle, useOverridden, useStyleValue } from './styleHooks';
 import kit from '../../ui/kit.module.css';
@@ -170,9 +170,10 @@ const READABLE = 4.5;
 
 /** Quietly beside the colours: the choice stays the reader's own. */
 function ContrastNote({ of, problem }: { of: 'text' | 'accent'; problem: string }) {
-  const ratio = useSettings(({ effectiveStyle: { colors } }) =>
-    contrast(colors[of], colors.background),
-  );
+  const ratio = useSettings(({ effectiveStyle: { colors } }) => {
+    const [ink, page] = [parseHex(colors[of]), parseHex(colors.background)];
+    return ink && page ? contrast(ink, page) : READABLE;
+  });
   return (
     <div role="status">
       {ratio < READABLE ? (

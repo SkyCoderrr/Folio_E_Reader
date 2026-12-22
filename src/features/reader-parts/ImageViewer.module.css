@@ -3,8 +3,8 @@
   /* Below the title bar, so the window can still be moved and closed. */
   inset: var(--titlebar-h) 0 0;
   z-index: 60;
-  background: var(--viewer-bg, var(--surface-0));
-  color: var(--viewer-fg, var(--text-1));
+  background: var(--page-bg); /* pictures look as they do on the page */
+  color: var(--page-text);
   transition: opacity var(--dur-dialog-in) var(--ease-out);
 }
 .viewer:focus-visible {
@@ -61,7 +61,7 @@
   padding: var(--space-1);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-xl);
-  background: var(--surface-1);
+  background: var(--surface-float);
   color: var(--text-1);
   font-family: var(--font-ui);
   box-shadow: var(--popover-shadow);
@@ -69,8 +69,12 @@
 }
 .toolbar button[aria-disabled='true'] {
   background: none;
-  opacity: 0.4;
+  color: var(--quiet-mark);
   transform: none;
+}
+/* Inside the bar: around it lies the page. */
+.toolbar button:focus-visible {
+  outline-offset: calc(var(--focus-ring) * -1);
 }
 /* The bar sits at the bottom edge: its tooltips open upwards. */
 .toolbar [role='tooltip'] {

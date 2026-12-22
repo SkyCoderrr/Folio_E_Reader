@@ -16,15 +16,16 @@
   transition: background-color var(--dur-hover) ease;
 }
 .percent:focus-visible {
-  outline-color: var(--chrome-accent);
   outline-offset: 0;
 }
 .percent[data-popup-open] {
-  background: var(--chrome-border);
+  background: var(--active-tint);
+  color: var(--text-1);
 }
 @media (hover: hover) and (pointer: fine) {
   .percent:hover {
-    background: var(--chrome-border);
+    background: var(--active-tint);
+    color: var(--text-1);
   }
 }
 .form {
@@ -49,7 +50,7 @@
   width: 64px;
   height: var(--control-h);
   padding: 0 var(--space-2);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--quiet-mark);
   border-radius: var(--radius-md);
   background: var(--surface-0);
   color: var(--text-1);

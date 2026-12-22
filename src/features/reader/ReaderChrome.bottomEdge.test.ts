@@ -39,11 +39,11 @@ describe('reader frame bottom edge (fb3: no strip below the text)', () => {
     const frame = rule('.frame');
     expect(frame.height).toBe('100dvh');
     expect(frame.overflow).toBe('hidden');
-    expect(frame.background).toBe('var(--reader-bg)');
+    expect(frame.background).toBe('var(--page-bg)');
     const reading = rule('.reading');
     expect(reading.position).toBe('absolute');
     expect(reading.inset).toBe('0');
-    expect(reading.background).toBe('var(--reader-bg)');
+    expect(reading.background).toBe('var(--page-bg)');
     for (const r of [frame, reading]) {
       for (const k of [
         'padding',

@@ -53,22 +53,22 @@
   outline: none;
 }
 
-/* Footnote: the colours of the page it belongs to, lifted off it by the border and the shadow. */
+/* Footnote: the page it belongs to, lifted off it by the border and the shadow. The note itself has
+   the colours of the book (--note-*); what the app adds is kept readable (--page-*). */
 .notePositioner {
   z-index: 60;
 }
 .note {
-  --fg: var(--note-fg, var(--text-1));
   display: flex;
   flex-direction: column;
   width: max-content;
   min-width: 220px;
   max-width: min(440px, var(--available-width));
   max-height: min(360px, var(--available-height));
-  border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-xl);
-  background: var(--note-bg, var(--surface-1));
-  color: var(--fg);
+  background: var(--page-bg);
+  color: var(--page-text);
   box-shadow: var(--popover-shadow);
   transform-origin: var(--transform-origin);
   transition:
@@ -89,7 +89,7 @@
   align-items: center;
   justify-content: space-between;
   padding: var(--space-2) var(--space-2) 0 var(--space-4);
-  color: color-mix(in srgb, var(--fg) 70%, transparent);
+  color: var(--page-text-2);
   font: var(--fw-strong) var(--fs-caption) / var(--lh-caption) var(--font-ui);
 }
 .noteClose,
@@ -114,8 +114,12 @@
   font-size: var(--fs-body);
   line-height: 1.55;
   overflow-wrap: anywhere;
+  color: var(--note-fg, inherit);
   user-select: text;
-  scrollbar-color: color-mix(in srgb, var(--fg) 30%, transparent) transparent;
+}
+/* "Loading note…" is the app speaking. */
+.noteBody > [role='status'] {
+  color: var(--page-text);
 }
 .noteBody :is(p, div, ul, ol, dl, blockquote, pre, table) {
   margin: 0 0 0.6em;
@@ -133,7 +137,7 @@
   white-space: pre-wrap;
 }
 .noteLink {
-  color: var(--note-accent, var(--accent));
+  color: var(--note-accent, var(--page-accent-text));
   text-decoration: underline;
   text-underline-offset: 0.15em;
   cursor: pointer;
@@ -144,7 +148,7 @@
 }
 .noteGo {
   padding-inline: var(--space-2);
-  color: var(--note-accent, var(--accent));
+  color: var(--page-accent-text);
   font-size: var(--fs-caption);
 }
 @media (hover: hover) and (pointer: fine) {
@@ -153,11 +157,12 @@
   }
   .noteClose:hover,
   .noteGo:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--fg) 10%, transparent);
+    background: var(--surface-2);
+    color: var(--text-1);
   }
 }
 .noteClose:focus-visible,
 .noteLink:focus-visible,
 .noteGo:focus-visible {
-  outline-color: var(--note-accent, var(--accent));
+  outline-color: var(--page-accent);
 }

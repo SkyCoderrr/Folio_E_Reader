@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { BUILTIN_PRESETS } from '../../engine/style/readingStyle';
 import { ReaderChrome } from './ReaderChrome';
-import { chromeColors, contrast } from './ReaderChrome.colors';
+import { themeTokens } from '../../ui/themeTokens';
 
 vi.mock('../../ui/TitleBar', () => ({ TitleBar: ({ actions }: { actions: ReactNode }) => <div>{actions}</div> }));
 vi.mock('../../ui/Popover', () => ({
@@ -35,38 +35,46 @@ vi.mock('../../ui/Popover', () => ({
   ),
 }));
 
-it('UI-02 (2026-11-10): the preset reaches only the reading surface and footer, never other chrome', async () => {
+const themed = (id: string) => {
+  const { background, text, accent } = BUILTIN_PRESETS.find((p) => p.id === `builtin.${id}`)!.style.colors;
+  return { theme: { background, text, accent }, tokens: Object.entries(themeTokens(background, text, accent)!) };
+};
+
+it('the theme of the open book reaches the whole document, live, and leaves with the book', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
-  const p = BUILTIN_PRESETS.find((x) => x.id === 'builtin.sepia')!.style.colors;
-  await act(async () =>
-    root.render(
-      <ReaderChrome theme={{ background: p.background, text: p.text, accent: p.accent }} footer={<span>f</span>}>
-        <div>Book</div>
-      </ReaderChrome>,
-    ),
-  );
-  const frame = container.firstElementChild as HTMLElement;
-  expect(frame.style.getPropertyValue('--reader-bg')).toBe(p.background);
-  for (const v of ['--chrome-bg', '--chrome-text-1', '--chrome-border', '--accent', '--accent-tint']) {
-    expect(frame.style.getPropertyValue(v)).toBe('');
+  const html = document.documentElement;
+  const show = (theme: ReturnType<typeof themed>['theme']) =>
+    act(async () => root.render(<ReaderChrome theme={theme}>Book</ReaderChrome>));
+  for (const id of ['sepia', 'night', 'light']) {
+    const { theme, tokens } = themed(id);
+    await show(theme);
+    // On <html>, where the portals of menus, dialogs, tooltips and toasts inherit them.
+    for (const [k, v] of tokens) expect(html.style.getPropertyValue(k), `${id} ${k}`).toBe(v);
+    expect(container.querySelector('[style*="--"]')).toBeNull(); // no second set further down
   }
-  expect(container.querySelector('footer')!.style.getPropertyValue('--chrome-bg')).not.toBe('');
-  root.unmount();
+  await act(async () => root.unmount());
+  expect(html.style.length).toBe(0);
+  expect(html.hasAttribute('data-theme-switching')).toBe(false);
+  container.remove();
 });
 
-it('the footer stays readable on every preset while the shell tokens stay dark', () => {
-  for (const p of BUILTIN_PRESETS) {
-    const c = chromeColors(p.style.colors.background, p.style.colors.text)!;
-    expect(contrast(c.text2, c.bg)).toBeGreaterThanOrEqual(4.5);
-  }
-  // Shell: text-1/text-2 on surface-0..2 (tokens.css, fixed dark theme) >= 4.5:1.
-  for (const bg of ['#111214', '#18191c', '#222327']) {
-    expect(contrast('#eceae6', bg)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast('#a3a09a', bg)).toBeGreaterThanOrEqual(4.5);
-  }
+it('a switch stops transitions while the colours change, so nothing fades over from the old theme', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const root = createRoot(document.createElement('div'));
+  const html = document.documentElement;
+  const during: boolean[] = [];
+  const set = vi.spyOn(html.style, 'setProperty').mockImplementation(() => {
+    during.push(html.hasAttribute('data-theme-switching'));
+  });
+  await act(async () => root.render(<ReaderChrome theme={themed('sepia').theme}>Book</ReaderChrome>));
+  expect(during.length).toBeGreaterThan(30);
+  expect(during.every(Boolean)).toBe(true);
+  expect(html.hasAttribute('data-theme-switching')).toBe(false);
+  set.mockRestore();
+  await act(async () => root.unmount());
 });
 
 it('closing the Layout menu hands focus to the text (focusHome) and the chrome hides again', async () => {

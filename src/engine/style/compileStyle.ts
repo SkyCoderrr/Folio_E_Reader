@@ -1,5 +1,6 @@
 import defaults from '../../../contract/settings.defaults.json';
 import type { EpubStyleOverride, ReadingStyle } from './readingStyle';
+import { faded, farthest, parseHex, readable, toHex } from './color';
 import { MARK, PARAGRAPHS, SIZED_BLOCKS } from './bookMarks';
 import type { CompiledStyle } from './types';
 
@@ -129,6 +130,18 @@ export function compileStyle(
     pageGapPx: layout.pageGap,
     background: colors.background,
     foreground: colors.text,
+    notice: noticeColors(colors.background, colors.text),
+  };
+}
+
+/** The reading colours with enough contrast for a message (4.5:1) or an icon (3:1). */
+function noticeColors(background: string, text: string): CompiledStyle['notice'] {
+  const page = parseHex(background)!;
+  const ink = readable(parseHex(text)!, [page], 4.5, farthest(page));
+  return {
+    text: toHex(ink),
+    quiet: toHex(faded(ink, page, 0.25, 4.5)),
+    mark: toHex(faded(ink, page, 0.55, 3)),
   };
 }
 

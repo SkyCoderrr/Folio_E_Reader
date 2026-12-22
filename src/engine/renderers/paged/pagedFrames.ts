@@ -18,7 +18,7 @@ import { contentColumns } from './contentExtent';
 import { fitContent, markSoloImages } from './fitContent';
 import { pagedFrameCss } from './pagedCss';
 import { pagedGeometry, stripFrameWidth, type PagedGeometry } from './pagedMath';
-import { PlaceholderFrame, RETRY_ATTR } from './placeholderFrame';
+import { PlaceholderFrame, RETRY_ATTR, placeholderCss } from './placeholderFrame';
 import { stripBlock, type StripBlock } from './stripMath';
 
 export interface PagedFramesHooks {
@@ -180,7 +180,7 @@ export class PagedFrames {
     for (const m of this.#mounted.values()) {
       this.#size(m);
       if (!m.frame.ready) continue;
-      m.frame.applyCss(this.#css, style.css);
+      m.frame.applyCss(this.#css, m.frame instanceof PlaceholderFrame ? placeholderCss(style) : style.css);
       this.#measure(m, true);
     }
     this.#placeAll();
@@ -317,7 +317,7 @@ export class PagedFrames {
     /** Still wanted: mounted, or loading behind the placeholder that is. */
     const wanted = (): boolean => this.#mounted.get(i) === m || this.#mounted.get(i)?.next === m;
     try {
-      if (frame instanceof PlaceholderFrame) await frame.open(this.#g.frameW, this.#css, this.#style.css);
+      if (frame instanceof PlaceholderFrame) await frame.open(this.#g.frameW, this.#css, placeholderCss(this.#style));
       else {
         const url = await section.load();
         if (!wanted()) {

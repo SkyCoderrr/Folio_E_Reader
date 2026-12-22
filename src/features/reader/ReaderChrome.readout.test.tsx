@@ -14,7 +14,7 @@ async function mount(readout: string | null) {
   const render = (r: string | null) =>
     act(async () =>
       root.render(
-        <ReaderChrome theme={{ background: '#fff', text: '#222', accent: undefined }} footer={<span>f</span>} readout={r}>
+        <ReaderChrome theme={{ background: '#fff', text: '#222', accent: '#07c' }} footer={<span>f</span>} readout={r}>
           <div>Book</div>
         </ReaderChrome>,
       ),

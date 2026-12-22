@@ -16,7 +16,7 @@
   margin-top: -1px;
   overflow: hidden;
   border-radius: 2px;
-  background: var(--chrome-track);
+  background: var(--track);
   transition: transform var(--dur-hover) var(--ease-out);
 }
 .scrubber:hover .track,
@@ -26,7 +26,7 @@
 }
 .fill {
   height: 100%;
-  background: var(--chrome-accent);
+  background: var(--accent);
 }
 /* A chapter start is a gap in the line: visible on the read and the unread part alike. */
 .tick {
@@ -35,7 +35,7 @@
   bottom: 0;
   width: 2px;
   margin-left: -1px;
-  background: var(--chrome-bg);
+  background: var(--footer-bg);
 }
 .thumb {
   position: absolute;
@@ -44,8 +44,8 @@
   height: 12px;
   margin: -5.5px 0 0 -6px;
   border-radius: 50%;
-  background: var(--chrome-accent);
-  box-shadow: 0 0 0 2px var(--chrome-bg);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--footer-bg);
   transform: scale(0.75);
   transition: transform var(--dur-hover) var(--ease-out);
 }
@@ -55,7 +55,7 @@
   transform: scale(1);
 }
 .scrubber:focus-visible .thumb {
-  outline: var(--focus-ring) solid var(--chrome-accent);
+  outline: var(--focus-ring) solid var(--accent);
   outline-offset: var(--focus-offset);
 }
 /* Where the reader still is while they look elsewhere. */
@@ -66,7 +66,7 @@
   height: 11px;
   margin: -5px 0 0 -1px;
   border-radius: 1px;
-  background: var(--chrome-text-2);
+  background: var(--text-3);
 }
 .preview {
   position: absolute;

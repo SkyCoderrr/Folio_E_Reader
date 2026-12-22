@@ -11,7 +11,7 @@
  */
 import type { BookSource } from '../../../engine/book/BookSource';
 import type { LoadEvent } from '../../../engine/renderers/Renderer';
-import { clearSearchHits, paintSearchHits, type SearchHit } from '../../../engine/search';
+import { clearSearchHits, paintSearchHits, type MarkColors, type SearchHit } from '../../../engine/search';
 import { SearchController, type TextPosition } from '../../search/searchController';
 
 type Shown = 'all' | 'current' | 'none';
@@ -21,8 +21,8 @@ export interface ReaderSearchHooks {
   open(hit: SearchHit): void;
   position(): TextPosition | null;
   sectionChars(): readonly number[] | null;
-  /** Colour of the marks: the reading theme's accent. */
-  color(): string;
+  /** The marks in the reading theme's colours. */
+  colors(): MarkColors;
   /** There is another controller now (or none). */
   changed(controller: SearchController | null): void;
 }
@@ -93,7 +93,7 @@ export class ReaderSearch {
 
   /** Brings the marks up to date in every mounted section. */
   paint = (): void => {
-    const color = this.#hooks.color();
+    const colors = this.#hooks.colors();
     const query = this.#controller?.getState().query;
     for (const [index, entry] of this.#docs) {
       if (!entry.doc.defaultView) {
@@ -106,11 +106,11 @@ export class ReaderSearch {
       // A search reports many times a second; a section is painted again only for its own news.
       const painted =
         current || others.length
-          ? [query, color, current?.charOffset, others.length, others[0]?.charOffset, others.at(-1)?.charOffset].join('|')
+          ? [query, colors.current, current?.charOffset, others.length, others[0]?.charOffset, others.at(-1)?.charOffset].join('|')
           : '';
       if (painted === entry.painted) continue;
       entry.painted = painted;
-      if (painted) paintSearchHits(entry.doc, { current, others, color });
+      if (painted) paintSearchHits(entry.doc, { current, others, colors });
       else clearSearchHits(entry.doc);
     }
   };

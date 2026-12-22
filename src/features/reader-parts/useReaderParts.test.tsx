@@ -25,7 +25,7 @@ const onNavigate = vi.fn();
 
 function Reader() {
   const now = useReaderParts({
-    theme: { background: 'white', text: 'black', accent: 'red' },
+    theme: { text: 'black', accent: 'red' },
     onNavigate,
     onOpenUrl: vi.fn(),
     onSearch: vi.fn(),

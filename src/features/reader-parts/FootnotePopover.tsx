@@ -20,9 +20,8 @@ import styles from './parts.module.css';
 
 /** A note that is still being read from the book. */
 export type PendingNote = Pick<Footnote, 'marker'> & { content: null };
-/** Reading colours and type, so the note reads like the page it belongs to. */
+/** Colours and type of the text, so the note reads like the page it belongs to. */
 export interface NoteTheme {
-  background: string;
   text: string;
   accent: string;
   fontFamily?: string;
@@ -117,7 +116,6 @@ export function FootnotePopover({
             className={styles.note}
             style={
               {
-                '--note-bg': theme?.background,
                 '--note-fg': theme?.text,
                 '--note-accent': theme?.accent,
               } as CSSProperties

@@ -1,17 +1,13 @@
-/*
- * Colours come from --titlebar-bg / --titlebar-fg so reader chrome can adopt the reading
- * theme (UI-02); the defaults are the dark shell.
- */
 .bar {
   display: flex;
   align-items: center;
   gap: var(--space-1);
   height: var(--titlebar-h);
   padding-left: var(--space-2);
-  background: var(--titlebar-bg, var(--surface-0));
-  color: var(--titlebar-fg, var(--text-1));
+  background: var(--surface-0);
+  color: var(--text-1);
   /* hairline below the 40 px bar without eating into the caption buttons' height */
-  box-shadow: 0 1px 0 var(--titlebar-border, var(--border));
+  box-shadow: 0 1px 0 var(--border);
   font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
   user-select: none;
   -webkit-user-select: none;
@@ -42,7 +38,7 @@
 }
 
 .bar[data-inactive] .title {
-  opacity: 0.6;
+  color: var(--text-2);
 }
 
 .actions {
@@ -58,7 +54,7 @@
   height: var(--icon-button);
   margin-right: var(--space-2);
   padding: 0 var(--space-3);
-  border: 1px solid var(--titlebar-border, var(--border-strong));
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: transparent;
   color: inherit;
@@ -70,7 +66,7 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .exitFullscreen:hover {
-    background: color-mix(in srgb, currentColor 10%, transparent);
+    background: var(--active-tint);
   }
 }
 .exitFullscreen:active {
@@ -106,7 +102,7 @@
 
 .kbd {
   font: var(--fw-regular) var(--fs-caption) / var(--lh-caption) var(--font-ui);
-  opacity: 0.7;
+  color: var(--text-2);
 }
 @media (max-width: 640px) {
   .kbd {

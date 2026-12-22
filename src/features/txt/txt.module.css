@@ -70,7 +70,7 @@ div:has(> .body[data-wide]) {
   width: 100%;
   min-height: 60px;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--quiet-mark);
   border-radius: var(--radius-md);
   background: var(--surface-0);
   color: var(--text-1);
@@ -121,6 +121,7 @@ div:has(> .body[data-wide]) {
   border-radius: var(--radius-md);
   background: var(--surface-0);
   overflow: hidden;
+  transition: color var(--dur-hover) ease;
 }
 .previewHead {
   display: flex;
@@ -135,7 +136,6 @@ div:has(> .body[data-wide]) {
   margin: 0;
   padding: var(--space-2) var(--space-3) var(--space-2) 40px;
   overflow-y: auto;
-  transition: opacity var(--dur-hover) ease;
 }
 .previewList > li {
   padding: 2px 0;
@@ -148,8 +148,9 @@ div:has(> .body[data-wide]) {
 .previewList:focus-visible {
   outline-offset: calc(var(--focus-ring) * -1);
 }
-.preview[data-stale] > :not(:has(.error)) {
-  opacity: 0.5;
+/* The result of before: quieter, but still to be read. */
+.preview[data-stale] {
+  color: var(--text-3);
 }
 .none {
   margin: 0;

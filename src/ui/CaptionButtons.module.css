@@ -18,43 +18,44 @@
   transition: background-color var(--dur-hover) ease;
 }
 
-.group[data-inactive] .btn {
+/* :where: Close, under the pointer in a window that is not active, keeps the colour of its red fill. */
+:where(.group[data-inactive]) .btn {
   color: var(--text-3);
 }
 
 /* Native overlay painting ([data-hover]/[data-pressed]) and the webview fallback (:hover). */
 .btn[data-hover] {
-  background: color-mix(in srgb, currentColor 10%, transparent);
+  background: var(--active-tint);
 }
 .btn[data-pressed] {
-  background: color-mix(in srgb, currentColor 6%, transparent);
+  background: var(--hover-tint);
 }
 @media (hover: hover) and (pointer: fine) {
   .btn:hover {
-    background: color-mix(in srgb, currentColor 10%, transparent);
+    background: var(--active-tint);
   }
 }
 .btn:active {
-  background: color-mix(in srgb, currentColor 6%, transparent);
+  background: var(--hover-tint);
 }
 
 .close[data-hover] {
   background: var(--caption-close);
-  color: var(--on-danger);
+  color: var(--on-caption-close);
 }
 .close[data-pressed] {
   background: var(--caption-close-pressed);
-  color: var(--on-danger);
+  color: var(--on-caption-close);
 }
 @media (hover: hover) and (pointer: fine) {
   .close:hover {
     background: var(--caption-close);
-    color: var(--on-danger);
+    color: var(--on-caption-close);
   }
 }
 .close:active {
   background: var(--caption-close-pressed);
-  color: var(--on-danger);
+  color: var(--on-caption-close);
 }
 
 /* Square focus ring inside the button so it is not clipped by the window edge. */

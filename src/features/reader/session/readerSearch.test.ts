@@ -51,7 +51,7 @@ beforeEach(() => {
     open: opened,
     position: () => null,
     sectionChars: () => null,
-    color: () => color,
+    colors: () => ({ current: color, others: color, underline: color }),
     changed: (c) => (controller = c),
   });
   search.useSource(bookOf('<p>a fox and a fox</p>', '<p>one fox</p>'));

@@ -203,7 +203,8 @@ export class FlowSlots {
     this.layout.setGeometry({ ...this.layout.geometry, padTop: pad, padBottom: pad, separatorPx: sep });
     sc.style.background = style.background;
     this.track.style.paddingTop = `${pad}px`;
-    this.track.style.setProperty('--er-text', style.foreground);
+    this.track.style.setProperty('--er-text', style.notice.text);
+    this.track.style.setProperty('--er-text-2', style.notice.quiet);
     this.track.style.setProperty('--er-sep-h', `${sep}px`);
     this.track.style.setProperty(
       '--er-sep-color',

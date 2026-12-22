@@ -1,6 +1,9 @@
 /*
- * App-shell design tokens (PRD 6.2 - 6.6). This is the only file that may contain hex values.
- * Dark-only shell: `color-scheme: dark`. The reading surface is always solid.
+ * Design tokens (PRD 6.2 - 6.6). This is the only file that may contain colour values.
+ * The colours here are the look of the library. While a book is open, useThemeTokens replaces every
+ * one of them (the book covers' aside) with what themeTokens.ts derives from the reading theme, so a
+ * component only ever names a token. For the built-in Dark theme that is exactly what stands here;
+ * themeTokens.test.ts compares the two.
  */
 :root {
   color-scheme: dark;
@@ -8,27 +11,49 @@
   /* 6.2 Colour */
   --surface-0: #111214;
   --surface-1: #18191c;
-  --surface-2: #222327;
+  --surface-2: #222326;
+  --surface-float: #18191c; /* menus, popovers, dialogs: --surface-1, lighter on a nearly black page */
+  --footer-bg: #222326; /* the reader's footer: as the title bar in a light theme */
   --border: rgb(255 255 255 / 0.08);
   --border-strong: rgb(255 255 255 / 0.14);
+  --float-border: rgb(255 255 255 / 0.08);
+  --quiet-mark: #67686a; /* outlines of fields and switches, disabled icons: 3:1 and no more */
   --text-1: #eceae6;
   --text-2: #a3a09a;
-  --text-3: #8e8b85; /* >= 4.5:1 on every surface */
-  --toc-read: #a8a59f; /* visited TOC chapters: ~47% of --text-1 luminance (t28u) */
-  --accent: #d9a55b;
+  --text-3: #918f8a; /* readable on surfaces and hovered rows; on a highlighted row use --text-2 */
+  --toc-read: #a8a59e; /* visited TOC chapters: ~47% of --text-1 luminance (t28u) */
+  --accent: #d9a55b; /* marks, fills and focus rings: 3:1 on every surface */
+  --accent-hover: #deb06f;
+  --accent-ink: #1a140b;
   --accent-tint: rgb(217 165 91 / 0.18);
-  --accent-ink: #1a1408;
+  --accent-text: #d9a55b; /* the accent as text: 4.5:1 */
   --hover-tint: rgb(255 255 255 / 0.06);
   --active-tint: rgb(255 255 255 / 0.1);
-  --danger-tint: rgb(229 72 77 / 0.16);
+  --track: #414141; /* the empty part of a slider or progress bar */
   --scrim: rgb(0 0 0 / 0.5);
   --scrollbar-thumb: rgb(255 255 255 / 0.14);
-  --danger: #e5484d;
+  --danger: #d34247; /* fills and marks */
+  --danger-hover: #ba3a3e;
   --on-danger: #ffffff;
+  --danger-tint: rgb(229 72 77 / 0.16);
+  --danger-text: #e96569;
   --caption-close: #c42b1c;
-  --caption-close-pressed: rgb(196 43 28 / 0.8);
+  --caption-close-pressed: #9d2216;
+  --on-caption-close: #ffffff;
+  --popover-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
 
-  /* Generated book covers: muted cloth colours; --text-1 on each is >= 7:1 */
+  /* 6.3 The page, and what the interface writes straight on it (readout, opening, marks). The
+     background is the reader's own; the rest is kept readable on it. */
+  --page-bg: #17181b;
+  --page-text: #d6d1c7;
+  --page-text-2: #8d8b86;
+  --page-accent: #d9a55b;
+  --page-accent-text: #d9a55b;
+
+  /* Generated book covers: muted cloth colours, the same in every theme; the ink is >= 7:1 on each */
+  --cover-ink: #eceae6;
+  --cover-line: rgb(255 255 255 / 0.08);
+  --cover-fold: rgb(0 0 0 / 0.5);
   --cover-1: #2f3e46;
   --cover-2: #4a3b32;
   --cover-3: #3b4436;
@@ -39,11 +64,6 @@
   --cover-8: #523636;
   --cover-9: #423d55;
   --cover-10: #45443a;
-
-  /* 6.3 Dark reading preset (default reader surface; reader chrome adopts the active preset) */
-  --preset-dark-bg: #17181b;
-  --preset-dark-text: #d6d1c7;
-  --preset-dark-accent: #d9a55b;
 
   /* 6.4 Typography */
   --font-ui: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif;
@@ -89,7 +109,6 @@
   --sidebar-width: 300px; /* TOC/bookmarks sidebar (NAV-02.1) */
   --focus-ring: 2px;
   --focus-offset: 2px;
-  --popover-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
 
   /* 6.6 Motion */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);

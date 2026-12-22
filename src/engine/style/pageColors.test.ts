@@ -1,0 +1,81 @@
+/** What Folio draws on the book page itself: search marks, and the notice for a missing chapter. */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { placeholderCss } from '../renderers/paged/placeholderFrame';
+import { searchMarks } from '../search/highlight';
+import { contrast, mix, parseHex } from './color';
+import { compileStyle } from './compileStyle';
+import { BUILTIN_PRESETS, DEFAULT_READING_STYLE } from './readingStyle';
+
+type Theme = { background: string; text: string; accent: string };
+const EXTREMES = ['#000000', '#FFFFFF', '#777777', '#FF0000', '#00FF00', '#0000FF', '#FFFF00', '#1B2A49', '#F3EAD7'];
+const THEMES: Theme[] = [
+  ...BUILTIN_PRESETS.map((p) => p.style.colors),
+  ...EXTREMES.flatMap((background) => EXTREMES.flatMap((text) => EXTREMES.map((accent) => ({ background, text, accent })))),
+];
+const rgb = (hex: string) => parseHex(hex)!;
+const name = (t: Theme) => `${t.background} ${t.text} ${t.accent}`;
+/** The mark over the page, from its color-mix(in srgb, #hex N%, transparent). */
+const painted = (mark: string, page: string) => {
+  const [, hex, percent] = /(#[0-9a-f]{6}) (\d+)%/.exec(mark)!;
+  return mix(rgb(page), rgb(hex!), Number(percent) / 100);
+};
+
+describe('search marks', () => {
+  it('leave the text readable on them, or cost it at most a quarter of a contrast that was low already', () => {
+    const bad = THEMES.filter((t) => {
+      const plain = contrast(rgb(t.text), rgb(t.background));
+      const { current, others } = searchMarks(t);
+      // A theme with text that cannot be told from its page has nothing to protect.
+      if (plain < 1.5) return false;
+      return [current, others].some((m) => contrast(rgb(t.text), painted(m, t.background)) < Math.min(4.5, plain * 0.75) - 0.01);
+    });
+    expect(bad.map(name)).toEqual([]);
+  });
+
+  it('underline the current match at 3:1, and follow the accent', () => {
+    expect(THEMES.filter((t) => contrast(rgb(searchMarks(t).underline), rgb(t.background)) < 3).map(name)).toEqual([]);
+    const [dark, sepia] = BUILTIN_PRESETS.map((p) => p.style.colors);
+    expect(searchMarks(dark!).underline).toBe(dark!.accent.toLowerCase());
+    expect(searchMarks(sepia!).underline).toBe(sepia!.accent.toLowerCase());
+  });
+});
+
+describe('the notice for a chapter that cannot be displayed', () => {
+  const notice = ({ background, text }: Theme) =>
+    compileStyle({ ...DEFAULT_READING_STYLE, colors: { ...DEFAULT_READING_STYLE.colors, background, text } });
+
+  it('is readable on every page colour, also where the text of the book is not', () => {
+    const bad = THEMES.filter((t) => {
+      const { text, quiet, mark } = notice(t).notice;
+      const on = (c: string) => contrast(rgb(c), rgb(t.background));
+      return on(text) < 4.5 || on(quiet) < 4.5 || on(mark) < 3;
+    });
+    expect(bad.map(name)).toEqual([]);
+  });
+
+  it('keeps the text colour of a readable theme', () => {
+    for (const { style } of BUILTIN_PRESETS) expect(compileStyle(style).notice.text).toBe(style.colors.text.toLowerCase());
+  });
+
+  it('puts nothing behind the label of its button: there may be no contrast to spare', () => {
+    // #767676 with white text: 4.54:1, so any tint would take it below what can be read.
+    for (const file of ['flow/failedNotice.ts', 'paged/placeholderFrame.ts']) {
+      const source = readFileSync(new URL(`../renderers/${file}`, import.meta.url), 'utf8');
+      expect(source.match(/button[^{}]*\{[^}]*(?:background(?:-color)?: (?!transparent)|opacity)[^}]*\}/g), file).toBeNull();
+      expect(source, file).toMatch(/button\S*:hover \{ border-color/);
+    }
+  });
+
+  it('reaches the page that stands in for the chapter', () => {
+    const style = notice({ background: '#FFFFFF', text: '#FFFF00', accent: '#FFFF00' });
+    expect(placeholderCss(style)).toContain(`color: ${style.notice.text} !important`);
+    expect(placeholderCss(style)).toContain(`:is(#er-help, button:disabled) { color: ${style.notice.quiet} !important; }`);
+  });
+});
+
+it('reads hex colours, and nothing else', () => {
+  expect(parseHex('#fff')).toEqual([255, 255, 255]);
+  expect(parseHex('#D9A55B52')).toEqual([217, 165, 91]);
+  for (const bad of ['', '#12', '#12345', '#1234567', 'red', 'rgb(0,0,0)']) expect(parseHex(bad)).toBeNull();
+});
