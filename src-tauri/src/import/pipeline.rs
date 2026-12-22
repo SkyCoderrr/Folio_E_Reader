@@ -277,15 +277,13 @@ mod concurrency_tests {
             book.unwrap(),
         )
     }
+    type ImportWorker =
+        std::thread::JoinHandle<Result<(ImportOutcome, Option<BookRecord>), AppError>>;
     fn blocked_import(
         library: &Arc<super::super::Library>,
         source: &Path,
         bytes: Vec<u8>,
-    ) -> (
-        mpsc::Receiver<()>,
-        mpsc::Sender<()>,
-        std::thread::JoinHandle<Result<(ImportOutcome, Option<BookRecord>), AppError>>,
-    ) {
+    ) -> (mpsc::Receiver<()>, mpsc::Sender<()>, ImportWorker) {
         let (entered_tx, entered_rx) = mpsc::channel();
         let (release_tx, release_rx) = mpsc::channel();
         let library = library.clone();
@@ -364,7 +362,7 @@ mod concurrency_tests {
                 .expect("remove waited for unrelated file copy")
                 .unwrap()
                 .removed_ids,
-            [book.id.clone()]
+            std::slice::from_ref(&book.id)
         );
         assert_eq!(result.unwrap_err().code, ErrorCode::BookNotFound);
         assert!(library.db.list().unwrap().is_empty());

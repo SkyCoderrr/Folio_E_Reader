@@ -184,6 +184,12 @@ mod maximized_tests {
     }
 }
 
+/// How far a caption rectangle may stick out of the viewport before it is wrong rather than
+/// rounded, in physical pixels. At a fractional scale the viewport is not a whole number of CSS
+/// pixels (2560 px at 150% is 1706.67), so the reported right edge lands up to a pixel or two past
+/// the physical one. Rejecting that left the maximize button dead on every such display.
+const EDGE_TOLERANCE_PX: f64 = 2.0;
+
 pub fn caption_rects(
     rects: &CaptionRects,
     viewport: PhysicalRect,
@@ -201,10 +207,10 @@ pub fn caption_rects(
         if ![r.x, r.y, r.width, r.height].iter().all(|v| v.is_finite())
             || r.width <= 0.0
             || r.height <= 0.0
-            || r.x < 0.0
-            || r.y < 0.0
-            || (r.x + r.width) * scale > width + 1e-7
-            || (r.y + r.height) * scale > height + 1e-7
+            || r.x * scale < -EDGE_TOLERANCE_PX
+            || r.y * scale < -EDGE_TOLERANCE_PX
+            || (r.x + r.width) * scale > width + EDGE_TOLERANCE_PX
+            || (r.y + r.height) * scale > height + EDGE_TOLERANCE_PX
         {
             return Err("Caption rectangle must be finite, positive and inside viewport");
         }
@@ -223,10 +229,11 @@ pub fn caption_rects(
     }
     let convert = |r: &Rect| PhysicalRect {
         // Round shared boundaries identically: no overlaps from floor/ceil expansion.
-        left: (r.x * scale).round() as i32 + viewport.left,
-        top: (r.y * scale).round() as i32 + viewport.top,
-        right: ((r.x + r.width) * scale).round() as i32 + viewport.left,
-        bottom: ((r.y + r.height) * scale).round() as i32 + viewport.top,
+        // Then clamp the tolerated sliver, so every hit rectangle stays inside the viewport.
+        left: ((r.x * scale).round().max(0.0) as i32) + viewport.left,
+        top: ((r.y * scale).round().max(0.0) as i32) + viewport.top,
+        right: (((r.x + r.width) * scale).round().min(width) as i32) + viewport.left,
+        bottom: (((r.y + r.height) * scale).round().min(height) as i32) + viewport.top,
     };
     let physical = css.map(convert);
     for (i, r) in physical.iter().enumerate() {
@@ -299,6 +306,40 @@ mod tests {
             assert_eq!(resize_width(s).unwrap(), (6.0 * s) as i32);
         }
     }
+    /// A maximized client is exactly as wide as the display, so in CSS pixels its right edge is
+    /// width / scale, which the UI reports rounded to 0.01. 1920 px divides evenly at 100, 125 and
+    /// 150%; 2560 px at 150% rounds up to 1706.67, a hundredth of a pixel "outside".
+    #[test]
+    fn maximized_window_is_accepted_at_real_resolutions_and_scales() {
+        for (display, scale) in [1366, 1920, 2256, 2560, 2880, 3440, 3840]
+            .into_iter()
+            .flat_map(|w| [1.0, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0].map(|s| (w, s)))
+        {
+            let right = f64::from(display) / scale;
+            let button = |n: f64| Rect {
+                x: ((right - 46.0 * n) * 100.0_f64).round() / 100.0,
+                y: 0.0,
+                width: 46.0,
+                height: 40.0,
+            };
+            let r = CaptionRects {
+                minimize: button(3.0),
+                maximize: button(2.0),
+                close: button(1.0),
+            };
+            let viewport = PhysicalRect {
+                left: 0,
+                top: 0,
+                right: display,
+                bottom: 1000,
+            };
+            let p = caption_rects(&r, viewport, scale)
+                .unwrap_or_else(|e| panic!("{display}px at {scale}: {e}"));
+            assert_eq!(p[2].right, display);
+            assert_eq!(p[0].right, p[1].left);
+            assert_eq!(p[1].right, p[2].left);
+        }
+    }
     #[test]
     fn viewport_origin_is_added_after_scaling() {
         let v = PhysicalRect {
@@ -353,7 +394,7 @@ mod tests {
     }
     #[test]
     fn rejects_outside_viewport() {
-        for (x, y) in [(-1.0, 0.0), (754.0, -1.0), (755.0, 0.0), (754.0, 561.0)] {
+        for (x, y) in [(-3.0, 0.0), (754.0, -3.0), (757.0, 0.0), (754.0, 563.0)] {
             let mut r = rects();
             r.close.x = x;
             r.close.y = y;

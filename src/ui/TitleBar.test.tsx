@@ -4,9 +4,17 @@ import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 
-const ipc = vi.hoisted(() => ({ invoke: vi.fn(async () => null) }));
-vi.mock('../ipc/commands', () => ({ invoke: ipc.invoke }));
-vi.mock('../ipc/events', () => ({ listen: vi.fn(async () => () => undefined) }));
+const ipc = vi.hoisted(() => ({
+  invoke: vi.fn(async (): Promise<unknown> => null),
+  handlers: new Map<string, (payload: unknown) => void>(),
+}));
+vi.mock('../ipc/commands', () => ({ invoke: ipc.invoke, isAppError: () => false }));
+vi.mock('../ipc/events', () => ({
+  listen: vi.fn(async (name: string, handler: (payload: unknown) => void) => {
+    ipc.handlers.set(name, handler);
+    return () => undefined;
+  }),
+}));
 
 import { TitleBar } from './TitleBar';
 
@@ -58,4 +66,41 @@ it('#1: caption buttons observe resizes once, not on every render (Rust still ge
   expect((ipc.invoke.mock.calls as unknown[][]).some(([command]) => command === 'window_set_caption_rects')).toBe(true);
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
+});
+
+it('a mouse click that reaches a caption button always acts, even after the native overlay was active', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<TitleBar title="Book" />));
+  // Give the buttons real geometry, so a non-null report succeeds and the overlay is "active".
+  container.querySelectorAll('button').forEach((b, i) => {
+    b.getBoundingClientRect = () => new DOMRect(100 + i * 46, 0, 46, 40);
+  });
+  await act(async () => void window.dispatchEvent(new Event('resize')));
+  for (const [label, command] of [
+    ['Minimize', 'window_minimize'],
+    ['Maximize', 'window_toggle_maximize'],
+  ]) {
+    ipc.invoke.mockClear();
+    const button = container.querySelector(`[aria-label="${label}"]`)!;
+    button.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    expect(ipc.invoke).toHaveBeenCalledWith(command, {});
+  }
+  await act(async () => root.unmount());
+});
+
+it('restoring a minimized window reports the caption rects again (the page does not resize then)', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => root.render(<TitleBar title="Book" />));
+  const state = { maximized: false, minimized: true, fullscreen: false, focused: false, visible: true, scaleFactor: 1 };
+  await act(async () => ipc.handlers.get('window://state-changed')!(state));
+  ipc.invoke.mockClear();
+  await act(async () => ipc.handlers.get('window://state-changed')!({ ...state, minimized: false }));
+  expect((ipc.invoke.mock.calls as unknown[][]).some(([command]) => command === 'window_set_caption_rects')).toBe(true);
+  await act(async () => root.unmount());
 });

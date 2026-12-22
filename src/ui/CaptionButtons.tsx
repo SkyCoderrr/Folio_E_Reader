@@ -1,4 +1,4 @@
-import { useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { QuitContext } from '../app/quitContext';
 import type { CaptionButton, WindowState } from '@contract/types';
 import { invoke } from '../ipc/commands';
@@ -22,9 +22,11 @@ const defaultClose = () => {
 };
 
 /**
- * Minimize / maximize-restore / close, 46 x 40. When the Rust overlay is active (ADR-003) it
- * owns pointer activation and paints through window://caption-state; otherwise
- * (window_set_caption_rects -> NOT_IMPLEMENTED) these buttons use :hover and onClick.
+ * Minimize / maximize-restore / close, 46 x 40. While the Rust overlay covers them (ADR-003) it
+ * takes the mouse and paints through window://caption-state. It is a separate native window, so a
+ * mouse click that does reach the webview was not handled by it: the overlay is cleared, not yet
+ * laid out again after a resize, or missing. The buttons therefore always act on their clicks;
+ * guessing that the overlay was still there is what left them dead.
  */
 export function CaptionButtons({ windowState, active = true, onClose }: Props) {
   const appQuit = useContext(QuitContext);
@@ -41,7 +43,6 @@ export function CaptionButtons({ windowState, active = true, onClose }: Props) {
   const [sender] = useState(createCaptionLink);
 
   const maximized = windowState?.maximized ?? false;
-  const scale = windowState?.scaleFactor;
   const visible = windowState?.visible ?? true;
 
   const report = () => {
@@ -61,8 +62,10 @@ export function CaptionButtons({ windowState, active = true, onClose }: Props) {
     reportRef.current = report;
   });
 
-  // Mount, activation, DPI / maximize / visibility changes.
-  useLayoutEffect(report, [active, visible, scale, maximized]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Mount, activation, and every window-state change: Rust drops the overlay on minimize, DPI and
+  // size changes, and restoring a minimized window does not resize the page, so no resize event
+  // would bring it back. Repeated reports are free (Rust ignores unchanged geometry).
+  useLayoutEffect(report, [active, windowState]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Layout changes: viewport resize and bar resizes. Set up once (#1): re-creating the observer on
   // every render re-reported (and re-sent) the rects on every reader render. Rust still clears the
@@ -97,12 +100,6 @@ export function CaptionButtons({ windowState, active = true, onClose }: Props) {
     };
   }, []);
 
-  // With the overlay active, mouse presses never reach the webview; only keyboard-generated
-  // clicks (detail 0) do, and those keep using the commands (contract: Activation).
-  const run = (action: () => void) => (e: MouseEvent) => {
-    if (sender.isNative() && e.detail !== 0) return;
-    action();
-  };
   const warn = (e: unknown) => console.warn('window command failed', e);
   const attrs = (b: CaptionButton) => ({
     'data-hover': paint.hovered === b || undefined,
@@ -121,7 +118,7 @@ export function CaptionButtons({ windowState, active = true, onClose }: Props) {
         className={styles.btn}
         aria-label="Minimize"
         {...attrs('minimize')}
-        onClick={run(() => void invoke('window_minimize', {}).catch(warn))}
+        onClick={() => void invoke('window_minimize', {}).catch(warn)}
       >
         <MinimizeGlyph />
       </button>
@@ -131,7 +128,7 @@ export function CaptionButtons({ windowState, active = true, onClose }: Props) {
         className={styles.btn}
         aria-label={maximized ? 'Restore' : 'Maximize'}
         {...attrs('maximize')}
-        onClick={run(() => void invoke('window_toggle_maximize', {}).catch(warn))}
+        onClick={() => void invoke('window_toggle_maximize', {}).catch(warn)}
       >
         {maximized ? <RestoreGlyph /> : <MaximizeGlyph />}
       </button>
@@ -141,7 +138,7 @@ export function CaptionButtons({ windowState, active = true, onClose }: Props) {
         className={`${styles.btn} ${styles.close}`}
         aria-label="Close"
         {...attrs('close')}
-        onClick={run(closeApp)}
+        onClick={closeApp}
       >
         <CloseGlyph />
       </button>

@@ -10,13 +10,21 @@ function overlaps(a: Rect, b: Rect): boolean {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 }
 
+/**
+ * innerWidth/innerHeight are whole numbers, but at a fractional display scale the viewport is not
+ * (2560 px at 150% is 1706.67 CSS px), so a button flush with the window edge can measure slightly
+ * past them. Rust clamps the sliver to the physical viewport.
+ */
+const EDGE_TOLERANCE = 1.5;
+
 /** Contract validity: finite, width/height > 0, no overlap, inside the viewport. */
 export function captionRectsValid(r: CaptionRects, vw: number, vh: number): boolean {
   const all = [r.minimize, r.maximize, r.close];
   for (const q of all) {
     if (![q.x, q.y, q.width, q.height].every(Number.isFinite)) return false;
     if (q.width <= 0 || q.height <= 0) return false;
-    if (q.x < 0 || q.y < 0 || q.x + q.width > vw + 0.01 || q.y + q.height > vh + 0.01) return false;
+    if (q.x < -EDGE_TOLERANCE || q.y < -EDGE_TOLERANCE) return false;
+    if (q.x + q.width > vw + EDGE_TOLERANCE || q.y + q.height > vh + EDGE_TOLERANCE) return false;
   }
   return !(
     overlaps(r.minimize, r.maximize) ||

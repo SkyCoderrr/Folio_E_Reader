@@ -141,10 +141,8 @@ impl Profile {
         {
             return Err(failure("Library grant would expose protected profile data"));
         }
-        if resolved.exists() {
-            if !resolved.is_dir() {
-                return Err(failure("Library is not a directory"));
-            }
+        if resolved.exists() && !resolved.is_dir() {
+            return Err(failure("Library is not a directory"));
         }
         Ok(resolved)
     }

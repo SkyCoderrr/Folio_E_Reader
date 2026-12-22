@@ -142,11 +142,10 @@ pub fn run() {
                                 .and_then(|book| book.cover_path.as_ref())
                             {
                                 // New covers did not exist during startup's safe-file scan.
-                                if profile::ensure_no_reparse(std::path::Path::new(path)).is_ok() {
-                                    if let Err(e) = emitter.asset_protocol_scope().allow_file(path)
-                                    {
-                                        log::warn!("Cover asset skipped: {e}");
-                                    }
+                                if profile::ensure_no_reparse(std::path::Path::new(path)).is_ok()
+                                    && let Err(e) = emitter.asset_protocol_scope().allow_file(path)
+                                {
+                                    log::warn!("Cover asset skipped: {e}");
                                 }
                             }
                             emitter.emit(contract::event::IMPORT_ITEM, payload)

@@ -14,7 +14,9 @@ use std::{
     sync::atomic::Ordering,
 };
 use tauri::{Emitter, Manager, WebviewWindow};
-use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller;
+use webview2_com::Microsoft::Web::WebView2::Win32::{
+    ICoreWebView2Controller, ICoreWebView2Controller3,
+};
 use windows::{
     Win32::{
         Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
@@ -45,7 +47,7 @@ use windows::{
             WindowsAndMessaging::*,
         },
     },
-    core::w,
+    core::{Interface, w},
 };
 
 const SUBCLASS_ID: usize = 0x4552_0006;
@@ -304,7 +306,7 @@ pub async fn set_caption_rects(
                         return Ok(());
                     }
                     let physical = frame.viewport().and_then(|viewport| {
-                        geometry::caption_rects(&rects, viewport, frame.scale()?)
+                        geometry::caption_rects(&rects, viewport, frame.css_scale()?)
                             .map_err(|message| AppError::new(ErrorCode::InvalidArgument, message))
                     });
                     let physical = match physical {
@@ -543,6 +545,25 @@ pub fn start_drag(window: &WebviewWindow) -> Result<(), AppError> {
 impl Frame {
     fn scale(&self) -> Result<f64, AppError> {
         geometry::scale_for_dpi(unsafe { GetDpiForWindow(self.hwnd) }).map_err(error)
+    }
+    /// Physical pixels per CSS pixel. WebView2's rasterization scale also contains the Windows
+    /// "Text size" accessibility setting, which the window DPI does not; the DPI is only right
+    /// when that is 100%.
+    fn css_scale(&self) -> Result<f64, AppError> {
+        let webview = || -> windows::core::Result<f64> {
+            let (mut raster, mut zoom) = (0.0, 0.0);
+            unsafe {
+                self.controller
+                    .cast::<ICoreWebView2Controller3>()?
+                    .RasterizationScale(&mut raster)?;
+                self.controller.ZoomFactor(&mut zoom)?;
+            }
+            Ok(raster * zoom)
+        };
+        match webview() {
+            Ok(scale) if scale.is_finite() && scale > 0.0 => Ok(scale),
+            _ => self.scale(),
+        }
     }
     fn viewport(&self) -> Result<PhysicalRect, AppError> {
         let mut rect = RECT::default();

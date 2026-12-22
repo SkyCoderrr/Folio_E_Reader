@@ -85,6 +85,23 @@ describe('caption rects', () => {
       measureCaptionRects({ minimize: zero, maximize: box(60), close: box(120) }, 1280, 720),
     ).toBeNull();
   });
+  // [innerWidth, close button's right edge] as measured in Chromium windows at fractional scales.
+  it.each([
+    ['1366 px at 125%', 1094, 1093.6],
+    ['2560 px at 150%', 1707, 1707.3333740234375],
+    ['2560 px at 175%', 1463, 1463.4285926818848],
+    ['2880 px at 175%', 1646, 1646.2857704162598],
+    ['3840 px at 175%', 2195, 2195.4287147521973],
+    ['1920 px at 175%', 1098, 1098.2857704162598],
+  ])('accepts a window whose CSS width is fractional: %s', (_name, innerWidth, right) => {
+    expect(
+      measureCaptionRects(
+        { minimize: box(right - 138), maximize: box(right - 92), close: box(right - 46) },
+        innerWidth,
+        700,
+      ),
+    ).not.toBeNull();
+  });
   it('validity rejects non-finite values', () => {
     const r = { x: 0, y: 0, width: 46, height: 40 };
     expect(
