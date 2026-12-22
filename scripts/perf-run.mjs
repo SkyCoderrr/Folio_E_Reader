@@ -319,7 +319,7 @@ try {
     path.dirname(exe),
     'bundle',
     'nsis',
-    'Folio_1.0.0-rc.1_x64-setup.exe',
+    `Folio_${JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version}_x64-setup.exe`,
   );
   report.observations.installer = installer;
   add(

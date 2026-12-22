@@ -69,6 +69,12 @@ $env:E_READER_PROFILE_DIR="$PWD\.test-profile\manual"
 .\src-tauri\target\release\e-reader.exe
 ```
 
+### Versions
+
+`npm run set-version 1.2.0` sets the version everywhere it is kept; what changed goes into
+[CHANGELOG.md](CHANGELOG.md). Every installer that is handed out gets a version of its own: the last
+number for fixes, the middle one for new features.
+
 ## Project layout
 
 ```
