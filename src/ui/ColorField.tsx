@@ -24,7 +24,7 @@ export function ColorField({ label, value, onCommit }: ColorFieldProps) {
     } else setInvalid(true);
   };
   return (
-    <div>
+    <div className={styles.colorField}>
       <div className={styles.row}>
         <input
           type="color"
@@ -45,12 +45,16 @@ export function ColorField({ label, value, onCommit }: ColorFieldProps) {
           aria-describedby={invalid ? errorId : undefined}
           spellCheck={false}
           value={draft ?? value}
-          onChange={(e) => setDraft(e.target.value)}
-          onFocus={() => setInvalid(false)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            setInvalid(false);
+          }}
           onBlur={commit}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit();
-            if (e.key === 'Escape') {
+            // A draft is dropped first; with none, Escape is the panel's.
+            if (e.key === 'Escape' && (draft !== null || invalid)) {
+              e.preventDefault();
               setDraft(null);
               setInvalid(false);
             }
@@ -58,8 +62,8 @@ export function ColorField({ label, value, onCommit }: ColorFieldProps) {
         />
       </div>
       {invalid ? (
-        <p id={errorId} role="alert">
-          Enter a valid hex colour (six digits).
+        <p id={errorId} role="alert" className={styles.fieldError}>
+          Enter a valid hex colour, such as D9A55B.
         </p>
       ) : null}
     </div>

@@ -170,6 +170,14 @@ export function installDevBackend() {
   }
 
   const patchSettings = (patch: unknown) => {
+    const regex = (patch as { txt?: { chapterRegex?: string | null } }).txt?.chapterRegex;
+    try {
+      if (regex) new RegExp(regex, 'mu');
+    } catch {
+      fail('SETTINGS_INVALID', 'Invalid settings', {
+        issues: [{ path: 'txt.chapterRegex', message: 'Invalid regular expression' }],
+      });
+    }
     const updated = mergePatch(settings, patch) as unknown as Record<string, unknown>;
     settings = fillDefaults(updated, profileDefaults) as unknown as Settings;
     settings.styleOverrides = prune((updated.styleOverrides ?? {}) as Record<string, unknown>) as Settings['styleOverrides'];

@@ -26,8 +26,9 @@ it('RS-01.3: pinning shows, un-pinning hides at once (no linger) and edge reveal
   root.unmount();
 });
 
-it('RS-10.1 / NAV-02.1: panels shift the text column only at >= 1280 px', () => {
-  expect(shiftStyle(1279, false, true)).toBeUndefined();
+it('RS-10.1 / NAV-02.1: panels shift the text column wherever enough of it is left', () => {
+  expect(shiftStyle(799, false, true)).toBeUndefined(); // a sheet over the lower half instead
+  expect(shiftStyle(800, false, true)?.width).toBe('calc(100% - 0px - var(--panel-width))');
   expect(shiftStyle(1280, false, true)?.width).toBe('calc(100% - 0px - var(--panel-width))');
   expect(shiftStyle(1400, true, false)?.marginLeft).toBe('var(--sidebar-width)');
 });

@@ -20,6 +20,7 @@ import { statsRange, timeLeftByBook } from './statsModel';
 import { watchKeyboardLayout } from '../engine/input/keyboardLayout';
 import { pauseReading } from '../engine/input/pauseBus';
 import { overlays, useOverlay } from '../state/overlayStore';
+import { useSettingsNotice } from '../state/settingsNotice';
 import { bossKeyFailureCopy, errorCopy } from '../ipc/errorCopy';
 const report = (e: unknown) => {
   console.warn(e);
@@ -35,6 +36,7 @@ export default function MainApp() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   // #13: Settings is a full-window overlay; Escape closes it through the app router below.
   useOverlay('app.settings', 'screen', settingsOpen, () => setSettingsOpen(false));
+  useSettingsNotice(!settingsOpen);
   const [bossStatus, setBossStatus] = useState<BossKeyStatus | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
   const openSettings = useCallback(() => {
@@ -164,6 +166,7 @@ export default function MainApp() {
           if (phase === 'up') return true;
           if (action === 'dismiss') return overlays.dismissTop();
           if (action === 'settings.open') {
+            if (overlays.top()?.kind === 'modal') return true; // never under an open dialog or menu
             openSettings();
             return true;
           }
