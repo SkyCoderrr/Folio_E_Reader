@@ -2,8 +2,9 @@ import { locatorViewportRect } from './locatorRect';
 /**
  * FlowRenderer (PRD FR-LM-1, §10.4 step 4; ADR-001): scroll flow, one page.
  * All sections stacked in one vertical scroll container as auto-height sandboxed iframes, with at most
- * 5 mounted at a time (more only while more are on screen); the rest are spacers of measured or estimated height. One centred text column
- * at any width. Framework-agnostic: ReaderView mounts it into any element with a definite height.
+ * 5 mounted at a time (more only while more are on screen); the rest are spacers of measured or
+ * estimated height. One centred text column at any width. Framework-agnostic: ReaderView mounts it
+ * into any element with a definite height.
  */
 import type { Locator } from '@contract/types';
 import type { BookSource } from '../book/BookSource';
