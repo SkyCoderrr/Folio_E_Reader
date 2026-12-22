@@ -22,6 +22,20 @@ export interface Discarded {
   /** Puts it back with its theme; edits made since then stay on top. */
   undo(): void;
 }
+type Look = Pick<Settings, 'activePresetId' | 'styleOverrides'>;
+/**
+ * A saved theme being edited. It is only the frame around ordinary unsaved changes: the theme is the
+ * active one and what is changed lies in `styleOverrides`, shown at once and stored as always. So
+ * whatever ends the app or the screen in the middle of it leaves the theme as saved, with the
+ * changes on top of it.
+ */
+export interface ThemeEdit {
+  id: string;
+  /** The name as typed so far. */
+  name: string;
+  /** What Cancel brings back. */
+  before: Look;
+}
 /** A failed write is tried again after 2 s, then ever later, at least once a minute. */
 const RETRY_FIRST_MS = 2000;
 const RETRY_MAX_MS = 60000;
@@ -33,6 +47,8 @@ export interface SettingsState {
   rejected: Readonly<Record<string, unknown>>;
   effectiveStyle: ReadingStyle;
   presetsList: Preset[];
+  /** Lasts until it is saved or cancelled, or another theme becomes the active one. */
+  edit: ThemeEdit | null;
   load(): Promise<void>;
   patch(patch: SettingsPatch): void;
   replace(settings: Settings): void;
@@ -44,6 +60,16 @@ export interface SettingsState {
   /** Null when no unsaved edit was discarded. */
   selectPreset(id: string): Discarded | null;
   saveAsPreset(name: string): string;
+  /** Makes a saved theme the active one and starts editing it. */
+  startEdit(id: string): void;
+  setEditName(name: string): void;
+  /**
+   * Writes the changes and the name into the theme. Returns the unsaved changes of the theme that
+   * was active before the edit, which only Cancel would have brought back.
+   */
+  saveEdit(): Discarded | null;
+  /** Brings back what was there before; returns what was changed in the meantime. */
+  cancelEdit(): Discarded | null;
   updatePreset(): void;
   revertPreset(): Discarded | null;
   renamePreset(id: string, name: string): void;
@@ -104,6 +130,13 @@ export function createSettingsStore() {
   let inFlightBase: Settings | undefined;
   let acknowledged = structuredClone(defaults) as Settings;
   return create<SettingsState>((set, get) => {
+    /** The state for new settings. An edit is over once its theme is not the active one. */
+    const show = (settings: Settings) => {
+      const { edit } = get();
+      const on =
+        edit?.id === settings.activePresetId && settings.presets.some((p) => p.id === edit.id);
+      return { ...derived(settings), edit: on ? edit : null };
+    };
     /**
      * Drops what the backend refused from the edits still to send, and shows the last accepted value
      * again. Without this one bad value would be sent with, and block, every later change.
@@ -128,7 +161,7 @@ export function createSettingsStore() {
       pending = next as SettingsPatch;
       const settings = complete(mergePatch(acknowledged, pending));
       settings.styleOverrides = prune((settings.styleOverrides ?? {}) as Record<string, unknown>);
-      set({ ...derived(settings), error, rejected });
+      set({ ...show(settings), error, rejected });
       if (Object.keys(pending).length) schedule();
     };
     const schedule = (delay = 300) => {
@@ -163,7 +196,7 @@ export function createSettingsStore() {
           );
           // A refused value stays reported until the next edit; the rest of that edit saved.
           const refused = refusedPaths(get().error) !== null;
-          set({ ...derived(optimistic), ...(refused ? {} : { error: null }) });
+          set({ ...show(optimistic), ...(refused ? {} : { error: null }) });
         })
         .catch((error: unknown) => {
           const paths = refusedPaths(error);
@@ -180,29 +213,65 @@ export function createSettingsStore() {
         });
       return drain ? writing.then(() => flush()) : writing;
     };
-    const change = (patch: SettingsPatch) => {
-      const settings = complete(mergePatch(get().settings, patch));
+    const change = (patch: SettingsPatch, from = get().settings) => {
+      const settings = complete(mergePatch(from, patch));
       // Overrides reset to an empty object; other actions send complete groups.
       settings.styleOverrides = prune((settings.styleOverrides ?? {}) as Record<string, unknown>);
       pending = diff(inFlightBase ?? acknowledged, settings) as SettingsPatch;
       const rejected = Object.fromEntries(
         Object.entries(get().rejected).filter(([path]) => !touches(patch, path)),
       );
-      set({ ...derived(settings), error: null, rejected });
+      set({ ...show(settings), error: null, rejected });
       schedule();
     };
+    const look = (): Look => {
+      const { activePresetId, styleOverrides } = get().settings;
+      return { activePresetId, styleOverrides };
+    };
+    /** The overrides are replaced, not merged with the present ones. */
+    const showLook = ({ activePresetId, styleOverrides }: Look) =>
+      change({ activePresetId, styleOverrides }, { ...get().settings, styleOverrides: {} });
+    const coloursOnly = (style: DeepPartial<ReadingStyle>) =>
+      Object.keys(style).every((group) => group === 'colors');
     /** Call before the change that throws `lost` away. */
-    const discarding = (lost: DeepPartial<ReadingStyle>): Discarded | null => {
-      const groups = Object.keys(lost);
-      if (!groups.length) return null;
-      const { activePresetId } = get().settings;
+    const discarding = (
+      lost: DeepPartial<ReadingStyle>,
+      activePresetId = get().settings.activePresetId,
+    ): Discarded | null => {
+      const { edit } = get();
+      if (edit?.id === activePresetId) {
+        const { before } = edit;
+        const changed = editing(edit);
+        if (changed || before.activePresetId === edit.id) return changed;
+        return discarding(before.styleOverrides, before.activePresetId);
+      }
+      if (!Object.keys(lost).length) return null;
       return {
-        coloursOnly: groups.every((group) => group === 'colors'),
+        coloursOnly: coloursOnly(lost),
         undo: () => {
           if (!get().presetsList.some((p) => p.id === activePresetId)) return;
           const style = mergePatch(lost, get().settings.styleOverrides);
           change({ activePresetId });
           get().patchStyle(style);
+        },
+      };
+    };
+    /** Call before an edit ends without being saved: undo goes on with it. */
+    const editing = (edit: ThemeEdit): Discarded | null => {
+      const now = look();
+      const start = edit.before.activePresetId === edit.id ? edit.before.styleOverrides : {};
+      if (
+        edit.name === custom(edit.id).name &&
+        JSON.stringify(sorted(now.styleOverrides)) === JSON.stringify(sorted(start))
+      )
+        return null;
+      return {
+        coloursOnly: coloursOnly(now.styleOverrides),
+        undo: () => {
+          if (!get().settings.presets.some((p) => p.id === edit.id)) return;
+          const before = get().edit?.id === edit.id ? edit.before : look();
+          showLook(now);
+          set({ edit: { ...edit, before } });
         },
       };
     };
@@ -222,8 +291,21 @@ export function createSettingsStore() {
         throw new Error('Preset name already exists');
       return value;
     };
+    /** The look on screen becomes the active saved theme's own. */
+    const writePreset = (id: string, name: string) => {
+      const style = structuredClone(get().effectiveStyle);
+      change({
+        presets: get().settings.presets.map((p) =>
+          p.id === id
+            ? { ...p, name, style, updatedAt: Math.max(Date.now(), p.updatedAt + 1) }
+            : p,
+        ),
+        styleOverrides: null,
+      });
+    };
     return {
       ...derived(acknowledged),
+      edit: null,
       loaded: false,
       error: null,
       rejected: {},
@@ -241,7 +323,7 @@ export function createSettingsStore() {
             bossKey: settings.bossKey,
             library: { ...inFlightBase.library, folder: settings.library.folder },
           };
-        set({ ...derived(complete(mergePatch(settings, pending))), error: null });
+        set({ ...show(complete(mergePatch(settings, pending))), error: null });
       },
       load: () => {
         if (loading) return loading;
@@ -249,7 +331,7 @@ export function createSettingsStore() {
         loading ??= (async () => {
           try {
             acknowledged = await invoke('settings_get', {});
-            set({ ...derived(acknowledged), loaded: true, error: null });
+            set({ ...show(acknowledged), loaded: true, error: null });
           } catch (error) {
             set({ loaded: false, error });
             throw error;
@@ -310,17 +392,38 @@ export function createSettingsStore() {
         });
         return id;
       },
+      startEdit: (id) => {
+        const { name } = custom(id);
+        if (get().edit?.id === id) return;
+        const before = look();
+        if (before.activePresetId !== id) showLook({ activePresetId: id, styleOverrides: {} });
+        set({ edit: { id, name, before } });
+      },
+      setEditName: (name) => set(({ edit }) => ({ edit: edit && { ...edit, name } })),
+      saveEdit: () => {
+        const { edit } = get();
+        if (!edit) return null;
+        const name = nameFor(edit.name, edit.id);
+        if (name !== custom(edit.id).name || get().isModified()) writePreset(edit.id, name);
+        set({ edit: null });
+        const { before } = edit;
+        return before.activePresetId === edit.id
+          ? null
+          : discarding(before.styleOverrides, before.activePresetId);
+      },
+      cancelEdit: () => {
+        const { edit } = get();
+        if (!edit) return null;
+        const discarded = editing(edit);
+        set({ edit: null });
+        // Its theme may be gone by now (settings replaced from outside): then only the edit goes.
+        const known = get().presetsList.some((p) => p.id === edit.before.activePresetId);
+        showLook(known ? edit.before : { activePresetId: edit.id, styleOverrides: {} });
+        return discarded;
+      },
       updatePreset: () => {
         const p = custom(get().settings.activePresetId);
-        const updated = {
-          ...p,
-          style: structuredClone(get().effectiveStyle),
-          updatedAt: Math.max(Date.now(), p.updatedAt + 1),
-        };
-        change({
-          presets: get().settings.presets.map((v) => (v.id === p.id ? updated : v)),
-          styleOverrides: null,
-        });
+        writePreset(p.id, p.name);
       },
       revertPreset: () => {
         const discarded = discarding(get().settings.styleOverrides);
@@ -359,6 +462,15 @@ export function createSettingsStore() {
       setLibrary: (partial) => change({ library: partial }),
     };
   });
+}
+/** Keys in one order, so that two styles can be compared. */
+function sorted(value: unknown): unknown {
+  if (!isObject(value)) return value;
+  return Object.fromEntries(
+    Object.keys(value)
+      .sort()
+      .map((key) => [key, sorted(value[key])]),
+  );
 }
 /** Compute one patch from acknowledged state to the complete optimistic state. */
 export function diff(before: unknown, after: unknown): Record<string, unknown> {
