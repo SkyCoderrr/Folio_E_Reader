@@ -18,7 +18,8 @@ import type { BookSource, TocItem } from '../../../engine/book/BookSource';
 import { createLocatorBridge, PositionPersistence } from '../../../engine/locator';
 import { chooseRenderer, createRenderer, type ScrollRenderer } from '../../../engine/renderers/createRenderer';
 import type { GoToTarget, LoadEvent, RelocateReason } from '../../../engine/renderers/Renderer';
-import { isBookEnd } from '../../../engine/renderers/flow/flowAnchor';
+import { isBookEnd, withoutFalseEnd } from '../../../engine/renderers/flow/flowAnchor';
+import { sectionWeights } from '../../../engine/renderers/flow/flowMath';
 import { measureEpubSections } from '../../../engine/book/epubMeasurements';
 import { searchMarks, type SearchHit } from '../../../engine/search';
 import { compileStyle } from '../../../engine/style/compileStyle';
@@ -168,7 +169,7 @@ export class ReaderSession {
   #auto: AutoScroller | null = null;
   #source: BookSource | null = null;
   #manifest: TxtManifest | null = null;
-  /** Stable body-text progress weights: cached/measured EPUB chars, or TXT manifest chars. */
+  /** Body text per section, the basis of the progress weights: cached/measured EPUB chars, or TXT manifest chars. */
   #sectionChars: number[] | null = null;
   #tocBook: TocBookInfo | null = null;
   #persistence: PositionPersistence | null = null;
@@ -432,7 +433,7 @@ export class ReaderSession {
     this.#sectionChars = metrics.sectionChars.map((n) => n ?? 0);
     this.#setTocBook({ offsets: new Map(Object.entries(metrics.tocFragmentOffsets)) });
     // Re-read the live position with real weights. Treat the basis change as a jump for stats.
-    const weights = this.#sectionChars;
+    const weights = this.#weights();
     this.#history.rescale((at) => progressOf(weights, at));
     if (this.#ready && this.#renderer) this.#relocated(this.#renderer.getLocator(), 'measured');
     this.#tick();
@@ -457,7 +458,7 @@ export class ReaderSession {
     const manifest = this.#manifest;
     this.#tocBook = {
       resolve: (href) => source.resolveHref(href)?.index ?? null,
-      weights: this.#sectionChars ?? source.sections.map((s) => s.size),
+      weights: this.#weights(),
       chapterKey: manifest
         ? (start) => txtChapterKey(manifest.encoding, manifest.sections[start]?.startChar ?? start)
         : chapterKeyFor,
@@ -648,9 +649,10 @@ export class ReaderSession {
     });
   }
 
-  /** Section weights of every progress value: measured chars, or file sizes until they are known. */
+  /** Section weights of every progress value: from measured chars, or file sizes until they are known. */
   #weights(): readonly number[] {
-    return this.#sectionChars ?? this.#source?.sections.map((s) => s.size) ?? [];
+    if (this.#sectionChars) return sectionWeights(this.#sectionChars);
+    return this.#source?.sections.map((s) => s.size) ?? [];
   }
 
   /** The position and everything derived from it, computed once (#14). */
@@ -807,7 +809,11 @@ export class ReaderSession {
   // ───────────── bookmarks (N8: the locator the footer shows) ─────────────
 
   #setBookmarks(rows: Bookmark[]): void {
-    this.#set({ bookmarks: sortBookmarks(rows) });
+    const fixed = rows.map((row) => {
+      const locator = withoutFalseEnd(row.locator);
+      return locator === row.locator ? row : { ...row, locator, progress: locator.progress };
+    });
+    this.#set({ bookmarks: sortBookmarks(fixed) });
     this.#scheduleMarks();
   }
 

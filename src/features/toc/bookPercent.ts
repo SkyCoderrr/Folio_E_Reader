@@ -4,6 +4,6 @@
  */
 export function wholePercent(progress: number): number {
   const p = Number.isFinite(progress) ? Math.min(1, Math.max(0, progress)) : 0;
-  return p >= 0.99995 ? 100 : Math.min(99, Math.round(p * 100));
+  return p >= 1 ? 100 : Math.min(99, Math.round(p * 100));
 }
 export const bookPercent = (progress: number): string => `${wholePercent(progress)}%`;

@@ -81,6 +81,18 @@ export function bookProgress(sizes: ArrayLike<number>, index: number, fractionIn
   return clamp((before + own * clamp(fractionInSection, 0, 1)) / total, 0, 1);
 }
 
+/** Progress of a place that is not the end of the book, however little text follows it: 1 is the end. */
+export const beforeEnd = (progress: number): number => Math.min(1 - Number.EPSILON, progress);
+
+/** What a section without text (a full-page picture) counts for: about a page of text. */
+export const PICTURE_CHARS = 1000;
+
+/**
+ * Section weights from the text length per section. Pictures after the last text would otherwise all
+ * lie at 100%, and a book would count as finished at the first of them.
+ */
+export const sectionWeights = (chars: readonly number[]): number[] => chars.map((n) => (n > 0 ? n : PICTURE_CHARS));
+
 /** Inverse of bookProgress: which section and how far into it. */
 export function locateProgress(sizes: ArrayLike<number>, progress: number): { index: number; fraction: number } {
   const n = sizes.length;

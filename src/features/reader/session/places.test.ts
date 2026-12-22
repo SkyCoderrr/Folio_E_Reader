@@ -129,6 +129,15 @@ it('two stacked pictures and the text below them are three places at one offset'
   expect(here(null)).toHaveLength(3); // no CFI to go by: the offset decides, as in a TXT
 });
 
+it('the end of a book that closes with pictures is not the picture before it', () => {
+  const cfi = 'epubcfi(/6/4!/4/2)';
+  const row = (id: string, extra: Partial<Locator>) => ({ id, locator: at(1, 0, { snippet: '', ...extra }) }) as Bookmark;
+  const rows = [row('picture', { cfi, progress: 0.9 }), row('end', { progress: 1 })];
+  const here = (extra: Partial<Locator>) => bookmarksInView(rows, at(1, 0, { snippet: '', ...extra }), () => false).map((r) => r.id);
+  expect(here({ progress: 1 })).toEqual(['end']);
+  expect(here({ cfi, progress: 0.9 })).toEqual(['picture']);
+});
+
 it('asks for the end panel only once the end is at rest', () => {
   let now = 0;
   const end = new EndOfBook(() => now);

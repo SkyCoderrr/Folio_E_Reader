@@ -2618,3 +2618,17 @@ it('the Appearance button says that a theme is being edited, also while the pane
   expect(marked()).toBeUndefined();
   await act(async () => void useSettings.getState().deletePreset(id));
 });
+
+it('a picture that an older version saved at 100% opens as that picture, not as the end of the book', async () => {
+  const picture = { ...mocks.current, cfi: 'epubcfi(/6/4!/4/2)', charOffset: 0, progress: 1, snippet: '' };
+  mocks.saved = picture;
+  withBookmarks([{ ...mark('1', 0), locator: picture, progress: 1 }]);
+  await open();
+  const { progress } = mocks.mount.mock.calls[0]![3] as Locator;
+  expect(progress).toBeLessThan(1);
+  await relocate({ ...picture, progress }, 'mount');
+  expect(container.textContent).not.toContain('End of book');
+  await key('KeyB', { ctrlKey: true });
+  expect(container.querySelector('ul[aria-label="Bookmarks"]')!.textContent).toContain('99%');
+  expect(container.textContent).not.toContain('100%');
+});

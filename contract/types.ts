@@ -99,7 +99,7 @@ export interface Locator {
   charOffset: number;
   /** TXT only: UTF-16 code units from the start of the decoded text. null for EPUB. Integer ≥ 0. */
   globalCharOffset: number | null;
-  /** 0..1 over the whole book (by characters). */
+  /** 0..1 over the whole book (by characters; a section without text counts as a page). 1 only at the end. */
   progress: number;
   /** ~32 chars at the anchor for fuzzy re-anchoring. ≤ 200 chars. May be "". */
   snippet: string;
