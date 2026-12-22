@@ -13,7 +13,10 @@ use std::{
     fs, io,
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::atomic::{AtomicBool, AtomicI64, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 /// A move that has not finished. Saved before the first book moves, so that a quit, a crash
@@ -91,18 +94,13 @@ impl Old {
     /// its own volume id. So a new file in `to` shows it: it appears under every name.
     pub fn look(from: &[PathBuf], to: &Path) -> io::Result<Self> {
         // The name is new each time, so that no network cache answers for it.
-        static LAST: AtomicI64 = AtomicI64::new(0);
-        let now = crate::db::now();
-        let last = LAST
-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |last| {
-                Some(now.max(last + 1))
-            })
-            .unwrap_or_default();
-        let name = format!(
-            ".ereader-probe-{}-{}",
-            std::process::id(),
-            now.max(last + 1)
-        );
+        static LAST: Mutex<i64> = Mutex::new(0);
+        let stamp = {
+            let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+            *last = crate::db::now().max(*last + 1);
+            *last
+        };
+        let name = format!(".ereader-probe-{}-{stamp}", std::process::id());
         let probe = to.join(&name);
         drop(
             fs::OpenOptions::new()
