@@ -189,7 +189,7 @@ export class SearchController {
     })) {
       if (this.#abort !== abort) return;
       if (batch.failed) failed++;
-      this.#add(batch.hits);
+      this.#append(batch.hits);
       last = batch;
       if (this.#hits.length && performance.now() - published > PUBLISH_MS)
         publish('searching', batch.progress, false);
@@ -200,7 +200,7 @@ export class SearchController {
   }
 
   /** Appends to the last group in place of a rebuild: only that row group renders again. */
-  #add(hits: readonly SearchHit[]): void {
+  #append(hits: readonly SearchHit[]): void {
     for (const hit of hits) {
       const group = this.#groups[this.#groups.length - 1];
       const prev = group?.hits[group.hits.length - 1];
