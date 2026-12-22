@@ -14,19 +14,23 @@
 import type { BookSource } from '../../book/BookSource';
 import type { CompiledStyle } from '../../style/types';
 import { SectionFrame, type FrameHooks } from '../flow/sectionFrame';
-import { contentRight } from './pagedAnchor';
+import { contentColumns } from './contentExtent';
+import { fitContent, markSoloImages } from './fitContent';
 import { pagedFrameCss } from './pagedCss';
-import { columnsForRight, pagedGeometry, stripFrameWidth, type PagedGeometry } from './pagedMath';
+import { pagedGeometry, stripFrameWidth, type PagedGeometry } from './pagedMath';
+import { PlaceholderFrame, RETRY_ATTR } from './placeholderFrame';
 import { stripBlock, type StripBlock } from './stripMath';
 
 export interface PagedFramesHooks {
   frame: Omit<FrameHooks, 'onContentResize'>;
-  /** A section finished loading, was measured and has the reading style applied. */
+  /** A section (or its placeholder) finished loading, was measured and has the reading style. */
   onSectionReady(frame: SectionFrame): void;
   /** A mounted section's column count changed after load (fonts, images, late reflow). */
   onReflow(frame: SectionFrame): void;
-  /** Plain primary click inside a section document, in host client coordinates. */
-  onClick(clientX: number, e: MouseEvent): void;
+  /** Attach the reader's pointer handling to a mounted document; returns the detach function. */
+  listen(frame: SectionFrame, doc: Document): () => void;
+  /** "Try again" on the page that stands in for a section that could not be shown. */
+  onRetry(index: number): void;
 }
 
 interface Mounted {
@@ -46,7 +50,6 @@ export class PagedFrames {
   #hooks: PagedFramesHooks;
   #frameHooks: FrameHooks;
   #mounted = new Map<number, Mounted>();
-  #failed = new Set<number>();
   #style: CompiledStyle;
   #g: PagedGeometry;
   #css = '';
@@ -113,6 +116,22 @@ export class PagedFrames {
     return m && m.frame.ready ? Math.max(1, m.columns) : 1;
   }
 
+  /** The section could not be shown: a page saying so stands in for it. */
+  isPlaceholder(i: number): boolean {
+    return this.#mounted.get(i)?.frame instanceof PlaceholderFrame;
+  }
+
+  /** Text selected in any mounted section. */
+  hasSelection(): boolean {
+    return this.#selections().some((s) => !s.isCollapsed && s.toString() !== '');
+  }
+  clearSelection(): void {
+    for (const s of this.#selections()) s.removeAllRanges();
+  }
+  #selections(): Selection[] {
+    return [...this.#mounted.values()].flatMap((m) => m.frame.doc?.getSelection() ?? []);
+  }
+
   /** Contiguous ready sections around `base`, laid end to end (base must be ready). */
   block(base: number): StripBlock {
     return stripBlock(base, (i) => this.frameAt(i) !== null, (i) => this.columns(i), this.#book.sections.length);
@@ -158,7 +177,7 @@ export class PagedFrames {
       this.#size(m);
       if (!m.frame.ready) continue;
       m.frame.applyCss(this.#css, style.css);
-      this.#measure(m);
+      this.#measure(m, true);
     }
     this.#placeAll();
   }
@@ -194,8 +213,10 @@ export class PagedFrames {
     }
   }
 
-  ensureMounted(i: number): Promise<SectionFrame | null> {
-    if (i < 0 || i >= this.#book.sections.length || this.#failed.has(i)) return Promise.resolve(null);
+  /** `retry`: load the section again if a placeholder stands in for it. */
+  ensureMounted(i: number, retry = false): Promise<SectionFrame | null> {
+    if (i < 0 || i >= this.#book.sections.length) return Promise.resolve(null);
+    if (retry && this.isPlaceholder(i)) this.#unmount(i);
     const m = this.#mounted.get(i);
     if (m) return m.ready;
     return this.#mount(i);
@@ -205,7 +226,7 @@ export class PagedFrames {
   reconcile(keep: number[], pinned: ReadonlySet<number>): void {
     const want = new Set(keep.filter((i) => i >= 0 && i < this.#book.sections.length));
     for (const i of [...this.#mounted.keys()]) if (!want.has(i) && !pinned.has(i)) this.#unmount(i);
-    for (const i of want) if (!this.#mounted.has(i) && !this.#failed.has(i)) void this.#mount(i);
+    for (const i of want) if (!this.#mounted.has(i)) void this.#mount(i);
   }
 
   /** Re-measure a ready section now; true when its column count changed. */
@@ -218,7 +239,8 @@ export class PagedFrames {
     return m.columns !== before;
   }
 
-  #measure(m: Mounted): void {
+  /** `refit`: the page or the style changed, so wide content is fitted from scratch. */
+  #measure(m: Mounted, refit = false): void {
     const doc = m.frame.doc;
     if (!doc) return;
     const se = doc.scrollingElement;
@@ -227,7 +249,10 @@ export class PagedFrames {
       se.scrollTop = 0;
     }
     const g = this.#g;
-    m.columns = columnsForRight(contentRight(doc), g.pitch);
+    if (!(m.frame instanceof PlaceholderFrame)) {
+      fitContent(doc, g, refit);
+      m.columns = contentColumns(doc, g.pitch);
+    }
     this.#size(m);
   }
 
@@ -257,39 +282,39 @@ export class PagedFrames {
     );
   }
 
-  #mount(i: number): Promise<SectionFrame | null> {
+  #mount(i: number, placeholder = false): Promise<SectionFrame | null> {
     const section = this.#book.sections[i]!;
-    const frame = new SectionFrame(i, this.#frameHooks);
+    const frame = new (placeholder ? PlaceholderFrame : SectionFrame)(i, this.#frameHooks);
     const m: Mounted = { frame, ready: Promise.resolve(null), acquired: false, columns: 1, off: [] };
     this.#size(m);
     this.clip.append(frame.iframe);
     this.#mounted.set(i, m);
     const run = async (): Promise<SectionFrame | null> => {
-      let url: string;
       try {
-        url = await section.load();
-      } catch (e) {
-        console.warn(`[PaginatorRenderer] section ${i} failed to load`, e);
-        return this.#fail(i, frame);
-      }
-      if (this.#mounted.get(i)?.frame !== frame) {
-        section.unload();
-        return null;
-      }
-      m.acquired = true;
-      try {
-        await frame.load(url, this.#g.frameW, this.#css, this.#style.css);
+        if (frame instanceof PlaceholderFrame) await frame.open(this.#g.frameW, this.#css, this.#style.css);
+        else {
+          const url = await section.load();
+          if (this.#mounted.get(i)?.frame !== frame) {
+            section.unload();
+            return null;
+          }
+          m.acquired = true;
+          await frame.load(url, this.#g.frameW, this.#css, this.#style.css);
+        }
       } catch (e) {
         if (this.#mounted.get(i)?.frame !== frame) return null;
-        console.warn(`[PaginatorRenderer] section ${i} failed to render`, e);
-        return this.#fail(i, frame);
+        console.warn(`[PaginatorRenderer] section ${i} could not be displayed`, e);
+        this.#unmount(i);
+        // Nothing remembers the failure: a section is tried again whenever it is mounted again.
+        return placeholder ? null : this.#mount(i, true);
       }
       if (this.#mounted.get(i)?.frame !== frame || !frame.doc) return null;
       frame.applyCss(this.#css, this.#style.css); // style or viewport may have changed while loading
       this.#listen(m, frame.doc);
+      markSoloImages(frame.doc);
       frame.show();
       frame.iframe.style.visibility = 'hidden';
-      this.#measure(m);
+      this.#measure(m, true);
       this.#placeAll();
       this.#hooks.onSectionReady(frame);
       return frame;
@@ -298,7 +323,7 @@ export class PagedFrames {
     return m.ready;
   }
 
-  /** Extra document listeners: content reflow (body size, late images), clicks, stray scrolling. */
+  /** Extra document listeners: content reflow (body size, late images), pointer, stray scrolling. */
   #listen(m: Mounted, doc: Document): void {
     const f = m.frame;
     const ro = new ResizeObserver(() => this.#scheduleReflow(f));
@@ -321,25 +346,15 @@ export class PagedFrames {
       },
       true,
     );
+    m.off.push(this.#hooks.listen(f, doc));
+    if (!(f instanceof PlaceholderFrame)) return;
     add(
       'click',
       (e) => {
-        if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
-        const sel = doc.getSelection();
-        if (sel && !sel.isCollapsed) return; // finishing a text selection is not a page turn
-        const box = f.iframe.getBoundingClientRect();
-        this.#hooks.onClick(box.left + e.clientX, e);
+        if ((e.target as Element | null)?.closest?.(`[${RETRY_ATTR}]`)) this.#hooks.onRetry(f.index);
       },
       false,
     );
-  }
-
-  #fail(i: number, frame: SectionFrame): null {
-    if (this.#mounted.get(i)?.frame === frame) {
-      this.#failed.add(i);
-      this.#unmount(i);
-    }
-    return null;
   }
 
   #unmount(i: number): void {

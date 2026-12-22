@@ -7,6 +7,7 @@
  *    fresh ease-out (held keys and wheel retarget every frame and so move continuously).
  *  - Lag cap: at most `maxLead` px may remain when a new target is set; the rest is jumped at once,
  *    so a new turn finishes the current one instantly and rapid turns never queue up.
+ *  - drag(): the view follows a finger; the target (the page it rests on) does not change.
  *  - Reduced motion: every change is instant.
  *  - `settled` runs whenever the view comes to rest on its target.
  */
@@ -61,6 +62,13 @@ export class StripMotion {
   jump(x: number): void {
     this.#anim.stop();
     this.#x = this.#target = x;
+    this.#apply(x);
+  }
+
+  /** Follow a finger: move the view only. End with to(), from wherever it is. */
+  drag(x: number): void {
+    this.#anim.stop();
+    this.#x = x;
     this.#apply(x);
   }
 

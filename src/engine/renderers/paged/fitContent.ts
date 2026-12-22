@@ -6,7 +6,7 @@
  *  - tables: first drop fixed widths and nowrap, then scale the table down with its words intact,
  *    and only break inside words when it would become too small to read. No cell is ever cut off;
  *  - formulas: scaled down;
- *  - boxes and nowrap runs wider than the page: limited to the column.
+ *  - boxes and unwrapped lines wider than the page: limited to the column, and wrapped.
  * Only attributes and inline `zoom` are written, so text offsets and CFIs do not change.
  */
 import { columnOfX, type PagedGeometry } from './pagedMath';
@@ -20,13 +20,16 @@ const SLACK_PX = 1;
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
 
+const isBlank = (n: Node): boolean =>
+  n.nodeType === TEXT_NODE ? !/\S/.test((n as Text).data) : n.nodeType !== ELEMENT_NODE;
+
 type Geometry = Pick<PagedGeometry, 'pitch' | 'textW'>;
 
 /**
  * How much of `el` its column can show: 1 = it fits, 0.5 = it is twice as wide as the room it has.
  * Measured per fragment, because a table split over pages has one rect per column.
  */
-function fitRatio(el: Element, g: Geometry): number {
+function fitRatio(el: Element | Range, g: Geometry): number {
   let ratio = 1;
   for (const r of Array.from(el.getClientRects())) {
     if (r.width <= 0) continue;
@@ -35,6 +38,18 @@ function fitRatio(el: Element, g: Geometry): number {
     if (r.width > room + SLACK_PX) ratio = Math.min(ratio, Math.max(0.05, room / r.width));
   }
   return ratio;
+}
+
+/** A `nowrap` block keeps its own width while its line runs on: only the text shows that. */
+function hasLongLine(el: Element, g: Geometry, range: Range): boolean {
+  const own = Array.from(el.childNodes).filter((n) => !isBlank(n) && n.nodeType === TEXT_NODE);
+  if (own.length === 0) return false;
+  const space = el.ownerDocument.defaultView?.getComputedStyle(el).whiteSpace ?? '';
+  if (!/^(nowrap|pre)$/.test(space)) return false;
+  return own.some((n) => {
+    range.selectNodeContents(n);
+    return fitRatio(range, g) < 1;
+  });
 }
 
 function scale(el: Element, ratio: number): void {
@@ -67,25 +82,23 @@ export function fitContent(doc: Document, g: Geometry, reset: boolean): void {
       (el as HTMLElement).style.removeProperty('zoom');
     }
   }
-  const wide: Element[] = [];
-  for (const el of Array.from(body.getElementsByTagName('*'))) {
-    // Read first, write after: each write would lay the section out again.
-    if (!el.hasAttribute(FIT_ATTR) && fitRatio(el, g) < 1) wide.push(el);
-  }
+  const range = doc.createRange();
+  const tooWide = (el: Element): boolean => fitRatio(el, g) < 1 || hasLongLine(el, g, range);
+  // Read first, write after: each write would lay the section out again.
+  const wide = Array.from(body.getElementsByTagName('*')).filter(
+    (el) => !el.hasAttribute(FIT_ATTR) && !el.parentElement?.closest('svg') && tooWide(el),
+  );
   for (const el of wide) {
     if (el.parentElement?.closest(`table[${FIT_ATTR}], math`)) continue; // fitted with its parent
     const name = el.localName;
     if (name === 'table') fitTable(el, g);
     else if (el.closest('table')) continue; // the table grew with it and is in the list itself
-    else if (fitRatio(el, g) < 1) {
+    else if (tooWide(el)) {
       el.setAttribute(FIT_ATTR, 'box');
       if (name === 'math') scale(el, fitRatio(el, g));
     }
   }
 }
-
-const isBlank = (n: Node): boolean =>
-  n.nodeType === TEXT_NODE ? !/\S/.test((n as Text).data) : n.nodeType !== ELEMENT_NODE;
 
 /** Mark the images that are the only content of their block (once per document). */
 export function markSoloImages(doc: Document): void {

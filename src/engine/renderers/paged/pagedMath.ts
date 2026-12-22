@@ -225,10 +225,27 @@ export function marginZone(
   return { dir, onText: x >= g.frameLeft && x < textRight };
 }
 
+/** A swipe this fast (px/ms) at release is a flick: it turns the page at any length. */
+const FLICK_PX_PER_MS = 0.3;
+/** A slow swipe turns the page once it has moved this share of a page, or this far. */
+const SWIPE_SHARE = 0.2;
+const SWIPE_MAX_PX = 120;
+
+/**
+ * Page turn of a finished swipe: `dx` = finger travel, `velocity` = its speed at release (px/ms),
+ * both positive to the right. A flick back against the travel takes the page back.
+ */
+export function swipeTurn(dx: number, velocity: number, pitch: number): -1 | 0 | 1 {
+  const flick = Math.abs(velocity) >= FLICK_PX_PER_MS;
+  if (dx === 0 || (flick && Math.sign(velocity) !== Math.sign(dx))) return 0;
+  if (!flick && Math.abs(dx) < Math.min(SWIPE_MAX_PX, pitch * SWIPE_SHARE)) return 0;
+  return dx < 0 ? 1 : -1;
+}
+
 /** Events closer together than this are one stream (touchpads send one per frame, 8-16 ms). */
 const WHEEL_STREAM_GAP_MS = 40;
 /** Smallest mouse-wheel notch: one line per notch on a 200 % display is 16.7 px. */
-const WHEEL_NOTCH_MIN_PX = 12;
+const WHEEL_NOTCH_MIN_PX = 16;
 
 /**
  * A discrete wheel event, i.e. a mouse-wheel notch: one page each, at any notch size and cadence.
@@ -246,12 +263,15 @@ export function isWheelNotch(px: number, deltaMode: number, gapMs: number): bool
  *    reversal, or a clear new push: the smoothed speed had died down to half its peak and then rose
  *    to more than twice its lowest (raw deltas are too noisy to compare).
  * A page turned by a notch locks the stream too: a touchpad swipe may start with one large event.
+ * One late event in a locked stream (a dropped frame) is not a notch unless it is a clear push.
  */
 export class WheelPager {
   #sum = 0;
   #last = -Infinity;
   /** Direction of the page turned by the running stream; 0 = the next travel may turn a page. */
   #locked: -1 | 0 | 1 = 0;
+  /** The previous event arrived as part of a stream. */
+  #streaming = false;
   #level = 0;
   #peak = 0;
   #low = 0;
@@ -267,7 +287,9 @@ export class WheelPager {
     if (dir === 0) return 0;
     this.#last = now;
     if (gap > this.quietMs) this.reset();
-    if (isWheelNotch(px, deltaMode, gap)) return this.#turn(dir, Math.abs(px));
+    const late = this.#streaming && deltaMode === 0 && dir === this.#locked && Math.abs(px) < 2 * this.#level;
+    this.#streaming = gap <= WHEEL_STREAM_GAP_MS;
+    if (!late && isWheelNotch(px, deltaMode, gap)) return this.#turn(dir, Math.abs(px));
     if (dir === this.#locked) {
       if (!this.#newPush(Math.abs(px))) return 0;
       this.#locked = 0;
@@ -281,6 +303,7 @@ export class WheelPager {
   reset(): void {
     this.#sum = 0;
     this.#locked = 0;
+    this.#streaming = false;
   }
 
   #turn(dir: 1 | -1, px: number): 1 | -1 {

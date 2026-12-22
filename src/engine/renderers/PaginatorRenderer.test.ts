@@ -20,6 +20,7 @@ import { DEFAULT_READING_STYLE } from '../style/readingStyle';
 import type { CompiledStyle } from '../style/types';
 import type { SectionFrame } from './flow/sectionFrame';
 import type { SectionText } from './flow/sectionText';
+import type { PagedFramesHooks } from './paged/pagedFrames';
 import type { PagedGeometry } from './paged/pagedMath';
 import { PaginatorRenderer, type PaginatorRendererOptions } from './PaginatorRenderer';
 import type { RendererEventMap } from './Renderer';
@@ -41,6 +42,11 @@ const state = vi.hoisted(() => ({
   places: [] as Array<{ base: number; x: number }>,
   /** Sections the neighbour preloading never mounts (only a navigation does). */
   lazy: new Set<number>(),
+  /** Sections shown as a placeholder page, and every retry asked for. */
+  broken: new Set<number>(),
+  retries: [] as number[],
+  hooks: null as unknown as PagedFramesHooks,
+  selected: false,
   rectCalls: [] as Array<{ frameAt: (i: number) => unknown; viewport: unknown; pitch: unknown }>,
   frames: null as unknown as {
     geometry: PagedGeometry;
@@ -92,7 +98,8 @@ vi.mock('./paged/pagedFrames', async () => {
       #mounted = new Map<number, FakeFrame>();
       #n: number;
       #colsFor: (w: number) => 1 | 2;
-      constructor(host: HTMLElement, book: BookSource, style: CompiledStyle, gap: number, colsFor: (w: number) => 1 | 2) {
+      constructor(host: HTMLElement, book: BookSource, style: CompiledStyle, gap: number, colsFor: (w: number) => 1 | 2, hooks: PagedFramesHooks) {
+        state.hooks = hooks;
         this.#colsFor = colsFor;
         this.#n = book.sections.length;
         Object.defineProperties(this.root, {
@@ -112,7 +119,7 @@ vi.mock('./paged/pagedFrames', async () => {
         return { ...this.#placed };
       }
       columns(i: number) {
-        if (!this.#mounted.has(i)) return 1;
+        if (!this.#mounted.has(i) || state.broken.has(i)) return 1;
         return Math.max(1, Math.ceil(state.texts.get(state.docs[i]!)!.total / state.cpc(this.#g)));
       }
       block(base: number) {
@@ -146,7 +153,17 @@ vi.mock('./paged/pagedFrames', async () => {
         if (!state.texts.has(doc)) state.texts.set(doc, buildSectionText(doc));
         return { index: i, ready: true, doc, iframe: document.createElement('iframe'), text: () => state.texts.get(doc)! };
       }
-      ensureMounted(i: number) {
+      isPlaceholder(i: number) {
+        return this.#mounted.has(i) && state.broken.has(i);
+      }
+      hasSelection() {
+        return state.selected;
+      }
+      clearSelection() {
+        state.selected = false;
+      }
+      ensureMounted(i: number, retry = false) {
+        if (retry && this.isPlaceholder(i)) state.retries.push(i);
         if (i < 0 || i >= this.#n) return Promise.resolve(null);
         if (!this.#mounted.has(i)) this.#mounted.set(i, this.#make(i));
         return Promise.resolve(this.#mounted.get(i)!);
@@ -233,6 +250,9 @@ beforeEach(() => {
   state.height = 1000;
   state.places = [];
   state.lazy = new Set();
+  state.broken = new Set();
+  state.retries = [];
+  state.selected = false;
   state.rectCalls = [];
   state.texts = new Map();
   state.docs = [makeDoc(0, 8), makeDoc(1, 20), makeDoc(2, 3), makeDoc(3, 20)];
@@ -382,20 +402,37 @@ describe('page turn slide, paged + 1 (t20u #5)', () => {
     expect(pos(r)).toEqual(end);
   });
 
-  it('scroll.down/up via the smoothScroller turn exactly one page per press', async () => {
+  it('scroll.down/up via the smoothScroller: one page per press, page after page while held (renderer-paged-9)', async () => {
     const { r } = await mount(1);
+    await r.goToSectionEdge(1, 'start'); // a long chapter
     const scroller = new SmoothScroller(r);
     scroller.press(1);
     for (let k = 0; k < 30; k++) frame();
+    expect(pos(r).column).toBe(1); // 480 ms: a slow press is still one page
+    for (let k = 0; k < 40; k++) frame(); // 1120 ms
     scroller.release(1);
     settle();
-    expect(pos(r).column).toBe(1); // held for 480 ms: still one page
+    expect(pos(r).column).toBe(4); // repeats at 512, 720 and 928 ms (whole frames)
+    expect(rafQueue.size).toBe(0);
     scroller.press(-1);
     frame();
     scroller.release(-1);
     settle();
-    expect(pos(r).column).toBe(0);
+    expect(pos(r).column).toBe(3);
     expect(r.holdMove(10)).toBe(false); // paged + 1: no continuous travel after the press
+  });
+
+  it.each([1, -1] as const)('a held key stops at the edge of the book, and asks for no more frames (%i)', async (dir) => {
+    const { r } = await mount(1);
+    await r.goToSectionEdge(dir > 0 ? 3 : 0, dir > 0 ? 'end' : 'start');
+    r.page(-dir as 1 | -1);
+    settle();
+    const scroller = new SmoothScroller(r);
+    scroller.press(dir);
+    for (let k = 0; k < 100; k++) frame();
+    expect(r.canPage(dir)).toBe(false);
+    expect(rafQueue.size).toBe(0);
+    scroller.release(dir);
   });
 
   it('paged + 1: a short tap (press, release within 120 ms) turns exactly one page, not two', async () => {
@@ -418,36 +455,153 @@ describe('page turn slide, paged + 1 (t20u #5)', () => {
     expect(pos(r).column).toBe(2);
   });
 
-  it('click zones: left third back, right third forward, middle nothing; off in scroll flow', async () => {
-    const { r } = await mount(1);
-    const click = (x: number) =>
-      r.scrollElement!.dispatchEvent(new MouseEvent('click', { clientX: x, button: 0, bubbles: true }));
-    click(1500);
+  const click = (r: PaginatorRenderer, x: number, init: MouseEventInit & { pointerType?: string } = {}) => {
+    const down = Object.assign(new MouseEvent('pointerdown', { clientX: x, button: 0, bubbles: true, ...init }), {
+      pointerType: init.pointerType ?? 'mouse',
+      isPrimary: true,
+    });
+    r.scrollElement!.dispatchEvent(down);
+    const e = new MouseEvent('click', { clientX: x, button: 0, bubbles: true, detail: 1, ...init });
+    r.scrollElement!.dispatchEvent(Object.assign(e, { pointerType: init.pointerType ?? 'mouse' }));
     settle();
+  };
+
+  it.each([1, 2] as const)('%i page(s): a click turns the page in the margins only, a tap in the outer thirds (product-gap-5)', async (pages) => {
+    const { r } = await mount(pages);
+    const g = state.frames.geometry;
+    click(r, 1590);
     expect(pos(r).column).toBe(1);
-    click(800);
-    settle();
+    click(r, g.frameLeft + g.frameW + 1); // just beside the text
+    expect(pos(r).column).toBe(2);
+    click(r, g.frameLeft + g.frameW - 1); // on the text
+    click(r, 800);
+    click(r, g.frameLeft + 1);
+    expect(pos(r).column).toBe(2);
+    click(r, g.frameLeft - 1);
     expect(pos(r).column).toBe(1);
-    click(100);
-    settle();
-    expect(pos(r).column).toBe(0);
-    const { r: strip } = await mount(2, undefined, style(), undefined, { clickZones: false });
-    strip.scrollElement!.dispatchEvent(new MouseEvent('click', { clientX: 1500, button: 0, bubbles: true }));
-    expect(pos(strip).column).toBe(0);
+    click(r, 1100, { pointerType: 'touch' });
+    expect(pos(r).column).toBe(2);
+    click(r, 800, { pointerType: 'touch' });
+    expect(pos(r).column).toBe(2);
+    click(r, 500, { pointerType: 'touch' });
+    expect(pos(r).column).toBe(1);
+    // Fast clicks in the margin are page turns too, not a double-click.
+    click(r, 1590, { detail: 2 });
+    expect(pos(r).column).toBe(2);
   });
 
-  it('wheel turns one page per gesture', async () => {
+  it('a click that dismisses a text selection does not turn the page (renderer-paged-6)', async () => {
     const { r } = await mount(1);
-    const wheel = (dy: number) => r.scrollElement!.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, bubbles: true }));
-    wheel(100);
-    now += 30;
-    wheel(100);
-    settle();
+    state.selected = true;
+    click(r, 1590);
+    expect(state.selected).toBe(false);
+    expect(pos(r).column).toBe(0);
+    click(r, 1590);
     expect(pos(r).column).toBe(1);
-    now += 500;
-    wheel(100);
-    settle();
-    expect(pos(r).column).toBe(2);
+  });
+
+  it('the margin shows a chevron only where a click would turn the page (product-gap-14)', async () => {
+    const { r } = await mount(1);
+    const move = (x: number) =>
+      r.scrollElement!.dispatchEvent(Object.assign(new MouseEvent('pointermove', { clientX: x, bubbles: true }), { pointerType: 'mouse' }));
+    const shown = () => [...r.scrollElement!.querySelectorAll<HTMLElement>('.er-edge-hint')].map((e) => e.style.opacity !== '0');
+    move(1500);
+    expect(shown()).toEqual([false, true]);
+    move(800);
+    expect(shown()).toEqual([false, false]);
+    move(20); // the first page of the book: nothing to go back to
+    expect(shown()).toEqual([false, false]);
+    click(r, 1590);
+    move(20);
+    expect(shown()).toEqual([true, false]);
+    vi.advanceTimersByTime(3000); // at rest
+    expect(shown()).toEqual([false, false]);
+  });
+
+  describe('swipes (renderer-paged-7)', () => {
+    const touch = (r: PaginatorRenderer, type: string, x: number, y = 400) =>
+      r.scrollElement!.dispatchEvent(
+        Object.assign(new MouseEvent(type, { clientX: x, screenX: x, screenY: y, button: type === 'pointermove' ? -1 : 0, bubbles: true }), {
+          pointerType: 'touch',
+          pointerId: 7,
+          isPrimary: true,
+        }),
+      );
+    /** Swipe with a steady speed; time stamps come from the mocked clock. */
+    const swipe = (r: PaginatorRenderer, dx: number, ms: number, end = 'pointerup') => {
+      const stamp = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockImplementation(() => now);
+      touch(r, 'pointerdown', 900);
+      for (let k = 1; k <= 10; k++) {
+        now += ms / 10;
+        touch(r, 'pointermove', 900 + (dx * k) / 10);
+      }
+      const x = visual();
+      touch(r, end, 900 + dx);
+      stamp.mockRestore();
+      return x;
+    };
+
+    it.each([1, 2] as const)('%i page(s): the page follows the finger and turns on release, both ways', async (pages) => {
+      const { r } = await mount(pages);
+      expect(swipe(r, -400, 600)).toEqual({ base: 0, x: 390 }); // minus the 10 px that made it a swipe
+      settle();
+      expect(visual()).toEqual({ base: 0, x: pitch() });
+      expect(pos(r).column).toBe(1);
+      expect(swipe(r, 400, 600).x).toBe(pitch() - 390);
+      settle();
+      expect(pos(r).column).toBe(0);
+    });
+
+    it('a short slow swipe and a cancelled one settle back; a short flick turns', async () => {
+      const { r } = await mount(1);
+      swipe(r, -60, 600);
+      settle();
+      expect(visual()).toEqual({ base: 0, x: 0 });
+      swipe(r, -500, 600, 'pointercancel');
+      settle();
+      expect(visual()).toEqual({ base: 0, x: 0 });
+      swipe(r, -60, 60);
+      settle();
+      expect(pos(r).column).toBe(1);
+    });
+
+    it('its click is not a tap, and at the start of the book the page only gives a little', async () => {
+      const { r } = await mount(1);
+      expect(swipe(r, 400, 600).x).toBeCloseTo(-78);
+      r.scrollElement!.dispatchEvent(Object.assign(new MouseEvent('click', { clientX: 1500, bubbles: true }), { pointerType: 'touch' }));
+      settle();
+      expect(visual()).toEqual({ base: 0, x: 0 });
+      expect(pos(r)).toEqual({ index: 0, column: 0 });
+    });
+
+    it('a vertical move and a selection are left alone', async () => {
+      const { r } = await mount(1);
+      touch(r, 'pointerdown', 900, 400);
+      touch(r, 'pointermove', 880, 450);
+      touch(r, 'pointermove', 500, 450);
+      expect(visual().x).toBe(0);
+      touch(r, 'pointerup', 500, 450);
+      state.selected = true;
+      swipe(r, -400, 600);
+      settle();
+      expect(pos(r).column).toBe(0);
+    });
+  });
+
+  it('wheel: a notch is a page, whatever the cadence and the direction (renderer-paged-3)', async () => {
+    const { r } = await mount(1);
+    await r.goToSectionEdge(1, 'start');
+    const wheel = (dy: number) => r.scrollElement!.dispatchEvent(new WheelEvent('wheel', { deltaY: dy, bubbles: true }));
+    for (const gap of [60, 80, 120, 150]) {
+      const at = pos(r).column;
+      for (const dy of [100, 100, 100, -100]) {
+        now += gap;
+        wheel(dy);
+      }
+      settle();
+      expect(pos(r).column).toBe(at + 2);
+      now += 500;
+    }
   });
 });
 
@@ -585,7 +739,7 @@ describe('two-page filmstrip (t20u #6, ADR-005)', () => {
     expect(pos(r)).toEqual({ index: 0, column: 3 });
   });
 
-  it('reduced motion: instant steps, a held key is one page per press', async () => {
+  it('reduced motion: instant steps; a held key repeats them (renderer-paged-9)', async () => {
     reduced = true;
     const { r } = await mount(2);
     const scroller = new SmoothScroller(r, undefined, undefined, true);
@@ -597,6 +751,10 @@ describe('two-page filmstrip (t20u #6, ADR-005)', () => {
     expect(pos(r)).toEqual({ index: 0, column: 1 });
     r.page(1);
     expect(visual().x).toBe(2 * pitch());
+    scroller.press(1);
+    for (let k = 0; k < 46; k++) frame(); // 736 ms: the press, and repeats at 512 and 720 ms
+    scroller.release(1);
+    expect(visual().x).toBe(5 * pitch());
   });
 
   it('wheel: one notch = one page; a continuous stream moves continuously and settles on a page', async () => {
@@ -953,4 +1111,94 @@ it('takes page gap from CompiledStyle on mount and live style changes', async ()
   expect(state.frames.geometry.gapPx).toBe(32);
   await r.setStyle({ ...style(), pageGapPx: 64 });
   expect(state.frames.geometry.gapPx).toBe(64);
+});
+
+describe('a section that cannot be shown is a page, not a wall (renderer-paged-1)', () => {
+  beforeEach(() => state.broken.add(2));
+
+  it.each([1, 2] as const)('%i page(s): paging goes over it in both directions', async (pages) => {
+    const { r } = await mount(pages);
+    const seen = new Set<number>();
+    for (let k = 0; k < 60; k++) {
+      r.page(1);
+      settle();
+      seen.add(pos(r).index);
+    }
+    expect([...seen]).toEqual([0, 1, 2, 3]);
+    expect(r.isAtEnd()).toBe(true);
+    for (let k = 0; k < 60; k++) {
+      r.page(-1);
+      settle();
+    }
+    expect(pos(r)).toEqual({ index: 0, column: 0 });
+    expect(state.retries).toEqual([]); // turning pages does not reload it over and over
+  });
+
+  it('a position in it is kept while it cannot be shown, and used by "Try again"', async () => {
+    const at: Locator = { sectionIndex: 2, cfi: null, charOffset: 700, globalCharOffset: null, progress: 0.6, snippet: '' };
+    const { r } = await mount(1, at);
+    expect(pos(r)).toEqual({ index: 2, column: 0 });
+    expect(r.getLocator()).toEqual(at); // saving it must not move the reader to the chapter start
+    const loads: number[] = [];
+    r.on('load', (e) => loads.push(e.index));
+    state.broken.clear();
+    state.hooks.onRetry(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(r.getLocator()).toMatchObject({ sectionIndex: 2, charOffset: 700 });
+  });
+
+  it('its own text is never the position, and a jump to it tries again', async () => {
+    const { r } = await mount(1);
+    await r.goToSectionEdge(2, 'start');
+    expect(r.getLocator()).toMatchObject({ sectionIndex: 2, charOffset: 0, snippet: '', cfi: null });
+    await r.goToSectionEdge(2, 'start');
+    expect(state.retries).toEqual([2]);
+  });
+});
+
+describe('two pages: a last section of one page (renderer-paged-5)', () => {
+  beforeEach(() => {
+    state.docs[3] = makeDoc(3, 1);
+  });
+
+  const lastOnTheRight = (r: PaginatorRenderer) => {
+    expect(pos(r)).toEqual({ index: 2, column: state.frames.columns(2) - 1 });
+    expect(visual()).toEqual({ base: 2, x: (state.frames.columns(2) - 1) * pitch() });
+    expect(r.isAtEnd()).toBe(true);
+    // The position is the section that was asked for, not the page on its left.
+    expect(r.getLocator()).toMatchObject({ sectionIndex: 3, charOffset: 0 });
+  };
+
+  it('Ctrl+End shows it on the right at once; Page Up then goes one page back', async () => {
+    const { r } = await mount(2);
+    await r.goToSectionEdge(3, 'end');
+    lastOnTheRight(r);
+    await r.setStyle(style(DEFAULT_READING_STYLE.font.size + 1));
+    lastOnTheRight(r);
+    const before = pos(r).column;
+    r.page(-1);
+    settle();
+    expect(pos(r)).toEqual(before > 0 ? { index: 2, column: before - 1 } : { index: 1, column: state.frames.columns(1) - 1 });
+  });
+
+  it('is corrected, and reported, when the section before it arrives late', async () => {
+    const { r } = await mount(2);
+    state.lazy.add(2);
+    const mounted = state.frames as unknown as { ensureMounted(i: number, retry?: boolean): Promise<unknown> };
+    const real = mounted.ensureMounted.bind(mounted);
+    let arrive = (): void => {};
+    mounted.ensureMounted = (i, retry) =>
+      i === 2 ? new Promise((done) => (arrive = () => void real(i).then(done))) : real(i, retry);
+    const jump = r.goToSectionEdge(3, 'end');
+    await vi.advanceTimersByTimeAsync(1500);
+    await jump;
+    expect(visual()).toEqual({ base: 3, x: 0 }); // not held up for ever
+    const seen: string[] = [];
+    r.on('relocate', (e) => seen.push(e.reason));
+    arrive();
+    await vi.advanceTimersByTimeAsync(0);
+    state.hooks.onSectionReady({ index: 2, doc: null } as unknown as SectionFrame);
+    lastOnTheRight(r);
+    expect(seen).toEqual(['resize']);
+  });
 });

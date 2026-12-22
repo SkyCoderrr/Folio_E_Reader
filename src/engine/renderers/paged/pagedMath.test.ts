@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { pagedFrameCss } from './pagedCss';
 import {
-  clickZone,
   columnOfX,
   columnsForRight,
+  isWheelNotch,
+  marginZone,
   pagedGeometry,
   pagedKey,
   STEP_MS,
@@ -11,6 +12,8 @@ import {
   wholeLines,
   effectivePages,
   spreadGeometry,
+  swipeTurn,
+  tapZone,
   WheelPager,
 } from './pagedMath';
 
@@ -93,11 +96,71 @@ describe('column bookkeeping', () => {
 });
 
 describe('input', () => {
-  it('click zones: left third back, right third forward, middle nothing', () => {
-    expect(clickZone(10, 0, 900)).toBe(-1);
-    expect(clickZone(450, 0, 900)).toBe(0);
-    expect(clickZone(890, 0, 900)).toBe(1);
-    expect(clickZone(1250, 1000, 300)).toBe(1);
+  it('tap zones: left third back, right third forward, middle nothing', () => {
+    expect(tapZone(10, 0, 900)).toBe(-1);
+    expect(tapZone(450, 0, 900)).toBe(0);
+    expect(tapZone(890, 0, 900)).toBe(1);
+    expect(tapZone(1250, 1000, 300)).toBe(1);
+  });
+
+  it('click zones are the margins, at least 48 px, and say when they reach into the text', () => {
+    const g = { frameLeft: 300, frameW: 600 };
+    expect(marginZone(299, 1200, g)).toEqual({ dir: -1, onText: false });
+    expect(marginZone(300, 1200, g).dir).toBe(0);
+    expect(marginZone(899, 1200, g).dir).toBe(0);
+    expect(marginZone(900, 1200, g)).toEqual({ dir: 1, onText: false });
+    const narrow = { frameLeft: 10, frameW: 460 };
+    expect(marginZone(5, 480, narrow)).toEqual({ dir: -1, onText: false });
+    expect(marginZone(40, 480, narrow)).toEqual({ dir: -1, onText: true });
+    expect(marginZone(60, 480, narrow).dir).toBe(0);
+    expect(marginZone(440, 480, narrow)).toEqual({ dir: 1, onText: true });
+  });
+
+  it('swipes turn by distance or by speed; a flick back takes it back', () => {
+    expect(swipeTurn(-130, 0, 700)).toBe(1);
+    expect(swipeTurn(130, 0, 700)).toBe(-1);
+    expect(swipeTurn(-100, 0, 700)).toBe(0);
+    expect(swipeTurn(-100, 0, 400)).toBe(1); // a fifth of a narrow page
+    expect(swipeTurn(-30, -0.5, 700)).toBe(1);
+    expect(swipeTurn(-300, 0.5, 700)).toBe(0);
+    expect(swipeTurn(0, 0, 700)).toBe(0);
+  });
+
+  it('a notch is a line/page delta, or a sizeable one after a pause', () => {
+    expect(isWheelNotch(16, 1, 5)).toBe(true);
+    expect(isWheelNotch(100, 0, 60)).toBe(true);
+    expect(isWheelNotch(16.7, 0, 60)).toBe(true); // one line per notch at 200 %
+    expect(isWheelNotch(100, 0, 16)).toBe(false);
+    expect(isWheelNotch(4, 0, 500)).toBe(false);
+  });
+
+  /** Deterministic noise, as on a real touchpad. */
+  const noise = (i: number): number => Math.sin(i * 12.9898) * 3;
+  /** One swipe with inertia: quick rise, long decay, an event every 16 ms. */
+  const swipe = (w: WheelPager, t0: number, ms: number, peak: number, late = -1): number => {
+    const n = Math.round(ms / 16);
+    let turns = 0;
+    let t = t0;
+    for (let i = 0; i < n; i++) {
+      t += i === late ? 60 : 16;
+      const px = peak * Math.min(1, (i + 1) / 5) * Math.exp((-3.5 * i) / n) + noise(i);
+      turns += w.feed(Math.max(1, px), 0, t);
+    }
+    return turns;
+  };
+
+  it('wheel: one touchpad swipe is one page however long its inertia lasts (renderer-paged-4)', () => {
+    for (const ms of [300, 700, 1000, 1300, 2000])
+      for (const peak of [15, 30, 60, 120]) expect(swipe(new WheelPager(), 1000, ms, peak), `${ms} ms, ${peak} px`).toBe(1);
+  });
+
+  it('wheel: a dropped frame inside a swipe is not a new notch', () => {
+    for (const late of [6, 12, 20, 35]) expect(swipe(new WheelPager(), 1000, 1300, 60, late), `frame ${late}`).toBe(1);
+  });
+
+  it('wheel: a second swipe turns a page although the inertia of the first still runs', () => {
+    const w = new WheelPager();
+    expect(swipe(w, 1000, 700, 40) + swipe(w, 1700, 700, 40)).toBe(2);
   });
 
   it('wheel: one notch turns one page; a continuous gesture (inertia) turns only one', () => {

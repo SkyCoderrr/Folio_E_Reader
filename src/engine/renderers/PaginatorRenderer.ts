@@ -15,9 +15,11 @@ import { locatorViewportRect } from './locatorRect';
  * (PRD §10.4 step 2 forbids it) and its turns wait on animation/timers (ADR-004).
  *
  * A page target (smoothScroller's PagedTarget, kind 'paged'): page(±1) steps one page; a key press
- * is holdStart/holdMove/holdEnd (one page per press in paged + 1; continuous motion while held in
- * the filmstrip, also across section boundaries); goToSectionEdge = first/last page(s) of a
- * section. Wheel and click zones (left/right thirds; paged flow only) are handled here.
+ * is holdStart/holdMove/holdEnd (one page per press in paged + 1, repeated by the smoothScroller
+ * while held; continuous motion while held in the filmstrip, also across section boundaries);
+ * goToSectionEdge = first/last page(s) of a section. The wheel, clicks in the margins, taps and
+ * swipes are handled here (paged/pagedPointer.ts). A section that cannot be shown is a page that
+ * says so (paged/placeholderFrame.ts), never a wall.
  */
 import type { Locator } from '@contract/types';
 import type { BookSource } from '../book/BookSource';
@@ -27,9 +29,21 @@ import { forwardCtrlWheel, forwardKey } from './flow/eventForward';
 import { isBookEnd, locatorAttempts, locatorOf, type Anchor, type LocatorBridge } from './flow/flowAnchor';
 import { clamp } from './flow/flowMath';
 import type { SectionFrame } from './flow/sectionFrame';
+import { rangeAtOffset } from './flow/sectionText';
+import { EdgeHints } from './paged/edgeHints';
 import { columnOfTarget, firstVisibleInColumn } from './paged/pagedAnchor';
 import { PagedFrames } from './paged/pagedFrames';
-import { clickZone, DEFAULT_MIN_SPREAD_WIDTH_PX, effectivePages, WheelPager, type PagedGeometry } from './paged/pagedMath';
+import {
+  DEFAULT_MIN_SPREAD_WIDTH_PX,
+  effectivePages,
+  isWheelNotch,
+  marginZone,
+  swipeTurn,
+  tapZone,
+  WheelPager,
+  type PagedGeometry,
+} from './paged/pagedMath';
+import { PagedPointer } from './paged/pagedPointer';
 import { locateColumn, stripBounds, visibleSections, type StripBlock, type StripBounds } from './paged/stripMath';
 import { StripMotion } from './paged/stripMotion';
 import { PinSet, prefersReducedMotion, RendererEmitter, resolveLink } from './rendererParts';
@@ -47,8 +61,6 @@ export interface PaginatorRendererOptions {
   onExternalLink?: (href: string) => void;
   /** Accepted for option parity with FlowRenderer and ignored: pages move whole. */
   pageOverlapLines?: number;
-  /** Left/right-third clicks turn pages (LM-03). Default true; createRenderer: paged flow only. */
-  clickZones?: boolean;
   /** Tests: frame clock for the strip motion, and the reduced-motion source. */
   clock?: FrameClock;
   reducedMotion?: () => boolean;
@@ -72,12 +84,8 @@ const EMPTY: Locator = { sectionIndex: 0, cfi: null, charOffset: 0, globalCharOf
 /** Filmstrip wheel: travel that starts a step, and the quiet time that ends a wheel gesture. */
 const WHEEL_START_PX = 40;
 const WHEEL_QUIET_MS = 160;
-/**
- * Filmstrip wheel: an event after this pause, with at least this travel, is discrete (a mouse-wheel
- * notch: one page each, at any notch size). Touchpads stream an event every frame (8-16 ms).
- */
-const WHEEL_DISCRETE_GAP_MS = 40;
-const WHEEL_DISCRETE_MIN_PX = 20;
+/** Longest a jump to the last page waits for the page beside it. */
+const NEIGHBOUR_WAIT_MS = 1000;
 
 interface Hold {
   dir: 1 | -1;
@@ -112,6 +120,12 @@ export class PaginatorRenderer implements Renderer {
   #sticky: { index: number; range: Range } | null = null;
   /** Range of the last reported position: keeps it in view when its section reflows. */
   #viewAnchor: { index: number; range: Range } | null = null;
+  /** The position asked for in a section that could not be shown: kept, and used by "Try again". */
+  #lost: { index: number; locator: Locator } | null = null;
+  /** A finger is moving the page. */
+  #dragging = false;
+  #pointer: PagedPointer;
+  #hints: EdgeHints | null = null;
   #shownPages: 1 | 2 = 1;
   #lastSize = { w: 0, h: 0 };
   #resizeRaf = 0;
@@ -128,6 +142,16 @@ export class PaginatorRenderer implements Renderer {
       () => this.#settled(),
       o.clock,
     );
+    this.#pointer = new PagedPointer({
+      zoneAt: (x, touch, onWord) => this.#zoneAt(x, touch, onWord),
+      turn: (dir) => this.page(dir),
+      hover: (x) => this.#hover(x),
+      hasSelection: () => this.#frames?.hasSelection() ?? false,
+      clearSelection: () => this.#frames?.clearSelection(),
+      dragStart: () => this.#dragStart(),
+      drag: (dx) => this.#drag(dx),
+      dragEnd: (dx, velocity) => this.#dragEnd(dx, velocity),
+    });
   }
 
   /** Two pages requested: the filmstrip (continuous held motion), also in the one-page fallback. */
@@ -149,10 +173,12 @@ export class PaginatorRenderer implements Renderer {
         onLink: (f, href) => this.#onLink(f, href),
       },
       onSectionReady: (f) => {
-        if (f.doc) this.#events.emit('load', { index: f.index, doc: f.doc });
+        if (f.doc && !frames.isPlaceholder(f.index)) this.#events.emit('load', { index: f.index, doc: f.doc });
+        this.#keepInBounds();
       },
       onReflow: (f) => this.#onReflow(f),
-      onClick: (x) => this.#onClick(x),
+      listen: (f, doc) => this.#pointer.attach(doc, doc, () => f.iframe.getBoundingClientRect().left),
+      onRetry: (i) => this.#retry(i),
     });
     this.#frames = frames;
     this.#shownPages = frames.geometry.cols;
@@ -161,15 +187,17 @@ export class PaginatorRenderer implements Renderer {
     const onWheel = (e: WheelEvent): void => {
       if (!e.ctrlKey) this.#onWheel(e);
     };
-    const onClick = (e: MouseEvent): void => {
-      if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.shiftKey || e.altKey || e.metaKey) return;
-      this.#onClick(e.clientX);
-    };
+    const onLeave = (): void => this.#hover(null);
+    root.style.touchAction = 'pan-y'; // horizontal swipes are page turns
     root.addEventListener('wheel', onWheel, { passive: true });
-    root.addEventListener('click', onClick);
+    root.addEventListener('pointerleave', onLeave);
+    this.#hints = new EdgeHints(root);
+    this.#hints.setColor(css.foreground);
     this.#off.push(
       () => root.removeEventListener('wheel', onWheel),
-      () => root.removeEventListener('click', onClick),
+      () => root.removeEventListener('pointerleave', onLeave),
+      this.#pointer.attach(root, null, () => 0),
+      () => this.#hints?.destroy(),
     );
     this.#lastSize = { w: root.clientWidth, h: root.clientHeight };
     this.#ro = new ResizeObserver(() => this.resize());
@@ -181,6 +209,7 @@ export class PaginatorRenderer implements Renderer {
 
   async setStyle(css: CompiledStyle): Promise<void> {
     this.#style = css;
+    this.#hints?.setColor(css.foreground);
     this.#relayout('style');
   }
 
@@ -225,12 +254,19 @@ export class PaginatorRenderer implements Renderer {
   getLocator(): Locator {
     const frames = this.#frames;
     if (!frames || !this.#style || this.#base < 0) return { ...EMPTY };
-    return locatorOf(frames, this.#anchor(), this.#sizes, this.#opts.locatorBridge, this.isAtEnd());
+    return this.#locatorAt(this.#anchor());
+  }
+
+  #locatorAt(a: Anchor): Locator {
+    const frames = this.#frames!;
+    const lost = this.#lost;
+    if (lost?.index === a.index && frames.isPlaceholder(a.index)) return { ...lost.locator };
+    return locatorOf(frames, a, this.#sizes, this.#opts.locatorBridge, this.isAtEnd());
   }
 
   /**
    * Key press: one page now. True when the view then follows the held key (filmstrip with motion);
-   * paged + 1 and reduced motion turn one page per press.
+   * paged + 1 and reduced motion turn one page per call (the caller repeats it while held).
    */
   holdStart(direction: 1 | -1): boolean {
     if (!this.#frames) return false;
@@ -250,15 +286,19 @@ export class PaginatorRenderer implements Renderer {
     const h = this.#hold;
     if (h?.source !== 'key') return false;
     if (Number.isFinite(px) && Math.sign(px) === h.dir) this.#drive(px);
-    const b = this.#bounds();
-    if (!b) return true;
-    const rest = this.#restColumn(b);
-    return h.dir > 0 ? !(b.atBookEnd && rest >= b.max) : !(b.atBookStart && rest <= b.min);
+    return !this.#bounds() || this.canPage(h.dir);
   }
 
   /** The held key was released (or motion stopped: edge, focus loss): settle on a page. */
   holdEnd(): void {
     if (this.#hold?.source === 'key') this.#endHold();
+  }
+
+  canPage(dir: 1 | -1): boolean {
+    const b = this.#bounds();
+    if (!b) return !!this.#frames && this.#navigating > 0; // between sections: wait
+    const rest = this.#restColumn(b);
+    return dir > 0 ? !(b.atBookEnd && rest >= b.max) : !(b.atBookStart && rest <= b.min);
   }
 
   /** Next/previous page (PgDn/PgUp/Space/arrows left-right, clicks, auto-scroll). Animated. */
@@ -303,6 +343,8 @@ export class PaginatorRenderer implements Renderer {
     this.#base = -1;
     this.#sticky = null;
     this.#viewAnchor = null;
+    this.#lost = null;
+    this.#hints = null;
     this.#events.clear();
     this.#book = null;
   }
@@ -334,10 +376,15 @@ export class PaginatorRenderer implements Renderer {
     const i = clamp(Math.floor(index), 0, n - 1);
     await this.#navigate(
       i,
-      (f) => ({
-        column: edge === 'start' ? 0 : Math.max(0, (this.#frames?.columns(f.index) ?? 1) - this.#cols()),
-        range: null,
-      }),
+      (f) => {
+        const columns = this.#frames?.columns(f.index) ?? 1;
+        if (edge === 'start') return { column: 0, range: null };
+        if (columns >= this.#cols()) return { column: columns - this.#cols(), range: null };
+        // A section shorter than the view: at the book end it sits on the right, and it is still
+        // the position asked for, not the end of the section on the left.
+        const text = f.text();
+        return { column: 0, range: f.doc && text?.total ? rangeAtOffset(f.doc, text, 0) : null };
+      },
       reason,
     );
   }
@@ -365,7 +412,7 @@ export class PaginatorRenderer implements Renderer {
       index: rest.index,
       column: rest.column,
       columns: f.columns(rest.index),
-      sticky: this.#stickyShown(rest.index, rest.column) !== null,
+      sticky: this.#stickyShown(b) !== null,
       moving: this.#motion.active,
     };
   }
@@ -399,6 +446,7 @@ export class PaginatorRenderer implements Renderer {
     if (dir > 0 && from + 1 > b.max && frames.remeasure(b.block.last)) b = this.#bounds()!; // late reflow
     const to = from + dir;
     this.#sticky = null;
+    this.#lost = null;
     if (to > b.max) {
       if (!b.atBookEnd) void this.#navigate(b.block.last + 1, () => ({ column: 0, range: null }), 'scroll');
       return;
@@ -457,6 +505,9 @@ export class PaginatorRenderer implements Renderer {
   #settled(): void {
     if (this.#hold || !this.#frames) return;
     this.#reconcile();
+    this.#keepInBounds();
+    const hint = this.#hints?.shown ?? 0;
+    if (hint !== 0 && !this.canPage(hint)) this.#hints?.show(0); // the book ends here
     this.#emitRelocate('scroll');
   }
 
@@ -486,13 +537,15 @@ export class PaginatorRenderer implements Renderer {
     return s && f?.doc && s.range.startContainer.ownerDocument === f.doc ? s : null;
   }
 
-  /** The sticky target while it is on one of the pages of the view; else null. */
-  #stickyShown(index: number, column: number): { index: number; range: Range } | null {
-    const frames = this.#frames;
+  /** The sticky target while it is on one of the pages of the view (of any section); else null. */
+  #stickyShown(b: StripBounds & { block: StripBlock }): { index: number; range: Range; column: number } | null {
     const s = this.#live(this.#sticky);
-    if (!frames || !s || s.index !== index) return null;
-    const c = columnOfTarget(s.range, frames.geometry);
-    return c !== null && c >= column && c < column + frames.geometry.cols ? s : null;
+    const start = s ? b.block.starts.get(s.index) : undefined;
+    if (!s || start === undefined) return null;
+    const column = columnOfTarget(s.range, this.#g());
+    if (column === null) return null;
+    const offset = start + column - this.#restColumn(b);
+    return offset >= 0 && offset < this.#cols() ? { ...s, column } : null;
   }
 
   /** Locator source: the sticky target, else the first visible character of the left page. */
@@ -501,13 +554,14 @@ export class PaginatorRenderer implements Renderer {
     const style = this.#style!;
     const b = this.#bounds();
     if (!b) return { index: Math.max(0, this.#base), range: null, viewportY: 0, fraction: 0 };
-    const { index, column } = locateColumn(b.block, this.#restColumn(b));
+    const sticky = this.#stickyShown(b);
+    const { index, column } = sticky ?? locateColumn(b.block, this.#restColumn(b));
     const fraction = column / Math.max(1, frames.columns(index));
-    const sticky = this.#stickyShown(index, column);
     if (sticky) return { index, range: sticky.range, viewportY: 0, fraction };
     const f = frames.frameAt(index);
     const text = f?.text();
-    if (!f?.doc || !text) return { index, range: null, viewportY: 0, fraction };
+    // The text of a placeholder is not the book's: no character, only the section.
+    if (!f?.doc || !text || frames.isPlaceholder(index)) return { index, range: null, viewportY: 0, fraction };
     const range = firstVisibleInColumn(f.doc, text, column, frames.geometry, style.lineHeightPx, style.fontSizePx);
     return { index, range, viewportY: 0, fraction };
   }
@@ -547,8 +601,26 @@ export class PaginatorRenderer implements Renderer {
     this.#base = index;
     const b = this.#bounds();
     if (!b) return;
+    // A target after the last inked page (an empty anchor at the end) is on that page.
+    column = Math.min(column, this.#frames!.columns(index) - 1);
     this.#motion.jump(clamp(column, b.min, b.max) * this.#pitch());
     this.#sectionChanged();
+  }
+
+  /**
+   * Sections that arrive later can move the edge of the book under a resting view (a last chapter
+   * of one page belongs on the right): show the page the bounds allow, so that the screen, the
+   * saved position and the next step agree.
+   */
+  #keepInBounds(): void {
+    if (this.#hold || this.#dragging || this.#motion.active || this.#navigating > 0) return;
+    const b = this.#bounds();
+    if (!b) return;
+    const rest = this.#restColumn(b);
+    if (Math.round(this.#motion.target / this.#pitch()) === rest) return;
+    const at = locateColumn(b.block, rest);
+    this.#place(at.index, at.column);
+    this.#emitRelocate('resize');
   }
 
   #emitRelocate(reason: RelocateReason): void {
@@ -556,7 +628,7 @@ export class PaginatorRenderer implements Renderer {
     if (!frames || !this.#style || this.#base < 0) return;
     const a = this.#anchor();
     this.#viewAnchor = a.range ? { index: a.index, range: a.range } : null;
-    const locator = locatorOf(frames, a, this.#sizes, this.#opts.locatorBridge, this.isAtEnd());
+    const locator = this.#locatorAt(a);
     const key = `${locator.sectionIndex}:${locator.charOffset}:${this.#base}:${Math.round(this.#motion.target)}`;
     // A step that did not move (book edge) or a resize that kept the page is not a new position.
     if ((reason === 'resize' || reason === 'scroll') && key === this.#lastKey) return;
@@ -568,9 +640,9 @@ export class PaginatorRenderer implements Renderer {
   #onReflow(f: SectionFrame): void {
     const frames = this.#frames;
     const b = this.#bounds();
-    if (!frames || !b || this.#hold || this.#motion.active) return;
+    if (!frames || !b || this.#hold || this.#dragging || this.#motion.active) return;
     const rest = locateColumn(b.block, this.#restColumn(b));
-    if (f.index !== rest.index) return;
+    if (f.index !== rest.index) return this.#keepInBounds();
     const v = this.#live(this.#sticky) ?? this.#live(this.#viewAnchor);
     const column = v && v.index === f.index ? columnOfTarget(v.range, frames.geometry) : null;
     if (column !== null && column !== rest.column) this.#place(f.index, column);
@@ -588,6 +660,10 @@ export class PaginatorRenderer implements Renderer {
       const r = await this.#navigate(
         a[0],
         (f) => {
+          if (this.#frames?.isPlaceholder(f.index)) {
+            this.#lost = { index: f.index, locator: loc };
+            return { column: 0, range: null };
+          }
           const p = place(f, 0);
           if (!p) return null;
           return { column: p.range ? (columnOfTarget(p.range, this.#g()) ?? 0) : 0, range: p.range };
@@ -602,6 +678,7 @@ export class PaginatorRenderer implements Renderer {
   /**
    * Mount `index` (pinned meanwhile), then show the picked page instantly. 'stale' = superseded.
    * A step across an unloaded section boundary ('scroll') keeps a held key going from the new page.
+   * Every other navigation tries a section that could not be shown again.
    */
   async #navigate(index: number, pick: ColumnPick, reason: RelocateReason = 'goto'): Promise<boolean | 'stale'> {
     const frames = this.#frames;
@@ -610,7 +687,8 @@ export class PaginatorRenderer implements Renderer {
     this.#pins.pin(index, 1);
     this.#navigating++;
     try {
-      const f = await frames.ensureMounted(index);
+      const f = await frames.ensureMounted(index, reason !== 'scroll');
+      if (f && token === this.#nav) await this.#pageBeside(index);
       if (token !== this.#nav || this.#frames !== frames) return 'stale';
       if (!f) return false;
       const p = pick(f);
@@ -628,9 +706,30 @@ export class PaginatorRenderer implements Renderer {
   }
 
   /**
-   * Paged + 1 (and reduced motion): one page per wheel gesture. Filmstrip: a discrete event (a
-   * mouse-wheel notch: line/page delta mode, or >= 20 px after a 40 ms pause) is one page step, so
-   * notches at a normal cadence are a page each (rapid ones: lag cap, no queue). A streaming
+   * Two pages: a last section of one page is shown on the right, so its place depends on the one
+   * before it. If that takes long, the view is placed now and corrected later (#keepInBounds).
+   */
+  async #pageBeside(index: number): Promise<void> {
+    const frames = this.#frames;
+    if (!frames || this.#cols() === 1 || index === 0 || index !== this.sectionCount - 1) return;
+    if (frames.columns(index) > 1 || frames.frameAt(index - 1)) return;
+    this.#pins.pin(index - 1, 1);
+    let timer = 0;
+    try {
+      await Promise.race([
+        frames.ensureMounted(index - 1),
+        new Promise((done) => (timer = window.setTimeout(done, NEIGHBOUR_WAIT_MS))),
+      ]);
+    } finally {
+      window.clearTimeout(timer);
+      this.#pins.pin(index - 1, -1);
+    }
+  }
+
+  /**
+   * Paged + 1 (and reduced motion): one page per wheel notch or touchpad gesture (WheelPager).
+   * Filmstrip: a mouse-wheel notch (isWheelNotch) is one page step, so notches at a normal cadence
+   * are a page each (rapid ones: lag cap, no queue). A streaming
    * gesture (touchpad, fast-spun wheel) moves the strip continuously with the travel (its first
    * event, or its first 40 px, take one page); 160 ms of quiet settles it on a page boundary.
    */
@@ -650,7 +749,7 @@ export class PaginatorRenderer implements Renderer {
     if (dir === 0) return;
     if (this.#hold && this.#hold.dir !== dir) this.#endWheel(); // reversed: settle, start over
     this.#armWheelEnd();
-    if (e.deltaMode !== 0 || (gap > WHEEL_DISCRETE_GAP_MS && Math.abs(px) >= WHEEL_DISCRETE_MIN_PX)) {
+    if (isWheelNotch(px, e.deltaMode, gap)) {
       this.#wheelSum = 0;
       this.#hold = { dir, source: 'wheel' };
       this.#step(dir);
@@ -680,13 +779,61 @@ export class PaginatorRenderer implements Renderer {
     if (this.#hold?.source === 'wheel') this.#endHold();
   }
 
-  /** Click zones (LM-03): left third of the reader = previous, right third = next. */
-  #onClick(clientX: number): void {
-    const root = this.#frames?.root;
-    if (!root || this.#opts.clickZones === false) return;
-    const box = root.getBoundingClientRect();
-    const dir = clickZone(clientX, box.left, box.width);
+  /** Page turn of a click or tap at `clientX` (LM-03): margins for a mouse, thirds for a finger. */
+  #zoneAt(clientX: number, touch: boolean, onWord: () => boolean): -1 | 0 | 1 {
+    const frames = this.#frames;
+    if (!frames) return 0;
+    const box = frames.root.getBoundingClientRect();
+    if (touch) return tapZone(clientX, box.left, box.width);
+    const { dir, onText } = marginZone(clientX - box.left, box.width, frames.geometry);
+    return dir !== 0 && onText && onWord() ? 0 : dir;
+  }
+
+  #hover(clientX: number | null): void {
+    const frames = this.#frames;
+    if (!frames) return;
+    const box = frames.root.getBoundingClientRect();
+    const dir = clientX === null ? 0 : marginZone(clientX - box.left, box.width, frames.geometry).dir;
+    this.#hints?.show(dir !== 0 && this.canPage(dir) ? dir : 0);
+  }
+
+  #dragStart(): boolean {
+    if (!this.#bounds() || this.#navigating > 0) return false;
+    this.#endWheel();
+    if (this.#hold) this.#endHold();
+    this.#motion.finish();
+    this.#dragging = true;
+    return true;
+  }
+
+  /** The page follows the finger; past a page that is not there it only gives a little. */
+  #drag(dx: number): void {
+    const b = this.#bounds();
+    if (!b || this.#motion.active) return; // a key turned the page meanwhile
+    const p = this.#pitch();
+    const x = this.#motion.target - clamp(dx, -p, p);
+    const inside = clamp(x, b.min * p, b.max * p);
+    this.#motion.drag(inside + (x - inside) * 0.2);
+  }
+
+  #dragEnd(dx: number, velocity: number): void {
+    this.#dragging = false;
+    const dir = swipeTurn(dx, velocity, this.#pitch());
     if (dir !== 0) this.page(dir);
+    if (this.#bounds() && !this.#motion.active) this.#motion.to(this.#motion.target, this.#reduced(), this.#pitch());
+  }
+
+  /** "Try again" on a placeholder page. */
+  #retry(index: number): void {
+    const frames = this.#frames;
+    const b = this.#bounds();
+    if (!frames || !b) return;
+    frames.root.parentElement?.focus({ preventScroll: true }); // the button goes away
+    const lost = this.#lost;
+    if (lost?.index === index) void this.#goToLocator(lost.locator, 'goto');
+    // On the right of two pages: load it in place, the view stays where it is.
+    else if (index !== locateColumn(b.block, this.#restColumn(b)).index) void frames.ensureMounted(index, true);
+    else void this.#navigate(index, () => ({ column: 0, range: null }));
   }
 
   #onLink(f: SectionFrame, raw: string): void {

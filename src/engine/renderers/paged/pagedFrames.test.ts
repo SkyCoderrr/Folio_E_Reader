@@ -7,7 +7,7 @@ import { DEFAULT_READING_STYLE } from '../../style/readingStyle';
 import { PagedFrames } from './pagedFrames';
 
 const book = { sections: [] } as unknown as BookSource;
-const hooks = { frame: { onKey: () => {}, onWheel: () => {}, onLink: () => {} }, onSectionReady() {}, onReflow() {}, onClick() {} };
+const hooks = { frame: { onKey: () => {}, onWheel: () => {}, onLink: () => {} }, onSectionReady() {}, onReflow() {}, listen: () => () => {}, onRetry() {} };
 
 describe('PagedFrames backdrop', () => {
   for (const cols of [1, 2] as const) {

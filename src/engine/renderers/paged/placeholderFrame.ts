@@ -5,7 +5,7 @@
  *
  * It has no section text: positions, bookmarks and search must not see the message as the book's.
  */
-import { SectionFrame } from '../flow/sectionFrame';
+import { SectionFrame, type FrameHooks } from '../flow/sectionFrame';
 import type { SectionText } from '../flow/sectionText';
 
 export const RETRY_ATTR = 'data-er-retry';
@@ -39,6 +39,17 @@ const PAGE = `<!DOCTYPE html>
 </div></body></html>`;
 
 export class PlaceholderFrame extends SectionFrame {
+  constructor(index: number, hooks: FrameHooks) {
+    super(index, {
+      ...hooks,
+      // Space and Enter press the focused button here instead of turning the page.
+      onKey: (e) => {
+        const onButton = !!(e.target as Element | null)?.closest?.('button');
+        if (!(onButton && e.type === 'keydown' && (e.code === 'Space' || e.code === 'Enter'))) hooks.onKey(e);
+      },
+    });
+  }
+
   async open(widthPx: number, baseCss: string, styleCss: string): Promise<void> {
     const url = URL.createObjectURL(new Blob([PAGE], { type: 'text/html' }));
     // Unlike a book page it holds a control, which Tab has to reach.
