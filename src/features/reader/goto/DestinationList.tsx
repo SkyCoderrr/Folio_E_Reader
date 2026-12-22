@@ -9,6 +9,8 @@ import styles from './goto.module.css';
 export const ROW_PX = 32;
 /** Rows drawn on each side of the view, so that a quick scroll shows no gaps. */
 const OVERSCAN = 6;
+/** Columns before a match in the chapter of a bookmark, which has the smaller part of the row. */
+const CHAPTER_LEAD = 10;
 
 export interface DestinationListProps {
   id: string;
@@ -53,6 +55,10 @@ export function DestinationList(p: DestinationListProps) {
 
   const first = Math.max(0, Math.floor(top / ROW_PX) - OVERSCAN);
   const last = Math.min(rows.length, Math.ceil((top + height) / ROW_PX) + OVERSCAN);
+  // The active row is always there, also out of sight: the field names it to a screen reader.
+  const drawn = Array.from({ length: Math.max(0, last - first) }, (_, i) => first + i);
+  if (active >= 0 && active < first) drawn.unshift(active);
+  else if (active >= last) drawn.push(active);
   const digits = useMemo(() => String(p.numbers.reduce((max, n) => Math.max(max, n), 0)).length, [p.numbers]);
   return (
     <div
@@ -67,8 +73,8 @@ export function DestinationList(p: DestinationListProps) {
       onMouseDown={(e) => e.preventDefault()} // the cursor stays in the field
     >
       <div style={{ height: rows.length * ROW_PX }} role="presentation">
-        {rows.slice(first, last).map((row, i) => {
-          const at = first + i;
+        {drawn.map((at) => {
+          const row = rows[at]!;
           return (
             <div
               key={at}
@@ -134,7 +140,9 @@ function Row({ row, entry, span, number, around, measured }: RowProps) {
       const level = around ? entry.key.split('.').length - 1 : 0;
       return (
         <>
-          <span className={styles.number}>{number || ''}</span>
+          <span className={styles.number}>
+            <span>{number || ''}</span>
+          </span>
           <span className={styles.label} title={entry.label} dir="auto" style={level ? { paddingInlineStart: level * 12 } : undefined}>
             <Marked text={entry.label} marks={row.marks} />
             {!around && entry.parent && <span className={styles.more}>{entry.parent}</span>}
@@ -148,10 +156,14 @@ function Row({ row, entry, span, number, around, measured }: RowProps) {
       return (
         <>
           <Bookmark size={14} strokeWidth={1.5} className={styles.icon} aria-hidden />
-          <span className={styles.label} title={excerpt || label} dir="auto">
-            {excerpt && <Marked text={excerpt} marks={row.marks} />}
-            <span className={excerpt ? styles.more : undefined}>
-              <Marked text={label} marks={row.labelMarks} />
+          <span className={styles.bookmark} title={excerpt ? `${label}\n${excerpt}` : label}>
+            {excerpt && (
+              <span className={styles.excerpt} dir="auto">
+                <Marked text={excerpt} marks={row.marks} />
+              </span>
+            )}
+            <span className={excerpt ? styles.chapter : styles.excerpt} dir="auto">
+              <Marked text={label} marks={row.labelMarks} lead={excerpt ? CHAPTER_LEAD : undefined} />
             </span>
           </span>
           {measured && <span className={styles.percent}>{bookPercent(progress)}</span>}
@@ -169,8 +181,8 @@ function Row({ row, entry, span, number, around, measured }: RowProps) {
 }
 
 /** The text from a little before its first match, with every match marked. */
-function Marked({ text, marks }: { text: string; marks: readonly Span[] }) {
-  const from = showFrom(text, marks);
+function Marked({ text, marks, lead }: { text: string; marks: readonly Span[]; lead?: number }) {
+  const from = showFrom(text, marks, lead);
   const out: ReactNode[] = from ? ['…'] : [];
   let at = from;
   for (const [start, end] of marks) {

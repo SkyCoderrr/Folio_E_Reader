@@ -34,6 +34,9 @@ interface Props {
 const MOST_ROWS = 8;
 const LEAST_ROWS = 3;
 
+/** Letters and symbols an input method still has to make words of: pinyin, romaji, Bopomofo. */
+const UNFINISHED = /[a-z\p{Script=Bopomofo}]/iu;
+
 /**
  * "Go to": a percentage, a contents number, a bookmark or words of a chapter title. Looking around
  * here moves nothing; the book moves once, on Enter or a click on a row.
@@ -51,6 +54,8 @@ export function GoToForm({ places, progress, onGo, onClose }: Props) {
 
   const index = useMemo(() => contentsIndex(toc), [toc]);
   const numbers = useMemo(() => entryNumbers(spans), [spans]);
+  /** Contents that lead somewhere; without them there are no chapters and numbers to ask for. */
+  const hasContents = numbers.some((n) => n > 0);
   const book = useMemo<GoToBook>(
     () => ({ index, spans, current, bookmarks, entryAt }),
     [index, spans, current, bookmarks, entryAt],
@@ -95,7 +100,7 @@ export function GoToForm({ places, progress, onGo, onClose }: Props) {
     e.preventDefault();
   };
   const onComposition = (e: CompositionEvent<HTMLInputElement>) => {
-    const spelling = e.type !== 'compositionend' && /[a-z]/i.test(e.data);
+    const spelling = e.type !== 'compositionend' && UNFINISHED.test(e.data);
     setBefore((b) => (spelling ? (b ?? { text, untouched }) : null));
   };
 
@@ -113,7 +118,7 @@ export function GoToForm({ places, progress, onGo, onClose }: Props) {
         aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
         aria-invalid={invalid}
         aria-describedby={`${id}-note`}
-        placeholder="Chapter, 37%, #12 or @bookmark"
+        placeholder={hasContents ? 'Chapter, 37%, #12 or @bookmark' : '37% or @bookmark'}
         autoComplete="off"
         spellCheck={false}
         maxLength={200}
@@ -154,7 +159,11 @@ export function GoToForm({ places, progress, onGo, onClose }: Props) {
         </p>
         {found && !nowhere && (
           <p className={styles.hint}>
-            <b>#</b> contents number{'\u2002'}
+            {hasContents && (
+              <>
+                <b>#</b> contents number{'\u2002'}
+              </>
+            )}
             <b>@</b> bookmarks
           </p>
         )}

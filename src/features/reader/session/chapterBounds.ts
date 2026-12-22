@@ -15,7 +15,25 @@ export interface ChapterBounds {
 /** An entry at the top of its section is the whole section's start, whatever comes before its anchor. */
 const edgeOf = (s: TocSpan): ChapterEdge => ({ index: s.start!, href: s.offset > 0 ? s.href : null });
 
-export function chapterBounds(spans: readonly TocSpan[], at: TocPosition, sections: number): ChapterBounds {
+/** About a line: a view this far into a chapter begins with its heading. */
+const OPENING_CHARS = 60;
+
+/**
+ * At the end of the book the view can begin with the last lines of one chapter and hold all of the
+ * next: a short last one, or the right page of a spread. The reader is at the end of the last one
+ * then. Unless the view begins with a heading: they went to that chapter.
+ */
+function placeOf(spans: readonly TocSpan[], at: TocPosition, sections: number): TocPosition {
+  if (at.progress < 1) return at;
+  const { currentKey } = classifyToc(spans, at);
+  const here = spans.find((s) => s.key === currentKey);
+  const start = here ? (here.start === at.sectionIndex ? here.offset : -Infinity) : 0;
+  if ((at.charOffset ?? 0) - start < OPENING_CHARS) return at;
+  return { sectionIndex: sections - 1, charOffset: Infinity, progress: 1 };
+}
+
+export function chapterBounds(spans: readonly TocSpan[], position: TocPosition, sections: number): ChapterBounds {
+  const at = placeOf(spans, position, sections);
   const own = (): ChapterBounds => ({
     start: { index: at.sectionIndex, href: null },
     end: at.sectionIndex + 1 < sections ? { index: at.sectionIndex + 1, href: null } : null,

@@ -164,10 +164,10 @@ const LEAD_COLUMNS = 26;
 const KEEP_COLUMNS = 10;
 
 /** Where to begin showing `text` so that its first mark can be seen; 0 when it can be anyway. */
-export function showFrom(text: string, marks: readonly Span[]): number {
+export function showFrom(text: string, marks: readonly Span[], lead = LEAD_COLUMNS): number {
   const first = marks[0]?.[0] ?? 0;
   const before = [...text.slice(0, first)];
-  if (before.reduce((sum, c) => sum + charWidth(c), 0) <= LEAD_COLUMNS) return 0;
+  if (before.reduce((sum, c) => sum + charWidth(c), 0) <= lead) return 0;
   let from = first;
   for (let columns = 0; before.length && columns < KEEP_COLUMNS; ) {
     const c = before.pop()!;

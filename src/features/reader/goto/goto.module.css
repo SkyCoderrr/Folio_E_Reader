@@ -49,15 +49,17 @@
 }
 .number {
   flex: none;
-  width: var(--number-w);
+  width: calc(var(--number-w) * 1.1); /* room for the current number, which is bold */
   color: var(--text-3);
   font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
   text-align: end;
 }
-/* Where the reader is now, as in the contents. */
+/* Where the reader is now, as in the contents. The column is measured in its own weight. */
 .row[aria-current] .number {
   color: var(--accent-text);
+}
+.row[aria-current] .number > span {
   font-weight: var(--fw-strong);
 }
 .label {
@@ -73,6 +75,27 @@
 }
 .more {
   margin-inline-start: var(--space-2);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+}
+/* What the page says, then the chapter it is in, which keeps a part of the row to itself. */
+.bookmark {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.excerpt,
+.chapter {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chapter {
+  flex: none;
+  max-width: 40%;
   color: var(--text-2);
   font-size: var(--fs-caption);
 }

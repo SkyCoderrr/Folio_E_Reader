@@ -57,20 +57,10 @@ export function defaultExpanded(toc: TocItem[]): Set<string> {
   return s;
 }
 
-/** Keys of the ancestors of the first item whose href matches (so it can be revealed). */
-export function ancestorsOf(toc: TocItem[], href: string | null): string[] {
-  if (!href) return [];
-  const walk = (items: TocItem[], prefix: string, trail: string[]): string[] | null => {
-    for (let i = 0; i < items.length; i++) {
-      const key = `${prefix}${i}`;
-      if (items[i].href === href) return trail;
-      const kids = items[i].subitems ?? [];
-      const r = kids.length ? walk(kids, `${key}.`, [...trail, key]) : null;
-      if (r) return r;
-    }
-    return null;
-  };
-  return walk(toc, '', []) ?? [];
+/** Keys of the rows above row `key` ("2.0.1" → "2", "2.0"), which have to be open to show it. */
+export function ancestorsOf(key: string | null): string[] {
+  const parts = key?.split('.') ?? [];
+  return parts.slice(1).map((_, i) => parts.slice(0, i + 1).join('.'));
 }
 
 // ───────────────────────── reading state (t24u) ─────────────────────────

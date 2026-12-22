@@ -35,7 +35,7 @@ interface ReaderRenderer extends Renderer {
   getSectionIndex(): number;
   goToSectionEdge(index: number, edge: 'start' | 'end'): Promise<void>;
   /** The last page of the chapter between `start` and `end`, the start of the next one. */
-  goToChapterEnd(start: ChapterEdge, end: ChapterEdge): Promise<void>;
+  goToChapterEnd(start: ChapterEdge, end: ChapterEdge | null): Promise<void>;
   /** Pages actually shown (1 below layout.minSpreadWidthPx even when 2 is saved). */
   getEffectivePagesPerView(): 1 | 2;
   /** layout.minSpreadWidthPx changed at runtime (relayout, locator preserved). */

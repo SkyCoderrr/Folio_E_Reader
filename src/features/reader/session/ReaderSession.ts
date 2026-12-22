@@ -51,6 +51,7 @@ import {
   type TocSpan,
 } from '../../toc/tocModel';
 import { TWO_PAGES_TURN } from '../../settings/layoutCopy';
+import { contentsAnchors } from '../../toc/tocOffsets';
 import { ChapterMemory, type ChapterReadApi } from '../../toc/chapterMemory';
 import { sidebarModeFor } from '../../toc/sidebarMode';
 import { sectionChapterLabels } from '../ReaderFooter.labels';
@@ -486,7 +487,7 @@ export class ReaderSession {
       {
         locatorBridge: this.#manifest
           ? createTxtLocatorBridge(this.#manifest)
-          : createLocatorBridge(source.sections.length, () => this.#sectionChars),
+          : createLocatorBridge(source.sections.length, () => this.#sectionChars, contentsAnchors(source)),
         pageOverlapLines: settings.scroll.pageOverlapLines,
         minSpreadWidthPx: settings.layout.minSpreadWidthPx,
       },
@@ -737,12 +738,11 @@ export class ReaderSession {
     const renderer = this.#renderer;
     if (!this.#ready || !renderer) return;
     const { start, end } = chapterBounds(this.#state.spans, renderer.getLocator(), renderer.sectionCount);
-    if (edge === 'end' ? !end : !start.href)
-      return this.#goToEdge(edge === 'end' ? renderer.sectionCount - 1 : start.index, edge);
+    if (edge === 'start' && !start.href) return this.#goToEdge(start.index, 'start');
     this.#scroller?.stop();
     this.#search.cancelStep();
     this.#history.begin(renderer.getLocator());
-    if (edge === 'end') this.#travel(renderer.goToChapterEnd(start, end!), true);
+    if (edge === 'end') this.#travel(renderer.goToChapterEnd(start, end), true);
     else this.#travel(renderer.goTo({ href: start.href! }), false, true);
   }
 

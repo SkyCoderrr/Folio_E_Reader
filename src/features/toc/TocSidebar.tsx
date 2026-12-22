@@ -147,8 +147,8 @@ export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
   );
 });
 
-function reveal(toc: TocItem[], href: string | null, base: Set<string>): Set<string> {
-  const anc = ancestorsOf(toc, href);
+function reveal(key: string | null, base: Set<string>): Set<string> {
+  const anc = ancestorsOf(key);
   return anc.every((k) => base.has(k)) ? base : new Set([...base, ...anc]);
 }
 
@@ -192,20 +192,17 @@ function Contents({
   scroller,
 }: TocSidebarProps & { scroller: RefObject<HTMLElement | null> }) {
   const chapterKeys = useMemo(() => new Map(spans.map((sp) => [sp.key, sp.chapterKey])), [spans]);
-  const currentHref = reading.currentHref;
-  const [exp, setExp] = useState(() => ({
-    toc,
-    href: currentHref,
-    set: reveal(toc, currentHref, defaultExpanded(toc)),
-  }));
+  // By its key, not its address: a part often leads to the same place as its first chapter.
+  const reached = reading.currentKey;
+  const [exp, setExp] = useState(() => ({ toc, reached, set: reveal(reached, defaultExpanded(toc)) }));
   const [active, setActive] = useState<string | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
 
   // Reset expansion when the book changes; reveal the current chapter's ancestors (derived during render).
   let expanded = exp.set;
-  if (exp.toc !== toc || exp.href !== currentHref) {
-    expanded = reveal(toc, currentHref, exp.toc === toc ? exp.set : defaultExpanded(toc));
-    setExp({ toc, href: currentHref, set: expanded });
+  if (exp.toc !== toc || exp.reached !== reached) {
+    expanded = reveal(reached, exp.toc === toc ? exp.set : defaultExpanded(toc));
+    setExp({ toc, reached, set: expanded });
   }
   const setExpanded = (fn: (s: Set<string>) => Set<string>) =>
     setExp((e) => ({ ...e, set: fn(e.set) }));

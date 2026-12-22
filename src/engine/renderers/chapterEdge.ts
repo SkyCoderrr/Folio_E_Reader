@@ -13,6 +13,10 @@ export interface ChapterEdge {
   href: string | null;
 }
 
+/** The section a chapter ends in; `end`: where the next one starts, null at the end of the book. */
+export const endSection = (end: ChapterEdge | null, sections: number): number =>
+  !end ? sections - 1 : end.href ? end.index : end.index - 1;
+
 /** The place in a mounted section a chapter starts at; null when it is the start of the section. */
 export function edgeTarget(book: BookSource | null, edge: ChapterEdge, frame: SectionFrame): Element | Range | null {
   if (!edge.href || !frame.doc) return null;
