@@ -986,9 +986,9 @@ it('shows managed folder failures inline and leaves the confirmation available t
       ) as HTMLElement
     ).click(),
   );
-  expect(container.textContent).toContain('A file could not be read or written.'); // IO_ERROR copy
-  expect(container.textContent).not.toContain('Access denied');
-  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  const alert = document.querySelector('[role="dialog"] [role="alert"]'); // not on the dimmed page
+  expect(alert?.textContent).toContain('A file could not be read or written.'); // IO_ERROR copy
+  expect(document.body.textContent).not.toContain('Access denied');
 });
 
 it('records and resets keybindings through the real Keyboard pane', async () => {

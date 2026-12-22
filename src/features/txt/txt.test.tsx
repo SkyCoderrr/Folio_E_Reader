@@ -270,20 +270,24 @@ it.each(['encoding', 'chapters'] as const)(
     const list = document.createElement('div');
     list.tabIndex = 0;
     document.body.append(list);
-    for (const wait of [0, 1, 10, 60]) {
+    for (const wait of [0, 1, 10, 'late'] as const) {
+      let arrive = () => {};
       list.focus();
       vi.mocked(invoke).mockImplementation((async (cmd: string) => {
         if (cmd !== 'txt_prefs_set') return { count: 1, first20: ['One'] };
-        if (wait) await new Promise((r) => setTimeout(r, wait));
+        if (wait === 'late') await new Promise<void>((r) => (arrive = r));
+        else if (wait) await new Promise((r) => setTimeout(r, wait));
         return saved;
       }) as never);
       await dialog(mode, {});
-      if (wait === 60) {
-        await settle(); // still loading: on the dialog, not on Cancel
+      if (wait === 'late') {
+        await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
+        // Still loading: on the dialog, not on Cancel.
         expect(document.activeElement).toBe(document.querySelector('[role=dialog]'));
+        arrive();
       }
       await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
-      expect(document.activeElement, `after ${wait} ms`).toBe(field());
+      expect(document.activeElement, `after ${wait}`).toBe(field());
       await act(async () => root.render(null));
     }
   },
