@@ -199,6 +199,20 @@
   color: var(--accent);
   fill: currentColor;
 }
+/* Something goes on behind this button: a theme is being edited. */
+.top [data-in-use] {
+  position: relative;
+}
+.top [data-in-use]::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 
 /* Bar buttons (Layout, More): currentColor tints like IconButton, so they suit any theme */
 .textButton,

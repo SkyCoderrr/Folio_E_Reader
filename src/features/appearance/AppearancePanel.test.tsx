@@ -6,7 +6,7 @@ import type { Settings } from '@contract/types';
 import defaults from '../../../contract/settings.defaults.json';
 
 const ipc = vi.hoisted(() => ({ invoke: vi.fn() }));
-const said = vi.hoisted(() => vi.fn());
+const said = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn() }));
 vi.mock('sonner', () => ({ toast: said, Toaster: () => null }));
 vi.mock('../../ipc/commands', () => ({ invoke: ipc.invoke }));
 
@@ -125,9 +125,11 @@ it('validates empty and duplicate names in the theme dialog', async () => {
   await act(async () => save.click());
   const submit = () =>
     [...document.body.querySelectorAll('button')].find((b) => b.textContent === 'Save')!;
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Theme name"]')!;
+  expect(input.value).toBe('Dark (custom)'); // RS-08
+  await type(input, '');
   await act(async () => submit().click());
   expect(document.body.textContent).toContain('Enter a name.');
-  const input = document.querySelector<HTMLInputElement>('input[aria-label="Theme name"]')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(
       input,
@@ -247,4 +249,156 @@ it('says what a theme switch removed: only the colours, or everything', async ()
   await pick('Mine');
   expect(said.mock.lastCall?.[0]).toBe('Switched to Mine. Your unsaved changes were discarded.');
   await pick('Dark');
+});
+
+const byText = (text: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent === text)!;
+const clickText = (text: string) => act(async () => byText(text).click());
+const frame = () => act(async () => void (await new Promise((r) => requestAnimationFrame(r))));
+const nameInput = () => q('[aria-label="Edit theme"] input') as HTMLInputElement;
+/** Opens the menu of "Mine" and presses Edit… there. */
+const editMine = async () => {
+  const more = q('button[aria-label="Mine options"]')!;
+  more.focus();
+  await act(async () => more.click());
+  const items = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
+  expect(items.map((i) => i.textContent)).toEqual(['Edit…', 'Rename…', 'Delete']);
+  await act(async () => items[0]!.click());
+};
+const state = () => useSettings.getState();
+
+it('Edit… in the menu of a saved theme opens its name and its colours; Cancel leads back', async () => {
+  await act(async () => state().patchStyle({ font: { size: 26 } }));
+  await editMine();
+  expect(state().settings.activePresetId).toBe('custom.a');
+  expect(document.activeElement).toBe(nameInput());
+  expect(nameInput().value).toBe('Mine');
+  expect(host.querySelector('section')?.getAttribute('aria-label')).toBe('Colours');
+  expect(said.mock.lastCall?.[0]).toBe(
+    'Editing “Mine”. Your unsaved changes to Dark come back if you cancel before closing Folio.',
+  );
+  await act(async () => state().patchStyle({ colors: { background: '#112233' } }));
+  byText('Cancel').focus();
+  await clickText('Cancel');
+  await frame();
+  expect(state().settings.activePresetId).toBe('builtin.dark');
+  expect(state().settings.styleOverrides).toEqual({ font: { size: 26 } });
+  expect(said.mock.lastCall?.[0]).toBe('Your changes to “Mine” were discarded.');
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Mine options');
+  await act(async () => state().revertPreset());
+});
+
+it('an edit saves with Enter in the name, once the name is free; Escape drops the typed name first', async () => {
+  await editMine();
+  await type(nameInput(), 'Sepia');
+  expect(await press(nameInput(), 'Enter')).toBe(true);
+  expect(q('[role="alert"]')?.textContent).toContain('already exists');
+  expect(document.activeElement).toBe(nameInput());
+  expect(await press(nameInput(), 'Escape')).toBe(true);
+  expect(nameInput().value).toBe('Mine');
+  expect(q('[role="alert"]')).toBeNull();
+  expect(await press(nameInput(), 'Escape')).toBe(false); // the panel's
+  await act(async () => state().patchStyle({ font: { size: 33 } }));
+  await type(nameInput(), 'Large');
+  await press(nameInput(), 'Enter');
+  await frame();
+  expect(state().edit).toBeNull();
+  expect(state().settings.presets[0]).toMatchObject({ name: 'Large', style: { font: { size: 33 } } });
+  expect(state().isModified()).toBe(false);
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Large');
+});
+
+it('a panel closed and opened again still has the edit, and leaves the focus alone', async () => {
+  await editMine();
+  await type(nameInput(), 'Later');
+  (document.activeElement as HTMLElement).blur();
+  await act(async () => root.render(<AppearancePanel open={false} onClose={() => undefined} />));
+  await act(async () => root.render(<AppearancePanel open onClose={() => undefined} />));
+  expect(nameInput().value).toBe('Later');
+  expect(document.activeElement).toBe(document.body);
+  await act(async () => void state().cancelEdit());
+});
+
+it('a change to a saved theme says so, and offers to save it there or as a new theme', async () => {
+  const bar = () => q('[aria-label="Current theme"]')!;
+  await act(async () => q('button[aria-label="Mine"]')!.click());
+  expect(bar().textContent).toBe('MineEdit theme…Save as new…');
+  await act(async () => state().patchStyle({ font: { size: 33 } }));
+  expect(bar().textContent).toBe('MineUnsaved changesSave changesSave as new…Reset changes');
+  await act(async () => q('button[aria-label="Mine"]')!.click()); // already in use: nothing is lost
+  expect(state().effectiveStyle.font.size).toBe(33);
+  await clickText('Save as new…');
+  const input = document.querySelector<HTMLInputElement>('[role="dialog"] input')!;
+  expect(input.value).toBe('Mine 2');
+  await press(input, 'Enter');
+  expect(state().settings.presets.map((p) => [p.name, p.style.font.size])).toEqual([
+    ['Mine', 20],
+    ['Mine 2', 33],
+  ]);
+  await act(async () => state().patchStyle({ font: { size: 34 } }));
+  byText('Save changes').focus();
+  await clickText('Save changes');
+  await frame();
+  expect(state().settings.presets[1]!.style.font.size).toBe(34);
+  expect(document.activeElement?.getAttribute('aria-label')).toBe('Mine 2');
+  await act(async () => q('button[aria-label="Dark"]')!.click());
+});
+
+it('says when the text is hard to read on its background, and only then', async () => {
+  await editMine();
+  const note = () => q('section[aria-label="Colours"] [role="status"]')!.textContent;
+  expect(note()).toBe('');
+  await act(async () =>
+    state().patchStyle({ colors: { background: '#FFFFFF', text: '#777777' } }), // 4.48:1
+  );
+  expect(note()).toContain('4.4:1');
+  await act(async () => state().patchStyle({ colors: { text: '#767676', accent: '#FFFFFE' } })); // 4.54:1
+  expect(note()).toBe('');
+  const links = q('section[aria-label="Colours"]')!.querySelectorAll('[role="status"]')[1]!;
+  expect(links.textContent).toContain('Links are hard to see on this background.');
+  await act(async () => state().patchStyle({ colors: { accent: '#8A4B14' } }));
+  expect(links.textContent).toBe('');
+  await act(async () => void state().cancelEdit());
+});
+
+it('an edit takes the message of an earlier step away: its Undo would end the edit', async () => {
+  await act(async () => q('button[aria-label="Mine"]')!.click());
+  await act(async () => state().patchStyle({ colors: { background: '#FFFFFF' } }));
+  await act(async () => q('button[aria-label="Dark"]')!.click());
+  said.dismiss.mockClear();
+  await editMine();
+  expect(said.dismiss).toHaveBeenCalledWith('theme-switch');
+  expect(state().edit?.id).toBe('custom.a');
+  await act(async () => void state().cancelEdit());
+});
+
+it('a colour typed wrong is not saved over: the edit goes on, at that field', async () => {
+  await editMine();
+  const field = q('input[aria-label="Background"]') as HTMLInputElement;
+  field.focus();
+  await type(field, '#12');
+  byText('Save changes').focus(); // as a press does: the field is left first
+  await act(async () => undefined);
+  await clickText('Save changes');
+  expect(state().edit?.id).toBe('custom.a');
+  expect(document.activeElement).toBe(field);
+  expect(q('[role="alert"]')?.textContent).toContain('valid hex colour');
+  await type(field, '#112233');
+  await press(field, 'Enter');
+  await clickText('Save changes');
+  expect(state().edit).toBeNull();
+  expect(state().settings.presets[0]!.style.colors.background).toBe('#112233');
+  await act(async () => q('button[aria-label="Dark"]')!.click());
+});
+
+it('the second click of a double-click does not press the button that has come into its place', async () => {
+  const second = (text: string) =>
+    act(async () => void byText(text).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })));
+  await editMine();
+  await clickText('Save changes');
+  await second('Edit theme…');
+  expect(state().edit).toBeNull();
+  await second('Save as new…');
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => q('button[aria-label="Dark"]')!.click());
 });

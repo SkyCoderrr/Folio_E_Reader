@@ -172,6 +172,39 @@
   flex: 1;
   min-width: 0;
 }
+/* Only a mark for the code (THEMES_ROOT): the rows are laid out by the group. */
+.look {
+  display: contents;
+}
+.themes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+/* Save and Cancel stay in view while the look is edited below them. */
+.themes[data-editing] {
+  position: sticky;
+  top: calc(1px - var(--space-6)); /* over the pane's own padding, to the line at its edge */
+  z-index: 1;
+  /* as wide as a focus ring around a control that passes under it */
+  margin-inline: calc(var(--space-1) * -1);
+  padding: var(--space-2) var(--space-1);
+  background: var(--surface-0);
+}
+/* A control reached with Tab stops below the bar, not under it. */
+.themes[data-editing] ~ * :is(input, button) {
+  scroll-margin-top: 64px;
+}
+.colours {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+/* Named like the rows around them. */
+.colours [data-field] > :first-child > span:first-child {
+  color: var(--text-1);
+  font-size: var(--fs-body);
+}
 .preview {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -396,6 +429,9 @@
   }
   .pane {
     padding: var(--space-5) var(--space-4);
+  }
+  .themes[data-editing] {
+    top: calc(var(--space-5) * -1);
   }
   .paneInner {
     gap: var(--space-5);

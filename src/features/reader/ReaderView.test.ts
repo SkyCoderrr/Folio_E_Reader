@@ -2592,3 +2592,24 @@ it('what the bar leaves out in a narrow window is in the More menu', async () =>
   expect(hidden).toEqual(['Search in book', 'Appearance']);
   expect(commands.map((c) => c.label)).toEqual(expect.arrayContaining(hidden));
 });
+
+it('the Appearance button says that a theme is being edited, also while the panel is closed', async () => {
+  await open();
+  const { ReaderChrome } = await import('./ReaderChrome');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const marked = () => {
+    const bar = document.createElement('div');
+    bar.innerHTML = renderToStaticMarkup(vi.mocked(ReaderChrome).mock.calls.at(-1)![0].actions);
+    return bar.querySelector('[data-in-use]')?.getAttribute('aria-label');
+  };
+  expect(marked()).toBeUndefined();
+  let id = '';
+  await act(async () => {
+    id = useSettings.getState().saveAsPreset('Evening');
+    useSettings.getState().startEdit(id);
+  });
+  expect(marked()).toBe('Appearance: editing “Evening”');
+  await act(async () => void useSettings.getState().cancelEdit());
+  expect(marked()).toBeUndefined();
+  await act(async () => void useSettings.getState().deletePreset(id));
+});

@@ -113,6 +113,8 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   const pagesSetting = useSettings((s) => s.settings.reader.pagesPerView);
   const marginY = useSettings((s) => s.effectiveStyle.layout.marginY);
   const colors = useSettings((s) => s.effectiveStyle.colors);
+  /** The name of the saved theme being edited: the edit goes on while the panel is closed. */
+  const editing = useSettings((s) => s.edit && s.presetsList.find((p) => p.id === s.edit?.id)?.name);
   const theme = useMemo(
     () => ({ background: colors.background, text: colors.text, accent: colors.accent }),
     [colors.background, colors.text, colors.accent],
@@ -295,8 +297,9 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
           />
         </IconButton>
         <IconButton
-          label="Appearance"
+          label={editing ? `Appearance: editing “${editing}”` : 'Appearance'}
           action="appearance.toggle"
+          data-in-use={editing ? '' : undefined}
           data-in-more=""
           onClick={() => session?.toggleAppearance(false)}
         >
@@ -304,7 +307,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
         </IconButton>
       </>
     ),
-    [session, ready, bookmarked, searchOpen],
+    [session, ready, bookmarked, searchOpen, editing],
   );
   const leading = useMemo(
     () => (

@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react';
 import { useSettings } from '../../state/settingsStore';
 import { useShortcut } from '../../ui/useShortcut';
-import { LineHeight, TextSize } from '../appearance/controls';
+import { ColourRows, LineHeight, TextSize } from '../appearance/controls';
 import { FontPicker } from '../appearance/FontPicker';
+import { ThemeBar } from '../appearance/ThemeBar';
+import { THEMES_ROOT } from '../appearance/themeActions';
 import { Themes } from '../appearance/Themes';
 import { resetStyle, setStyle, useOverridden, useStyleValue } from '../appearance/styleHooks';
 import { Group, Row } from './controls';
@@ -66,22 +68,34 @@ function Preview() {
 /** The Appearance panel's most used controls, so the look can be set before a book is open. */
 export function AppearanceGroup() {
   const key = useShortcut('appearance.toggle');
+  const editing = useSettings((s) => s.edit !== null);
   return (
     <Group title="Appearance">
       <Preview />
-      <Themes />
-      <StyleRow title="Text size" path="font.size">
-        <TextSize bare />
-      </StyleRow>
-      <FontRow title="Latin font" path="font.latin" />
-      <FontRow title="Chinese, Japanese and Korean font" path="font.cjk" cjk />
-      <StyleRow title="Line height" path="text.lineHeight">
-        <LineHeight bare />
-      </StyleRow>
-      <p className={styles.rowHint}>
-        For spacing, margins and single colours, open a book and choose Appearance
-        {key ? ` (${key})` : ''}.
-      </p>
+      <div className={styles.look} {...THEMES_ROOT}>
+        <div className={styles.themes} data-editing={editing || undefined}>
+          {editing ? null : <Themes />}
+          <ThemeBar />
+        </div>
+        {editing ? (
+          <div className={styles.colours}>
+            <ColourRows />
+          </div>
+        ) : null}
+        <StyleRow title="Text size" path="font.size">
+          <TextSize bare />
+        </StyleRow>
+        <FontRow title="Latin font" path="font.latin" />
+        <FontRow title="Chinese, Japanese and Korean font" path="font.cjk" cjk />
+        <StyleRow title="Line height" path="text.lineHeight">
+          <LineHeight bare />
+        </StyleRow>
+        <p className={styles.rowHint}>
+          For {editing ? 'spacing and margins' : 'spacing, margins and single colours'}, open a book
+          and choose Appearance{key ? ` (${key})` : ''}.
+          {editing ? ' The edit stays open until you save or cancel it.' : null}
+        </p>
+      </div>
     </Group>
   );
 }
