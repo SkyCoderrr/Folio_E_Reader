@@ -20,9 +20,26 @@ export function columnWidth(containerPx: number, marginXPx: number, maxLineWidth
   return Math.floor(Math.max(Math.min(containerPx, MIN_COLUMN_PX), w));
 }
 
-/** Chapter separator height: a calm gap with a centred rule, at least 48 px or 3 lines. */
-export function separatorHeight(lineHeightPx: number): number {
-  return Math.round(Math.max(48, 3 * lineHeightPx));
+/** Height of the reader's top bar, which is drawn over the text while it is shown. */
+export const READER_BAR_PX = 40;
+
+/** Space kept above the target of a jump: the vertical margin, and never less than the top bar. */
+export function startInset(marginYPx: number): number {
+  return Math.round(Math.max(READER_BAR_PX, marginYPx));
+}
+
+/**
+ * Chapter separator height: a calm gap with a centred rule, at least 48 px or 3 lines. It holds the
+ * bottom margin of one chapter and the top margin of the next, so a jump to a chapter
+ * (`startInset`) leaves the rule outside the view.
+ */
+export function separatorHeight(lineHeightPx: number, insetPx = 0): number {
+  return Math.round(Math.max(48, 3 * lineHeightPx, 2 * insetPx));
+}
+
+/** Empty space below the book that lets a last section of `lastPx` start at the top of the view. */
+export function tailHeight(viewportPx: number, insetPx: number, lastPx: number, padBottomPx: number): number {
+  return Math.max(0, Math.round(viewportPx - insetPx - lastPx - padBottomPx));
 }
 
 export function clamp(v: number, lo: number, hi: number): number {

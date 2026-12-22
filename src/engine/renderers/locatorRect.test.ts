@@ -109,8 +109,8 @@ it('rejects hidden frames, empty text and unmounted renderers without side effec
 it('uses the column margin rather than the bookmarked character indent', () => {
   const r = rig();
   r.line(680, 30);
-  expect(locatorViewportRect(locator, r.frameAt, r.viewport, undefined, 600)?.marginLeft).toBe(760);
+  expect(locatorViewportRect(locator, r.frameAt, r.viewport, undefined, { pitch: 600, textW: 500 })?.marginLeft).toBe(760);
   r.move(-1040, 100);
   r.line(1280, 30);
-  expect(locatorViewportRect(locator, r.frameAt, r.viewport, undefined, 600)?.marginLeft).toBe(160);
+  expect(locatorViewportRect(locator, r.frameAt, r.viewport, undefined, { pitch: 600, textW: 500 })?.marginLeft).toBe(160);
 });

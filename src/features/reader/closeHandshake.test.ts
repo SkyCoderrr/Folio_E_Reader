@@ -48,7 +48,9 @@ beforeEach(async () => {
         ? [openExample.result.book]
         : args[0] === 'book_open'
           ? openExample.result
-          : null,
+          : args[0] === 'app_take_open_files'
+            ? []
+            : null,
   );
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   location.hash = '';

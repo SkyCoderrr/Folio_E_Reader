@@ -1,0 +1,27 @@
+// @vitest-environment jsdom
+import { expect, it, vi } from 'vitest';
+import { SectionFrame, type FrameHooks } from './sectionFrame';
+
+vi.mock('../../style/bookMarks', async (original) => ({
+  ...(await original<typeof import('../../style/bookMarks')>()),
+  markBookStyle: () => {
+    throw new TypeError('odd markup');
+  },
+}));
+
+it('a chapter whose own style cannot be read is still shown', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const frame = new SectionFrame(0, {} as FrameHooks);
+  const doc = new DOMParser().parseFromString('<p>Text</p>', 'text/html');
+  Object.defineProperty(doc, 'URL', { value: 'blob:chapter' });
+  Object.defineProperty(frame.iframe, 'contentDocument', { value: doc });
+  const loaded = frame.load('about:blank', 700, '', 'p { color: red }');
+  frame.iframe.dispatchEvent(new Event('load'));
+  await expect(loaded).resolves.toBe(doc);
+  expect(doc.getElementById('er-style')!.textContent).toContain('red');
+  expect(warn).toHaveBeenCalledOnce();
+  frame.destroy();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});

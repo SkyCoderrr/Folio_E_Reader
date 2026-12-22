@@ -5,13 +5,22 @@
  */
 import type { BookSource } from '../../book/BookSource';
 import type { CompiledStyle } from '../../style/types';
-import { anchorCorrection, columnWidth, separatorHeight, type AnchorState } from './flowMath';
-import { frameBaseCss } from './frameCss';
+import { failedNotice, NOTICE_HEIGHT_PX } from './failedNotice';
+import {
+  anchorCorrection,
+  columnWidth,
+  separatorHeight,
+  startInset,
+  tailHeight,
+  type AnchorState,
+} from './flowMath';
+import { flowFrameCss } from './frameCss';
 import { HeightEstimator, priorPxPerUnit, rescaleHeight } from './heightEstimator';
 import { SectionFrame, type FrameHooks } from './sectionFrame';
 import { rangeTop } from './sectionText';
 import { SlotLayout } from './slotLayout';
 import { planMounts, type SlotWindow } from './slotWindow';
+import { fitWideContent } from './wideTables';
 
 /** A text position inside a mounted section that must not move on screen when layout changes. */
 export interface TextAnchor {
@@ -25,6 +34,10 @@ export interface FlowSlotsHooks {
   frame: Omit<FrameHooks, 'onContentResize'>;
   onSectionReady(frame: SectionFrame): void;
   onLayoutChanged(): void;
+  /** Layout changes kept the reading position on screen by scrolling from `from` to `to`. */
+  onAnchored?(from: number, to: number): void;
+  /** "Try again" on a chapter that could not be displayed. */
+  onRetry(index: number): void;
   /** false = `overflow-anchor: none`, manual correction only (spike A/B switch, ADR-001). */
   nativeAnchoring: boolean;
 }
@@ -42,6 +55,7 @@ interface Slot {
   frame: SectionFrame | null;
   ready: Promise<SectionFrame | null> | null;
   failed: boolean;
+  notice: HTMLElement | null;
   acquired: boolean;
   domH: number;
 }
@@ -67,6 +81,7 @@ export class FlowSlots {
   #est = new HeightEstimator(1);
   #style: CompiledStyle;
   #colW = 0;
+  #viewH = 0;
   #baseCss = '';
   #lastRatio = 0;
   #unitsPerChar: number;
@@ -127,7 +142,7 @@ export class FlowSlots {
         el.append(sep);
       }
       track.append(el);
-      this.#slots.push({ el, frame: null, ready: null, failed: false, acquired: false, domH: -1 });
+      this.#slots.push({ el, frame: null, ready: null, failed: false, notice: null, acquired: false, domH: -1 });
     }
     sc.append(track);
     host.append(sc);
@@ -177,17 +192,19 @@ export class FlowSlots {
     const vw = sc.clientWidth;
     const vh = sc.clientHeight;
     this.#colW = columnWidth(vw, style.marginXPx, style.maxLineWidthPx);
-    const sep = separatorHeight(style.lineHeightPx);
+    this.#viewH = vh;
+    const sep = separatorHeight(style.lineHeightPx, startInset(style.marginYPx));
     const pad = Math.round(style.marginYPx);
-    this.layout.setGeometry({ padTop: pad, padBottom: pad, separatorPx: sep });
+    this.layout.setGeometry({ ...this.layout.geometry, padTop: pad, padBottom: pad, separatorPx: sep });
     sc.style.background = style.background;
-    this.track.style.padding = `${pad}px 0`;
+    this.track.style.paddingTop = `${pad}px`;
+    this.track.style.setProperty('--er-text', style.foreground);
     this.track.style.setProperty('--er-sep-h', `${sep}px`);
     this.track.style.setProperty(
       '--er-sep-color',
       `color-mix(in srgb, ${style.foreground} 22%, transparent)`,
     );
-    this.#baseCss = frameBaseCss({ mediaMaxHeightPx: vh - 2 * pad });
+    this.#baseCss = flowFrameCss({ mediaMaxHeightPx: vh - 2 * pad });
 
     const oldRatio = this.#est.pxPerUnit;
     this.#est.reset(
@@ -204,14 +221,14 @@ export class FlowSlots {
       f.setWidth(this.#colW);
     }
     for (const f of ready) {
-      const h = f.measure();
+      const h = this.#measure(f);
       this.layout.setContentHeight(f.index, h, true);
       this.#est.observe(f.index, this.sizeOf(f.index), h);
     }
     const newRatio = this.#est.pxPerUnit;
     const minH = this.#minContent();
     for (let i = 0; i < this.#slots.length; i++) {
-      if (this.#slots[i]!.frame?.ready) continue;
+      if (this.#slots[i]!.frame?.ready || this.#slots[i]!.notice) continue;
       const h = this.layout.isMeasured(i)
         ? rescaleHeight(this.layout.contentHeight(i), oldRatio, newRatio, minH)
         : this.#est.estimate(this.sizeOf(i), minH);
@@ -221,7 +238,25 @@ export class FlowSlots {
     this.#writeHeights();
   }
 
+  #measure(f: SectionFrame): number {
+    if (f.doc) fitWideContent(f.doc);
+    return f.measure();
+  }
+
+  /** The empty tail below the book depends on the height of the last section. */
+  #fitTail(): void {
+    const g = this.layout.geometry;
+    const last = this.layout.count - 1;
+    const tailPx =
+      last > 0
+        ? tailHeight(this.#viewH, startInset(this.#style.marginYPx), this.layout.contentHeight(last), g.padBottom)
+        : 0;
+    if (tailPx !== g.tailPx) this.layout.setGeometry({ ...g, tailPx });
+    this.track.style.paddingBottom = `${g.padBottom + tailPx}px`;
+  }
+
   #writeHeights(): void {
+    this.#fitTail();
     for (let i = 0; i < this.#slots.length; i++) {
       const s = this.#slots[i]!;
       const h = this.layout.slotHeight(i);
@@ -254,7 +289,7 @@ export class FlowSlots {
    * Manual-only by default. The optional native A/B mode still corrects only the residual.
    * This runs only on real layout changes, never on animation completion or scroll settle.
    */
-  #commit(changes: Array<{ index: number; h: number }>): void {
+  #commit(changes: Array<{ index: number; h: number }>, learn = true): void {
     const sc = this.scroller;
     const st = sc.scrollTop;
     const a = Math.max(0, this.layout.indexAt(st));
@@ -264,7 +299,7 @@ export class FlowSlots {
     let changed = false;
     for (const c of changes) {
       changed = this.layout.setContentHeight(c.index, c.h, true) || changed;
-      this.#est.observe(c.index, this.sizeOf(c.index), c.h);
+      if (learn) this.#est.observe(c.index, this.sizeOf(c.index), c.h);
     }
     changed = this.#reestimate() || changed;
     if (!changed) return;
@@ -286,21 +321,36 @@ export class FlowSlots {
     this.stats.lastResidualPx = d;
     if (d !== 0) sc.scrollTop = stNow + d;
     if (ta) ta.docY = innerAfter;
+    this.#hooks.onAnchored?.(st, sc.scrollTop);
     this.#hooks.onLayoutChanged();
   }
 
   #onContentResize(f: SectionFrame): void {
     if (!f.ready || this.#slots[f.index]?.frame !== f) return;
-    const h = f.measure();
+    const h = this.#measure(f);
     if (h !== this.layout.contentHeight(f.index) || !this.layout.isMeasured(f.index)) {
       this.#commit([{ index: f.index, h }]);
     }
   }
 
-  /** Resolves with the ready frame, or null if it failed or was unmounted meanwhile. */
+  /** The section could not be displayed: a notice stands in for it. */
+  hasFailed(i: number): boolean {
+    return this.#slots[i]?.failed ?? false;
+  }
+
+  /** Drop the text selection of every mounted section but `except` (each document has its own). */
+  clearSelections(except?: SectionFrame): void {
+    for (const { frame } of this.#slots)
+      if (frame && frame !== except) frame.doc?.getSelection()?.removeAllRanges();
+  }
+
+  /**
+   * Resolves with the ready frame, or null if it failed or was unmounted meanwhile. A section that
+   * failed before is tried again: the reader asked for it.
+   */
   ensureMounted(i: number, maxMounted = 5): Promise<SectionFrame | null> {
     const s = this.#slots[i];
-    if (!s || s.failed) return Promise.resolve(null);
+    if (!s) return Promise.resolve(null);
     if (s.frame?.ready) return Promise.resolve(s.frame);
     if (!s.frame) {
       const mounted = this.mountedIndices().sort((a, b) => Math.abs(b - i) - Math.abs(a - i));
@@ -314,6 +364,9 @@ export class FlowSlots {
     const section = this.#book.sections[i]!;
     const frame = new SectionFrame(i, this.#frameHooks);
     frame.setHeight(this.layout.contentHeight(i));
+    s.failed = false;
+    s.notice?.remove();
+    s.notice = null;
     s.frame = frame;
     s.el.append(frame.iframe);
     const run = async (): Promise<SectionFrame | null> => {
@@ -340,7 +393,7 @@ export class FlowSlots {
       frame.applyCss(this.#baseCss, this.#style.css); // style may have changed while loading
       frame.setWidth(this.#colW);
       frame.show();
-      this.#commit([{ index: i, h: frame.measure() }]);
+      this.#commit([{ index: i, h: this.#measure(frame) }]);
       this.#hooks.onSectionReady(frame);
       return frame;
     };
@@ -354,6 +407,9 @@ export class FlowSlots {
     if (s.frame === frame) {
       s.failed = true;
       this.#unmount(i);
+      s.notice = failedNotice(() => this.#hooks.onRetry(i));
+      s.el.append(s.notice);
+      this.#commit([{ index: i, h: NOTICE_HEIGHT_PX }], false);
     }
     return null;
   }
@@ -380,6 +436,10 @@ export class FlowSlots {
   reconcile(win: SlotWindow, pinned: ReadonlySet<number>, maxMounted: number): void {
     const plan = planMounts(this.mountedIndices(), win, pinned, maxMounted);
     for (const i of plan.unmount) this.#unmount(i);
+    // Out of view, a failure is forgotten: scrolling back tries the section again.
+    this.#slots.forEach((s, i) => {
+      if (s.failed && (i < win.first || i > win.last)) s.failed = false;
+    });
     for (const i of plan.mount) if (!this.#slots[i]!.failed) void this.#mount(i);
   }
 

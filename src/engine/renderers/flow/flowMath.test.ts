@@ -8,6 +8,8 @@ import {
   pageStep,
   ScrollVelocity,
   separatorHeight,
+  startInset,
+  tailHeight,
 } from './flowMath';
 import { SlotLayout } from './slotLayout';
 
@@ -121,5 +123,17 @@ describe('ScrollVelocity', () => {
     v.sample(0, 0);
     expect(v.sample(100, 100)).toBeCloseTo(1000, 6);
     expect(v.sample(100, 1000)).toBe(0);
+  });
+});
+
+describe('jumps', () => {
+  it('clear the top bar and use the vertical margin; the separator has room for both chapters', () => {
+    expect([startInset(0), startInset(40), startInset(150)]).toEqual([40, 40, 150]);
+    expect(separatorHeight(35, 40)).toBe(105);
+    expect(separatorHeight(35, 150)).toBe(300);
+  });
+  it('a short last chapter gets just enough space below it to start at the top', () => {
+    expect(tailHeight(800, 40, 150, 40)).toBe(570);
+    expect(tailHeight(800, 40, 2000, 40)).toBe(0);
   });
 });

@@ -1,22 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { convertFileSrc } from '@tauri-apps/api/core';
 import type { AppInfo, BossKeyStatus, BookRecord } from '@contract/types';
 import { toast } from 'sonner';
 import { loadSettings, flushSettings, useSettings } from '../state/settingsStore';
-import { useLibrary, errorMessage } from '../state/libraryStore';
+import { useLibrary } from '../state/libraryStore';
 import { invoke } from '../ipc/commands';
 import { listen } from '../ipc/events';
 import { ReaderView } from '../features/reader/ReaderView';
-import { LibraryView } from '../features/library/LibraryView';
 import { DropOverlay } from '../features/library/DropOverlay';
 import { Toaster } from '../ui/Toaster';
 import { listenForBookDrops } from './dragDrop';
 import { QuitContext } from './quitContext';
-import { TxtSettingsDialogs, type TxtSettingsTarget } from '../features/txt/TxtSettingsDialogs';
+import { LibraryDialogs, LibraryScreen } from './LibraryScreen';
+import { StartupScreen } from './StartupScreen';
 import { StatsScreen } from './StatsScreen';
 import { SettingsScreen } from './SettingsScreen';
 import { installKeyRouter } from '../engine/input/keyRouter';
-import { statsRange, timeLeftByBook } from './statsModel';
 import { watchKeyboardLayout } from '../engine/input/keyboardLayout';
 import { pauseReading } from '../engine/input/pauseBus';
 import { overlays, useOverlay } from '../state/overlayStore';
@@ -26,12 +24,9 @@ const report = (e: unknown) => {
   console.warn(e);
   toast.error(errorCopy(e)); // #10: user copy, never the backend message
 };
-const coverUrl = (book: BookRecord) => (book.coverPath ? convertFileSrc(book.coverPath) : null);
 export default function MainApp() {
   const [, layoutChanged] = useState(0);
   useEffect(() => watchKeyboardLayout(() => layoutChanged((v) => v + 1)), []);
-  const [timeLeft, setTimeLeft] = useState<Record<string, number>>({});
-  const statsEnabled = useSettings((s) => s.settings.stats.enabled);
   const [statsOpen, setStatsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // #13: Settings is a full-window overlay; Escape closes it through the app router below.
@@ -39,25 +34,29 @@ export default function MainApp() {
   useSettingsNotice(!settingsOpen);
   const [bossStatus, setBossStatus] = useState<BossKeyStatus | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
+  const settingsFrom = useRef<Element | null>(null);
   const openSettings = useCallback(() => {
     pauseReading();
+    if (!document.querySelector('[data-settings-screen]')) settingsFrom.current = document.activeElement;
     setSettingsOpen(true);
   }, []);
-  const [loaded, setLoaded] = useState(false);
-  const [txtTarget, setTxtTarget] = useState<TxtSettingsTarget | null>(null);
-  const library = useLibrary();
-  const { opened, refresh } = library;
+  // The screen below is inert while Settings covers it, so focus goes back only after that.
   useEffect(() => {
-    if (!loaded || opened) return;
-    let disposed = false;
-    if (!statsEnabled) return;
-    void invoke('stats_query', statsRange()).then((result) => {
-      if (!disposed) setTimeLeft(timeLeftByBook(result, library.books));
-    }).catch(report);
-    return () => { disposed = true; };
-  }, [loaded, opened, statsOpen, statsEnabled, library.books]);
+    const from = settingsFrom.current as HTMLElement | null;
+    if (settingsOpen || !from) return;
+    settingsFrom.current = null;
+    if (document.activeElement !== document.body) return;
+    const home = from.isConnected && from !== document.body ? from : null;
+    (home ?? document.querySelector<HTMLElement>('[data-reading-surface], [role="listbox"]'))?.focus({
+      preventScroll: true,
+    });
+  }, [settingsOpen]);
+  const [loaded, setLoaded] = useState(false);
+  const opened = useLibrary((s) => s.opened);
+  const openedData = useLibrary((s) => s.openedData);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
+  const [attempt, setAttempt] = useState(0);
   const saveRef = useRef<(() => Promise<void>) | null>(null);
   const quitting = useRef(false);
   const back = useCallback(() => useLibrary.getState().close(), []);
@@ -82,8 +81,20 @@ export default function MainApp() {
       await invoke('app_quit', {});
     })().catch((e: unknown) => {
       quitting.current = false;
-      setError(errorCopy(e));
+      report(e);
     });
+  }, []);
+  /** A book asked for from outside (Explorer): the screen in front of it goes, an open book is saved. */
+  const openFromOutside = useCallback((book: BookRecord) => {
+    void (async () => {
+      const library = useLibrary.getState();
+      if (library.opened?.id !== book.id) {
+        await saveRef.current?.();
+        await library.open(book.id);
+      }
+      setSettingsOpen(false);
+      setStatsOpen(false);
+    })().catch(report);
   }, []);
   useEffect(() => {
     let disposed = false;
@@ -144,18 +155,21 @@ export default function MainApp() {
       statusChanged(await invoke('boss_get_status', {}));
       const appInfo = await invoke('app_info', {});
       if (!disposed) setInfo(appInfo);
-      if (!disposed) setLoaded(true);
+      if (disposed) return;
+      setLoaded(true);
+      // Files Folio was started with, or is asked to open from now on.
+      const takeFiles = () => void useLibrary.getState().takeOpenFiles(openFromOutside).catch(report);
+      keep(await listen('app://open-files', takeFiles));
+      takeFiles();
     })().catch((e: unknown) => {
-      if (!disposed) setError(errorMessage(e));
+      console.warn('Startup failed', e);
+      if (!disposed) setError(errorCopy(e));
     });
     return () => {
       disposed = true;
       stops.forEach((stop) => stop());
     };
-  }, [quit, back, openSettings]);
-  useEffect(() => {
-    if (loaded && !opened) void refresh().catch(report);
-  }, [loaded, opened, refresh]);
+  }, [quit, back, openSettings, openFromOutside, attempt]);
   useEffect(
     () =>
       installKeyRouter(window, {
@@ -179,7 +193,20 @@ export default function MainApp() {
       }),
     [openSettings, quit],
   );
-  if (!loaded) return <div role="status">{error || 'Loading settings...'}</div>;
+  if (!loaded)
+    return (
+      <>
+        <Toaster />
+        <StartupScreen
+          problem={error}
+          onQuit={quit}
+          onRetry={() => {
+            setError('');
+            setAttempt((n) => n + 1);
+          }}
+        />
+      </>
+    );
   return (
     <QuitContext.Provider value={quit}>
       <Toaster />
@@ -188,17 +215,14 @@ export default function MainApp() {
           <StatsScreen
             onBack={() => setStatsOpen(false)}
             onOpenBook={(id) => {
-              void library
-                .open(id)
-                .then(() => setStatsOpen(false))
-                .catch(report);
+              void useLibrary.getState().open(id).then((ok) => ok && setStatsOpen(false));
             }}
           />
-        ) : library.opened ? (
+        ) : opened ? (
           <ReaderView
-            key={library.opened.id}
-            book={library.opened}
-            openedData={library.openedData ?? undefined}
+            key={opened.id}
+            book={opened}
+            openedData={openedData ?? undefined}
             onBack={back}
             onQuit={quit}
             onSettings={openSettings}
@@ -206,39 +230,7 @@ export default function MainApp() {
             saveRef={saveRef}
           />
         ) : (
-          <LibraryView
-            libraryOffline={info?.libraryOffline}
-            onStats={() => setStatsOpen(true)}
-            onSettings={openSettings}
-            books={library.books}
-            timeLeftMs={statsEnabled ? timeLeft : {}}
-            view={library.view}
-            sort={library.sort}
-            sortDir={library.sortDir}
-            filter={library.filter}
-            formatFilter={library.formatFilter}
-            query={library.query}
-            selection={library.selection}
-            importing={library.importing}
-            coverUrl={coverUrl}
-            onViewChange={library.setView}
-            onSortChange={library.setSort}
-            onFilterChange={library.setFilter}
-            onFormatFilterChange={library.setFormatFilter}
-            onQueryChange={library.setQuery}
-            onSelectionChange={library.setSelection}
-            onEncoding={(bookId) => setTxtTarget({ bookId, mode: 'encoding' })}
-            onChapterDetection={(bookId) => setTxtTarget({ bookId, mode: 'chapters' })}
-            onOpen={(id) => {
-              void library.open(id).catch(report);
-            }}
-            onRemove={(ids) => {
-              void library.remove(ids).catch(report);
-            }}
-            onAddBooks={() => {
-              void library.pickAndImport().catch(report);
-            }}
-          />
+          <LibraryScreen info={info} onStats={() => setStatsOpen(true)} onSettings={openSettings} />
         )}
       </div>
       {settingsOpen && (
@@ -261,14 +253,7 @@ export default function MainApp() {
         </div>
       )}
       <DropOverlay visible={dragging} />
-      {txtTarget && (
-        <TxtSettingsDialogs
-          key={txtTarget.bookId}
-          target={txtTarget}
-          onClose={() => setTxtTarget(null)}
-        />
-      )}
-      {error && <div role="alert">{error}</div>}
+      <LibraryDialogs info={info} />
     </QuitContext.Provider>
   );
 }

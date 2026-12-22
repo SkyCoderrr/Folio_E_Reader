@@ -53,6 +53,25 @@ export function normalizeEpubCss(css: string, viewport: { width: number; height:
     .replace(/(\d*\.?\d+)vh\b/gi, (_, n: string) => `${(Number(n) * viewport.height) / 100}px`);
 }
 
+/**
+ * Resolves HTML entities such as &nbsp; in a package file. XML defines only five names, so the
+ * parser would otherwise reject the whole book over one in its description. Rust's import
+ * reads them the same way: a name nobody knows becomes a space.
+ */
+export function resolveNamedEntities(xml: string): string {
+  if (xml.includes('<!ENTITY')) return xml;
+  return xml.replace(/&(?!(?:amp|lt|gt|quot|apos);)[A-Za-z][A-Za-z0-9]*;/g, (entity) => {
+    const text =
+      new DOMParser().parseFromString(entity, 'text/html').documentElement.textContent ?? '';
+    // Numeric references stay escaped, whatever character the name stood for.
+    // The HTML parser also reads known prefixes, turning &notes; into "¬es;".
+    return text.length > 1 && text.endsWith(';')
+      ? ' '
+      : Array.from(text, (character) => `&#${character.codePointAt(0)};`).join('');
+  });
+}
+const PACKAGE_FILE = /^META-INF\/container\.xml$|\.(?:opf|ncx)$/i;
+
 /** Reflowable EPUB adapter. URL input is normally a Tauri convertFileSrc asset URL. */
 export async function epubSource(
   input: File | Blob | string | URL,
@@ -73,7 +92,10 @@ export async function epubSource(
     const entries: ZipEntry[] = await reader.getEntries();
     const files = new Map(entries.map((entry) => [entry.filename, entry]));
     book = await new EPUB({
-      loadText: (name: string) => files.get(name)?.getData(new TextWriter()) ?? null,
+      loadText: async (name: string) => {
+        const text = (await files.get(name)?.getData(new TextWriter())) as string | undefined;
+        return text && PACKAGE_FILE.test(name) ? resolveNamedEntities(text) : (text ?? null);
+      },
       loadBlob: (name: string, type?: string) =>
         files.get(name)?.getData(new BlobWriter(type)) ?? null,
       getSize: (name: string) => files.get(name)?.uncompressedSize ?? 0,
