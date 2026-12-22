@@ -7,6 +7,7 @@
  */
 import { SectionFrame, type FrameHooks } from '../flow/sectionFrame';
 import type { SectionText } from '../flow/sectionText';
+import type { CompiledStyle } from '../../style/types';
 
 export const RETRY_ATTR = 'data-er-retry';
 
@@ -24,7 +25,7 @@ const PAGE = `<!DOCTYPE html>
   font-family: 'Segoe UI Variable Text', 'Segoe UI', 'Microsoft YaHei UI', system-ui, sans-serif !important;
 }
 #er-missing #er-title { font-size: 18px !important; line-height: 24px !important; font-weight: 600 !important; }
-#er-missing #er-help { max-width: 380px; margin-top: 8px !important; font-size: 14px !important; line-height: 20px !important; opacity: 0.75; }
+#er-missing #er-help { max-width: 380px; margin-top: 8px !important; font-size: 14px !important; line-height: 20px !important; }
 #er-missing button {
   height: 32px; margin-top: 20px !important; padding: 0 16px; font-size: 14px; line-height: 20px; font-weight: 400;
   border: 1px solid color-mix(in srgb, currentColor 30%, transparent) !important; border-radius: 6px;
@@ -38,6 +39,15 @@ const PAGE = `<!DOCTYPE html>
 <p id="er-help">Its file may be missing from the book or damaged. Turn the page to keep reading, or try again.</p>
 <button type="button" ${RETRY_ATTR}="">Try again</button>
 </div></body></html>`;
+
+/**
+ * The reading style with the message in colours that are readable on any theme. The ids are repeated
+ * to outweigh the reading style's own text colour.
+ */
+export const placeholderCss = ({ css, notice }: CompiledStyle): string => `${css}
+${'#er-missing'.repeat(3)} :is(p, button) { color: ${notice.text} !important; }
+${'#er-missing'.repeat(3)} #er-help { color: ${notice.quiet} !important; }
+`;
 
 export class PlaceholderFrame extends SectionFrame {
   #loading = false;

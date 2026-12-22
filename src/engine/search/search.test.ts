@@ -296,22 +296,23 @@ describe('paintSearchHits', () => {
     vi.stubGlobal('Highlight', FakeHighlight);
     vi.stubGlobal('CSS', { highlights });
     const text = () => [...highlights].map(([k, h]) => [k, h.ranges.map(String)]);
+    const colors = { current: 'gold', others: 'khaki', underline: 'gold' };
     const others = [
       { charOffset: 4, length: 3 },
       { charOffset: 14, length: 3 },
     ];
-    expect(paintSearchHits(document, { current: others[0]!, others, color: 'gold' })).toBe(true);
+    expect(paintSearchHits(document, { current: others[0]!, others, colors })).toBe(true);
     expect(text()).toEqual([
       ['folio-search-other', ['two']],
       ['folio-search-current', ['two']],
     ]);
-    paintSearchHits(document, { current: { charOffset: 2, length: 7 }, color: 'gold' });
+    paintSearchHits(document, { current: { charOffset: 2, length: 7 }, colors });
     expect(text()).toEqual([['folio-search-current', ['e two t']]]);
     expect(document.querySelectorAll('#er-search')).toHaveLength(1);
     clearSearchHits(document);
     expect(highlights.size).toBe(0);
     expect(document.querySelector('#er-search')).toBeNull();
     vi.unstubAllGlobals();
-    expect(paintSearchHits(document, { current: others[0]!, color: 'gold' })).toBe(false);
+    expect(paintSearchHits(document, { current: others[0]!, colors })).toBe(false);
   });
 });

@@ -1735,13 +1735,18 @@ it('exposes toolbar pinning and auto-scroll through More with live shortcuts', a
   await act(async () => button('Stop auto-scroll').click());
   expect(button('Start auto-scroll')).toBeTruthy();
 });
-it('limits the preset accent to the margin bookmark layer', async () => {
+it('the interface follows the theme of the open book, and the marks on the page are kept visible on it', async () => {
   await open();
-  await act(async () => useSettings.getState().patchStyle({ colors: { accent: '#123456' } }));
+  const html = document.documentElement;
+  const token = (name: string) => html.style.getPropertyValue(name);
+  await act(async () => useSettings.getState().patchStyle({ colors: { background: '#FFFFFF', text: '#101010', accent: '#FFFF00' } }));
+  expect(token('color-scheme')).toBe('light');
+  expect(token('--page-bg')).toBe('#ffffff');
+  expect(token('--page-accent')).not.toBe('#ffff00'); // yellow on white
   const layer = container.querySelector<HTMLElement>('[data-bookmark-marks]')!;
-  expect(layer.style.getPropertyValue('--accent')).toBe('#123456');
-  expect(layer.parentElement?.style.getPropertyValue('--accent')).toBe('');
-  expect(container.querySelector<HTMLElement>('.reader-mount')?.style.getPropertyValue('--accent')).toBe('');
+  expect(layer.style.getPropertyValue('--accent')).toBe('var(--page-accent)');
+  await act(async () => useSettings.getState().patchStyle({ colors: { background: '#101010', text: '#EEEEEE' } }));
+  expect(token('color-scheme')).toBe('dark');
 });
 it('does not register the saved sidebar after disposal during settings load', async () => {
   const { ReaderSession } = await import('./session/ReaderSession');

@@ -361,7 +361,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
         !sidebarOpen &&
         !appearanceOpen &&
         !txtMode &&
-        <div data-bookmark-marks="" style={{ '--accent': colors.accent } as CSSProperties}>
+        <div data-bookmark-marks="" style={{ '--accent': 'var(--page-accent)' } as CSSProperties}>
           {state.marks.map((mark) => (
             <div key={mark.id} style={{ position: 'absolute', left: mark.left, top: mark.top }}>
               <BookmarkMark onClick={() => session?.deleteBookmark(mark.id)} />

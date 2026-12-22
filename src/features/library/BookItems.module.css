@@ -74,7 +74,7 @@
   font-variant-numeric: tabular-nums;
 }
 .new {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: var(--fw-strong);
 }
 .finished {
@@ -86,7 +86,10 @@
   color: var(--accent);
 }
 .missing {
-  color: var(--danger);
+  color: var(--danger-text);
+}
+.item[aria-selected='true'] .missing {
+  color: var(--text-1);
 }
 .more {
   display: inline-grid;

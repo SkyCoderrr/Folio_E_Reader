@@ -16,15 +16,16 @@
   transition: background-color var(--dur-hover) ease;
 }
 .percent:focus-visible {
-  outline-color: var(--chrome-accent);
   outline-offset: 0;
 }
 .percent[data-popup-open] {
-  background: var(--chrome-border);
+  background: var(--active-tint);
+  color: var(--text-1);
 }
 @media (hover: hover) and (pointer: fine) {
   .percent:hover {
-    background: var(--chrome-border);
+    background: var(--active-tint);
+    color: var(--text-1);
   }
 }
 .form {

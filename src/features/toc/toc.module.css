@@ -11,9 +11,9 @@
   display: flex;
   flex-direction: column;
   width: var(--sidebar-width);
-  background: var(--chrome-bg, var(--surface-1));
-  color: var(--chrome-text-2, var(--text-2));
-  border-inline-end: 1px solid var(--chrome-border, var(--border));
+  background: var(--surface-1);
+  color: var(--text-2);
+  border-inline-end: 1px solid var(--border);
   font-family: var(--font-ui);
   font-size: var(--fs-body);
   opacity: 0;
@@ -65,7 +65,7 @@
   flex: none;
   gap: var(--space-2);
   padding: var(--space-1) var(--space-4) 0;
-  border-block-end: 1px solid var(--chrome-border, var(--border));
+  border-block-end: 1px solid var(--border);
 }
 .tab {
   height: 36px;
@@ -73,18 +73,18 @@
   border: 0;
   border-block-end: 2px solid transparent;
   background: none;
-  color: var(--chrome-text-2, var(--text-2));
+  color: var(--text-2);
   font: inherit;
   cursor: default;
   transition: color 120ms ease;
 }
 @media (hover: hover) and (pointer: fine) {
   .tab:hover {
-    color: var(--chrome-text-1, var(--text-1));
+    color: var(--text-1);
   }
 }
 .tab[aria-selected='true'] {
-  color: var(--chrome-text-1, var(--text-1));
+  color: var(--text-1);
   font-weight: var(--fw-strong);
   border-block-end-color: var(--accent);
 }
@@ -104,10 +104,7 @@
   padding: var(--space-2) 0 calc(var(--reader-footer-h) + var(--space-3));
   /* a row reached with the arrow keys is not scrolled to behind that footer */
   scroll-padding-block: var(--space-2) calc(var(--reader-footer-h) + var(--space-3));
-  /* thin, theme-tinted thumb (works on light and sepia presets too) */
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--chrome-text-2, var(--text-2)) 30%, transparent)
-    transparent;
 }
 
 /* The search panel scrolls its own list. */
@@ -151,10 +148,10 @@
 }
 .item[data-current='true'] {
   background: var(--accent-tint);
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: var(--fw-strong);
 }
-/* t28u: visited chapters are clearly dimmer (~47% of the unread luminance, >= 3:1 on the sidebar) */
+/* t28u: visited chapters are clearly quieter than unread ones, and still readable text */
 .item[data-read='true'] {
   color: var(--toc-read);
 }
@@ -173,7 +170,7 @@
   padding-block: 6px;
   font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .item[data-current='true'] .label {
   flex: 0 1 auto;
@@ -190,7 +187,7 @@
   width: 16px;
   height: 16px;
   margin-block-start: 8px;
-  color: var(--chrome-text-3, var(--text-3));
+  color: var(--text-3);
 }
 /* Long Gutenberg labels ("I hope Mr. Bingley will like it. CHAPTER II.") clamp to 2 lines. */
 .label {
@@ -210,12 +207,12 @@
 }
 .emptyTitle {
   margin: 0 0 var(--space-1);
-  color: var(--chrome-text-1, var(--text-1));
+  color: var(--text-1);
   font-weight: var(--fw-strong);
 }
 .emptyHint {
   margin: 0;
-  color: var(--chrome-text-3, var(--text-3));
+  color: var(--text-3);
 }
 
 .bmList {
@@ -252,13 +249,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--chrome-text-1, var(--text-1));
+  color: var(--text-1);
   font-weight: var(--fw-strong);
 }
 .bmPct {
   font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
-  color: var(--chrome-text-3, var(--text-3));
+  color: var(--text-3);
 }
 .bmExcerpt {
   display: -webkit-box;
@@ -268,7 +265,7 @@
 }
 .bmDate {
   font-size: var(--fs-caption);
-  color: var(--chrome-text-3, var(--text-3));
+  color: var(--text-3);
 }
 .bmDelete {
   position: absolute;
@@ -281,8 +278,8 @@
   height: 28px;
   border: 0;
   border-radius: var(--radius-sm);
-  background: var(--chrome-bg, var(--surface-1));
-  color: var(--chrome-text-2, var(--text-2));
+  background: var(--surface-1);
+  color: var(--text-2);
   cursor: pointer;
   opacity: 0;
   transition: opacity 120ms ease;

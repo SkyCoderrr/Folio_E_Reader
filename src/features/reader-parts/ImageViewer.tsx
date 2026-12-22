@@ -5,7 +5,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
@@ -38,9 +37,6 @@ export interface ImageViewerProps {
   /** null = closed. */
   image: ViewerImage | null;
   onClose: () => void;
-  /** Reading background and text colour, so pictures look as they do on the page. */
-  background?: string;
-  foreground?: string;
   /** Where focus goes on close: the reading surface. */
   focusHome?: () => HTMLElement | null;
 }
@@ -58,8 +54,6 @@ const TOOLBAR_PX = 68;
 export function ImageViewer({
   image: current,
   onClose,
-  background,
-  foreground,
   focusHome,
 }: ImageViewerProps) {
   const open = current !== null;
@@ -79,7 +73,6 @@ export function ImageViewer({
             image={image}
             onClose={onClose}
             focusHome={focusHome}
-            style={{ '--viewer-bg': background, '--viewer-fg': foreground } as CSSProperties}
           />
         )}
       </Dialog.Portal>
@@ -91,8 +84,7 @@ function Viewer({
   image,
   onClose,
   focusHome,
-  style,
-}: Pick<ImageViewerProps, 'onClose' | 'focusHome'> & { image: ViewerImage; style: CSSProperties }) {
+}: Pick<ImageViewerProps, 'onClose' | 'focusHome'> & { image: ViewerImage }) {
   /** Has the focus from the start and hears every key, also those of the toolbar buttons. */
   const popup = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -228,7 +220,6 @@ function Viewer({
     <Dialog.Popup
       ref={popup}
       className={styles.viewer}
-      style={style}
       aria-label={image.alt ? `Picture: ${image.alt}` : 'Picture'}
       initialFocus={popup}
       finalFocus={() => focusHomeOnClose(popup.current, focusHome)}

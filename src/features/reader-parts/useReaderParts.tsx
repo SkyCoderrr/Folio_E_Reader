@@ -201,8 +201,6 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
         <ReaderContextMenu at={context} items={items} onClose={close} focusHome={focusHome} />
         <ImageViewer
           image={open?.kind === 'image' ? open.image : null}
-          background={theme.background}
-          foreground={theme.text}
           onClose={close}
           focusHome={focusHome}
         />

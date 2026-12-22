@@ -41,14 +41,14 @@
 }
 @media (hover: hover) and (pointer: fine) {
   .primary:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--accent) 88%, var(--text-1));
+    background: var(--accent-hover);
   }
   .secondary:hover:not(:disabled),
   .ghost:hover:not(:disabled) {
     background: var(--active-tint);
   }
   .danger:hover:not(:disabled) {
-    background: color-mix(in srgb, var(--danger) 88%, var(--text-1));
+    background: var(--danger-hover);
   }
 }
 
@@ -103,7 +103,7 @@
 }
 .fieldError {
   margin: var(--space-1) 0 0;
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
 }
@@ -141,7 +141,7 @@
   height: 16px;
   border-radius: 50%;
   background: var(--text-1);
-  box-shadow: 0 1px 4px rgb(0 0 0 / 0.5);
+  box-shadow: 0 1px 4px var(--scrim);
   transition: transform var(--dur-press) var(--ease-out);
 }
 .thumb:active {
@@ -248,7 +248,8 @@
 }
 /* It cannot be changed, but which one applies must still be readable. */
 .segmented[data-disabled] > .seg[data-pressed] {
-  opacity: 0.75;
+  opacity: 1;
+  color: var(--text-2);
 }
 @media (hover: hover) and (pointer: fine) {
   .seg:hover:not([data-pressed], :disabled) {
@@ -306,10 +307,10 @@
   background: var(--active-tint);
 }
 .item[data-selected] {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 .itemDanger {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 .itemDanger[data-highlighted] {
   background: var(--danger-tint);
@@ -319,6 +320,9 @@
   padding-left: var(--space-6);
   color: var(--text-3);
   font-size: var(--fs-caption);
+}
+.item[data-highlighted] > .shortcut {
+  color: var(--text-2);
 }
 .sep {
   height: 1px;

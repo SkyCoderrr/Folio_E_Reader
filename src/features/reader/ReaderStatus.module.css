@@ -1,4 +1,4 @@
-/* In the page's own colours: the opening line follows the theme, the failure card is app chrome. */
+/* The opening line stands on the page itself, the failure on a card. */
 .center {
   position: absolute;
   inset: var(--titlebar-h) 0 0;
@@ -13,10 +13,16 @@
 }
 /* The book is laid out underneath while it opens; the half-finished page must not show through. */
 .page {
-  background: var(--reader-bg);
+  background: var(--page-bg);
 }
-.center > :global(button) {
+.page > :global(button) {
   color: inherit;
+}
+@media (hover: hover) and (pointer: fine) {
+  .page > :global(button):hover {
+    background: var(--surface-2);
+    color: var(--text-1);
+  }
 }
 .opening {
   display: flex;
@@ -32,7 +38,7 @@
   overflow-wrap: anywhere;
 }
 .spinner {
-  opacity: 0.7;
+  color: var(--page-text-2);
   animation: turn 1s linear infinite;
 }
 @keyframes turn {

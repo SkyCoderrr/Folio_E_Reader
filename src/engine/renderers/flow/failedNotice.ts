@@ -12,7 +12,7 @@ const CSS = `
 }
 .er-missing p { margin: 0; }
 .er-missing-title { font-size: 18px; line-height: 24px; font-weight: 600; }
-.er-missing-help { max-width: 380px; margin-top: 8px !important; font-size: 14px; line-height: 20px; opacity: 0.75; }
+.er-missing-help { max-width: 380px; margin-top: 8px !important; font-size: 14px; line-height: 20px; color: var(--er-text-2); }
 .er-missing button {
   height: 32px; margin-top: 20px; padding: 0 16px; font: inherit; font-size: 14px; line-height: 20px;
   color: inherit; background: transparent; border-radius: 6px;

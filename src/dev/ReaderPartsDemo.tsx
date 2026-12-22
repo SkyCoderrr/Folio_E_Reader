@@ -4,22 +4,24 @@ import { epubSource } from '../engine/book/epubSource';
 import { createLocatorBridge } from '../engine/locator';
 import { createRenderer, type ScrollRenderer } from '../engine/renderers/createRenderer';
 import { compileStyle } from '../engine/style/compileStyle';
-import { clearSearchHits, paintSearchHits } from '../engine/search';
+import { BUILTIN_PRESETS } from '../engine/style/readingStyle';
+import { clearSearchHits, paintSearchHits, searchMarks } from '../engine/search';
 import { SearchController } from '../features/search/searchController';
 import { showHit } from '../features/search/showHit';
 import { SearchPanel } from '../features/search/SearchPanel';
 import { useReaderParts } from '../features/reader-parts/useReaderParts';
 import { useSettings } from '../state/settingsStore';
 import { Button, Toaster, toast } from '../ui/kit';
+import { useThemeTokens } from '../ui/useThemeTokens';
 import { demoBook } from './readerPartsBook';
 
 const params = new URLSearchParams(location.search);
-const PAPER = { background: 'rgb(244 239 228)', text: 'rgb(43 42 39)', accent: 'rgb(150 86 20)' };
+const PAPER = BUILTIN_PRESETS.find((p) => p.id === 'builtin.sepia')!.style.colors;
 
 /**
  * Dev-only page for the reader parts at #reader-parts: a real renderer, search in a sidebar, and
  * every popup. Flags: ?book=alice|pride-and-prejudice|xiyouji-ch1-3 (default: a small demo book),
- * ?paged, ?light (paper colours).
+ * ?paged, ?light (the Sepia theme).
  */
 export default function ReaderPartsDemo() {
   const host = useRef<HTMLDivElement>(null);
@@ -27,7 +29,7 @@ export default function ReaderPartsDemo() {
   const base = useSettings((s) => s.effectiveStyle);
   const [style] = useState(() =>
     params.has('light')
-      ? { ...base, colors: { ...base.colors, ...PAPER } as typeof base.colors }
+      ? { ...base, colors: PAPER }
       : base,
   );
   const [search, setSearch] = useState<SearchController | null>(null);
@@ -36,7 +38,7 @@ export default function ReaderPartsDemo() {
   const docs = useRef(new Map<number, Document>());
   const idle = useCallback(() => () => undefined, []);
   const state = useSyncExternalStore(search?.subscribe ?? idle, () => search?.getState() ?? null);
-  const accent = style.colors.accent;
+  useThemeTokens(style.colors);
 
   const parts = useReaderParts({
     theme: {
@@ -74,7 +76,7 @@ export default function ReaderPartsDemo() {
         if (!doc.defaultView) mounted.delete(i);
         else {
           const spans = controller?.paintFor(i);
-          if (spans) paintSearchHits(doc, { ...spans, color: accent });
+          if (spans) paintSearchHits(doc, { ...spans, colors: searchMarks(style.colors) });
           else clearSearchHits(doc);
         }
       }
@@ -110,7 +112,7 @@ export default function ReaderPartsDemo() {
       source?.destroy();
       mounted.clear();
     };
-  }, [attach, style, accent]);
+  }, [attach, style]);
 
   return (
     <div style={{ display: 'flex', height: '100vh', background: style.colors.background }}>

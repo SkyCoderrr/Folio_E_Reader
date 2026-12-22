@@ -20,7 +20,7 @@ import { chooseRenderer, createRenderer, type ScrollRenderer } from '../../../en
 import type { GoToTarget, LoadEvent, RelocateReason } from '../../../engine/renderers/Renderer';
 import { isBookEnd } from '../../../engine/renderers/flow/flowAnchor';
 import { measureEpubSections } from '../../../engine/book/epubMeasurements';
-import type { SearchHit } from '../../../engine/search';
+import { searchMarks, type SearchHit } from '../../../engine/search';
 import { compileStyle } from '../../../engine/style/compileStyle';
 import { installKeyRouter, isActivationKey, keyOwner } from '../../../engine/input/keyRouter';
 import type { Scope } from '../../../engine/input/keymap';
@@ -222,7 +222,7 @@ export class ReaderSession {
       open: this.#goToHit,
       position: () => (this.#ready && this.#renderer ? this.#renderer.getLocator() : null),
       sectionChars: () => this.#sectionChars,
-      color: () => useSettings.getState().effectiveStyle.colors.accent,
+      colors: () => searchMarks(useSettings.getState().effectiveStyle.colors),
       changed: (search) => this.#set({ search }),
     });
     this.#tracker.configure(stats.enabled, stats.idleTimeoutSec * 1000);

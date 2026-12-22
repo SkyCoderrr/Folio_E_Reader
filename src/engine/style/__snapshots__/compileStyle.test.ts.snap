@@ -105,6 +105,11 @@ body :where(:lang(zh), :lang(ja), :lang(ko)), body:where(:lang(zh), :lang(ja), :
   "marginXPx": 48,
   "marginYPx": 40,
   "maxLineWidthPx": 720,
+  "notice": {
+    "mark": "#6d6b68",
+    "quiet": "#a6a39c",
+    "text": "#d6d1c7",
+  },
   "pageGapPx": 48,
 }
 `;
@@ -189,6 +194,11 @@ body :where(:lang(zh), :lang(ja), :lang(ko)), body:where(:lang(zh), :lang(ja), :
   "marginXPx": 48,
   "marginYPx": 40,
   "maxLineWidthPx": 720,
+  "notice": {
+    "mark": "#6d6b68",
+    "quiet": "#a6a39c",
+    "text": "#d6d1c7",
+  },
   "pageGapPx": 48,
 }
 `;
@@ -245,6 +255,11 @@ body :where(:lang(zh), :lang(ja), :lang(ko)), body:where(:lang(zh), :lang(ja), :
   "marginXPx": 48,
   "marginYPx": 40,
   "maxLineWidthPx": 720,
+  "notice": {
+    "mark": "#6d6b68",
+    "quiet": "#a6a39c",
+    "text": "#d6d1c7",
+  },
   "pageGapPx": 48,
 }
 `;
@@ -325,6 +340,11 @@ body :where(:lang(zh), :lang(ja), :lang(ko)), body:where(:lang(zh), :lang(ja), :
   "marginXPx": 48,
   "marginYPx": 40,
   "maxLineWidthPx": 720,
+  "notice": {
+    "mark": "#8e8e8b",
+    "quiet": "#555553",
+    "text": "#1e1e1c",
+  },
   "pageGapPx": 48,
 }
 `;
@@ -405,6 +425,11 @@ body :where(:lang(zh), :lang(ja), :lang(ko)), body:where(:lang(zh), :lang(ja), :
   "marginXPx": 48,
   "marginYPx": 40,
   "maxLineWidthPx": 720,
+  "notice": {
+    "mark": "#8e8e8b",
+    "quiet": "#555553",
+    "text": "#1e1e1c",
+  },
   "pageGapPx": 48,
 }
 `;
@@ -457,6 +482,11 @@ body :where(:lang(zh), :lang(ja), :lang(ko)), body:where(:lang(zh), :lang(ja), :
   "marginXPx": 48,
   "marginYPx": 40,
   "maxLineWidthPx": 720,
+  "notice": {
+    "mark": "#8e8e8b",
+    "quiet": "#555553",
+    "text": "#1e1e1c",
+  },
   "pageGapPx": 48,
 }
 `;
@@ -541,6 +571,11 @@ body :where(:lang(zh), :lang(ja), :lang(ko)), body:where(:lang(zh), :lang(ja), :
   "marginXPx": 48,
   "marginYPx": 40,
   "maxLineWidthPx": 720,
+  "notice": {
+    "mark": "#625e58",
+    "quiet": "#817b72",
+    "text": "#8c867c",
+  },
   "pageGapPx": 48,
 }
 `;
@@ -625,6 +660,11 @@ body :where(:lang(zh), :lang(ja), :lang(ko)), body:where(:lang(zh), :lang(ja), :
   "marginXPx": 48,
   "marginYPx": 40,
   "maxLineWidthPx": 720,
+  "notice": {
+    "mark": "#625e58",
+    "quiet": "#817b72",
+    "text": "#8c867c",
+  },
   "pageGapPx": 48,
 }
 `;
@@ -681,6 +721,11 @@ body :where(:lang(zh), :lang(ja), :lang(ko)), body:where(:lang(zh), :lang(ja), :
   "marginXPx": 48,
   "marginYPx": 40,
   "maxLineWidthPx": 720,
+  "notice": {
+    "mark": "#625e58",
+    "quiet": "#817b72",
+    "text": "#8c867c",
+  },
   "pageGapPx": 48,
 }
 `;
@@ -761,6 +806,11 @@ body :where(:lang(zh), :lang(ja), :lang(ko)), body:where(:lang(zh), :lang(ja), :
   "marginXPx": 48,
   "marginYPx": 40,
   "maxLineWidthPx": 720,
+  "notice": {
+    "mark": "#8d8374",
+    "quiet": "#685e50",
+    "text": "#3a2f23",
+  },
   "pageGapPx": 48,
 }
 `;
@@ -841,6 +891,11 @@ body :where(:lang(zh), :lang(ja), :lang(ko)), body:where(:lang(zh), :lang(ja), :
   "marginXPx": 48,
   "marginYPx": 40,
   "maxLineWidthPx": 720,
+  "notice": {
+    "mark": "#8d8374",
+    "quiet": "#685e50",
+    "text": "#3a2f23",
+  },
   "pageGapPx": 48,
 }
 `;
@@ -893,6 +948,11 @@ body :where(:lang(zh), :lang(ja), :lang(ko)), body:where(:lang(zh), :lang(ja), :
   "marginXPx": 48,
   "marginYPx": 40,
   "maxLineWidthPx": 720,
+  "notice": {
+    "mark": "#8d8374",
+    "quiet": "#685e50",
+    "text": "#3a2f23",
+  },
   "pageGapPx": 48,
 }
 `;

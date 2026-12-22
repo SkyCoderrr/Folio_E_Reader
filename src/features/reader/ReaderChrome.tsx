@@ -2,10 +2,8 @@ import {
   memo,
   useEffect,
   useId,
-  useMemo,
   useRef,
   useState,
-  type CSSProperties,
   type ReactNode,
 } from 'react';
 import { flushSync } from 'react-dom';
@@ -23,20 +21,11 @@ import { Menu, type MenuEntry } from '../../ui/Menu';
 import { Popover } from '../../ui/Popover';
 import { Segmented } from '../../ui/Segmented';
 import { useShortcut } from '../../ui/useShortcut';
+import { useThemeTokens, type ReadingColors } from '../../ui/useThemeTokens';
 import { TWO_PAGES_TURN, TWO_PAGES_TURN_ONE } from '../settings/layoutCopy';
-import { chromeColors } from './ReaderChrome.colors';
 import { watchFrames } from './session/frameWatch';
 import styles from './ReaderChrome.module.css';
 import '../../ui/tokens.css';
-
-export interface ReaderTheme {
-  /** Reading-surface background (any CSS colour). Default: Dark preset. */
-  background: string;
-  /** Reading text colour; functional chrome stays dark. Default: Dark preset. */
-  text: string;
-  /** Preset accent for the reading surface; bookmark marks inherit it from their own layer. */
-  accent?: string;
-}
 
 export interface ReaderLayoutControl {
   pagesPerView: 1 | 2;
@@ -63,8 +52,8 @@ interface Props {
   footer?: ReactNode;
   /** t31u: text-only reading-progress readout (e.g. "6/24 · 37%"); shown while the chrome is hidden. */
   readout?: string | null;
-  /** Reading surface + footer follow the preset; other chrome stays dark (UI-02, 2026-11-10). */
-  theme?: ReaderTheme;
+  /** The reading theme; the whole interface follows it while the book is open. Default: Dark. */
+  theme?: ReadingColors;
   /** Set true while one of the bar's menus/popovers is open: keeps the chrome visible. */
   menuOpen?: boolean;
   /** Pinned (H, owned by the key router): the chrome stays visible. */
@@ -272,26 +261,7 @@ export const ReaderChrome = memo(function ReaderChrome({
     onPointerLeave: () => setHovering(false),
   };
 
-  const style = useMemo(() => {
-    if (!theme) return undefined;
-    const vars: Record<string, string> = {
-      '--reader-bg': theme.background,
-      '--reader-fg': theme.text,
-    };
-    return vars as CSSProperties;
-  }, [theme]);
-
-  // Only the footer (inside the reading area) follows the preset; the rest of the chrome stays dark.
-  const footerStyle = useMemo(() => {
-    const c = theme ? chromeColors(theme.background, theme.text) : null;
-    if (!c) return undefined;
-    return {
-      '--chrome-bg': c.bg,
-      '--chrome-text-2': c.text2,
-      '--chrome-border': c.border,
-      ...(theme?.accent ? { '--chrome-accent': theme.accent } : {}),
-    } as CSSProperties;
-  }, [theme]);
+  useThemeTokens(theme);
 
   const barActions =
     actions || layout || commands ? (
@@ -377,7 +347,7 @@ export const ReaderChrome = memo(function ReaderChrome({
     ) : undefined;
 
   return (
-    <div className={styles.frame} style={style} data-pinned={pinned}>
+    <div className={styles.frame} data-pinned={pinned}>
       <main ref={readingRef} className={styles.reading}>{children}</main>
 
       {/* Reveal strip: pointer events inside iframes never reach window listeners. */}
@@ -401,12 +371,12 @@ export const ReaderChrome = memo(function ReaderChrome({
           />
         </div>
         {readout ? (
-          <div className={styles.readout} style={footerStyle} data-testid="footer-readout">
+          <div className={styles.readout} data-testid="footer-readout">
             {readout}
           </div>
         ) : null}
         {footer ? (
-          <footer ref={footRef} className={styles.footer} style={footerStyle} {...sensors}>
+          <footer ref={footRef} className={styles.footer} {...sensors}>
             {footer}
           </footer>
         ) : null}

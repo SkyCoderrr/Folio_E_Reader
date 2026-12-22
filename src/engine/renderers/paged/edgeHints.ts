@@ -7,7 +7,6 @@
 const IDLE_MS = 2000;
 const SIZE_PX = 24;
 const INSET_PX = 12;
-const OPACITY = '0.45';
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /** lucide chevron-left / chevron-right */
 const PATH = { '-1': 'm15 18-6-6 6-6', '1': 'm9 18 6-6-6-6' } as const;
@@ -53,6 +52,7 @@ export class EdgeHints {
     return this.#shown;
   }
 
+  /** Faint, yet an icon that can be seen: CompiledStyle.notice.mark. */
   setColor(color: string): void {
     for (const el of Object.values(this.#els)) el.style.color = color;
   }
@@ -66,8 +66,8 @@ export class EdgeHints {
       this.#els[`${dir}`].style[dir < 0 ? 'left' : 'right'] = `${inset}px`;
     }
     this.#shown = dir;
-    this.#els['-1'].style.opacity = dir === -1 ? OPACITY : '0';
-    this.#els['1'].style.opacity = dir === 1 ? OPACITY : '0';
+    this.#els['-1'].style.opacity = dir === -1 ? '1' : '0';
+    this.#els['1'].style.opacity = dir === 1 ? '1' : '0';
     if (dir !== 0) this.#timer = window.setTimeout(() => this.show(0), IDLE_MS);
   }
 

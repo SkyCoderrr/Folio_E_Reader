@@ -3,8 +3,8 @@
   /* Below the title bar, so the window can still be moved and closed. */
   inset: var(--titlebar-h) 0 0;
   z-index: 60;
-  background: var(--viewer-bg, var(--surface-0));
-  color: var(--viewer-fg, var(--text-1));
+  background: var(--page-bg); /* pictures look as they do on the page */
+  color: var(--page-text);
   transition: opacity var(--dur-dialog-in) var(--ease-out);
 }
 .viewer:focus-visible {

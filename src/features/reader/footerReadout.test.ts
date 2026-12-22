@@ -50,6 +50,6 @@ it('t31u: the readout has no bar styling (text only, no hit-testing)', () => {
 it('t32u: scroll flow runs text under the readout; a page-colour halo keeps it legible (still no fill)', () => {
   const css = readFileSync('src/features/reader/ReaderChrome.module.css', 'utf8');
   const rule = /\n\.readout \{([^}]*)\}/.exec(css)![1];
-  expect(rule).toMatch(/text-shadow:[^;]*var\(--reader-bg\)/);
+  expect(rule).toMatch(/text-shadow:[^;]*var\(--page-bg\)/);
   expect(rule).not.toMatch(/background|box-shadow/);
 });

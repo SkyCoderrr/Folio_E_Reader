@@ -2,6 +2,7 @@
  * Paints search matches in a section document with the CSS Custom Highlight API: no element is
  * inserted, so text offsets, layout and the page's own selection stay untouched.
  */
+import { contrast, farthest, mix, parseHex, readable, toHex } from '../style/color';
 import { buildSectionText, type SectionText } from '../renderers/flow/sectionText';
 import { locateOffset } from '../renderers/flow/textOffsets';
 
@@ -19,8 +20,33 @@ export interface SearchPaint {
   current: TextSpan | null;
   /** Further matches in the section, painted fainter. */
   others?: readonly TextSpan[];
-  /** Any CSS colour that works on the reading background: the theme's accent. */
-  color: string;
+  colors: MarkColors;
+}
+
+/** CSS colours of the marks (searchMarks). */
+export interface MarkColors {
+  current: string;
+  others: string;
+  underline: string;
+}
+
+const CURRENT_TINT = 45;
+/** How much of the text's own contrast a mark may cost, where that contrast is low already. */
+const KEEP = 0.75;
+
+/**
+ * Marks for a reading theme: tints of its accent, which text in its own colour stays readable on.
+ * An accent that is too close to the text or to the page gives a fainter tint, or a clearer one.
+ */
+export function searchMarks(theme: { background: string; text: string; accent: string }): MarkColors {
+  const [page, text, chosen] = [theme.background, theme.text, theme.accent].map(parseHex);
+  if (!page || !text || !chosen) throw new Error('A reading theme has #RRGGBB colours');
+  const accent = readable(chosen, [page], 3, farthest(page));
+  const enough = Math.min(4.5, contrast(text, page) * KEEP);
+  let tint = CURRENT_TINT;
+  while (tint > 10 && contrast(text, mix(page, accent, tint / 100)) < enough) tint--;
+  const at = (percent: number) => `color-mix(in srgb, ${toHex(accent)} ${percent}%, transparent)`;
+  return { current: at(tint), others: at(Math.round(tint / 2)), underline: toHex(accent) };
 }
 
 interface HighlightWindow {
@@ -71,9 +97,9 @@ export function paintSearchHits(
   // Text keeps its own colour: a tint is readable on every theme, a solid block is not. The
   // underline marks the current match without relying on colour alone.
   style.textContent =
-    `::highlight(${OTHERS}) { background-color: color-mix(in srgb, ${paint.color} 22%, transparent); }\n` +
-    `::highlight(${CURRENT}) { background-color: color-mix(in srgb, ${paint.color} 45%, transparent); ` +
-    `text-decoration: underline 2px ${paint.color}; }`;
+    `::highlight(${OTHERS}) { background-color: ${paint.colors.others}; }\n` +
+    `::highlight(${CURRENT}) { background-color: ${paint.colors.current}; ` +
+    `text-decoration: underline 2px ${paint.colors.underline}; }`;
   // First in <head>: the renderers keep their own style elements last.
   (doc.head ?? doc.documentElement).prepend(style);
   return true;

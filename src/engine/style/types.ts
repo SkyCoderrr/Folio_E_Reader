@@ -30,4 +30,9 @@ export interface CompiledStyle {
   background: ColorHex;
   /** Reading text colour; used for host-drawn decorations (chapter separator rule). */
   foreground: ColorHex;
+  /**
+   * What a renderer itself puts on the page, readable whatever the theme: a failed chapter (`text`,
+   * `quiet`) and the page turn hint (`mark`).
+   */
+  notice: { text: ColorHex; quiet: ColorHex; mark: ColorHex };
 }

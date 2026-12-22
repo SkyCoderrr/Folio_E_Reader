@@ -213,7 +213,7 @@
   border-color: var(--danger);
 }
 .error {
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
 }
@@ -343,7 +343,7 @@
   padding: 0 var(--space-2);
   border: 1px dashed var(--accent);
   border-radius: var(--radius-sm);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--fs-caption);
 }
 .notice {
@@ -353,9 +353,12 @@
   flex-wrap: wrap;
   gap: var(--space-2);
   padding: var(--space-1) 0 var(--space-1);
-  color: var(--danger);
+  color: var(--danger-text);
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
+}
+.keyRow[data-recording] .notice {
+  color: var(--text-1);
 }
 .scopeTitle {
   margin: var(--space-4) 0 var(--space-1);

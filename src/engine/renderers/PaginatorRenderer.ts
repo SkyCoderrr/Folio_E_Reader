@@ -201,7 +201,7 @@ export class PaginatorRenderer implements Renderer {
     root.addEventListener('wheel', onWheel, { passive: true });
     root.addEventListener('pointerleave', onLeave);
     this.#hints = new EdgeHints(root);
-    this.#hints.setColor(css.foreground);
+    this.#hints.setColor(css.notice.mark);
     this.#off.push(
       () => root.removeEventListener('wheel', onWheel),
       () => root.removeEventListener('pointerleave', onLeave),
@@ -218,7 +218,7 @@ export class PaginatorRenderer implements Renderer {
 
   async setStyle(css: CompiledStyle): Promise<void> {
     this.#style = css;
-    this.#hints?.setColor(css.foreground);
+    this.#hints?.setColor(css.notice.mark);
     this.#relayout('style');
   }
 

@@ -39,17 +39,16 @@
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
-  color: var(--chrome-accent);
+  color: var(--accent-text);
   font: inherit;
   font-weight: var(--fw-strong);
   cursor: default;
 }
 .end:focus-visible {
-  outline-color: var(--chrome-accent);
   outline-offset: 0;
 }
 @media (hover: hover) and (pointer: fine) {
   .end:hover {
-    background: var(--chrome-border);
+    background: var(--active-tint);
   }
 }

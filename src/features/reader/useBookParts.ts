@@ -15,18 +15,17 @@ export function useBookParts(
 ): ReaderParts {
   const style = useSettings((s) => s.effectiveStyle);
   const sc = useShortcuts();
-  const { background, text, accent } = style.colors;
+  const { text, accent } = style.colors;
   const fontFamily = fontStack(style.font);
   const theme = useMemo(
     () => ({
-      background,
       text,
       accent,
       fontFamily,
       fontSizePx: style.font.size,
       lineHeight: style.text.lineHeight,
     }),
-    [background, text, accent, fontFamily, style.font.size, style.text.lineHeight],
+    [text, accent, fontFamily, style.font.size, style.text.lineHeight],
   );
   return useReaderParts({
     theme,
