@@ -28,6 +28,18 @@
   --caption-close: #c42b1c;
   --caption-close-pressed: rgb(196 43 28 / 0.8);
 
+  /* Generated book covers: muted cloth colours; --text-1 on each is >= 7:1 */
+  --cover-1: #2f3e46;
+  --cover-2: #4a3b32;
+  --cover-3: #3b4436;
+  --cover-4: #493540;
+  --cover-5: #34405a;
+  --cover-6: #574030;
+  --cover-7: #2f4644;
+  --cover-8: #523636;
+  --cover-9: #423d55;
+  --cover-10: #45443a;
+
   /* 6.3 Dark reading preset (default reader surface; reader chrome adopts the active preset) */
   --preset-dark-bg: #17181b;
   --preset-dark-text: #d6d1c7;

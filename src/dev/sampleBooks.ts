@@ -56,7 +56,7 @@ export function sampleBooks(now: number = Date.now()): BookRecord[] {
       fileSize: 400_000 + i * 31_000,
       fileMissing: i === 17,
       coverPath: null,
-      totalChars: null,
+      totalChars: i % 3 === 0 ? null : 180_000 + i * 21_000,
       progress,
       addedAt: now - (40 - i) * DAY,
       lastOpenedAt: opened,
