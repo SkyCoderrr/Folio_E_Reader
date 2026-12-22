@@ -115,7 +115,8 @@ it('a picked match stays marked alone until Escape, or until it is read past', a
   search.loaded(first.event);
   search.show(true);
   await find('fox');
-  expect(search.dismissMark()).toBe(false); // the open panel is closed by Escape itself
+  const seen = () => true;
+  expect(search.dismissMark(seen)).toBe(false); // the open panel is closed by Escape itself
   const pick = () => {
     search.show(true);
     controller!.open(controller!.getState().groups[0]!.hits[1]!);
@@ -125,14 +126,37 @@ it('a picked match stays marked alone until Escape, or until it is read past', a
     expect(first.others()).toEqual([]);
   };
   pick();
-  expect(search.dismissMark()).toBe(true);
+  expect(search.dismissMark(seen)).toBe(true);
   expect(first.current()).toEqual([]);
-  expect(search.dismissMark()).toBe(false);
+  expect(search.dismissMark(seen)).toBe(false);
+  pick();
+  expect(search.dismissMark(() => false)).toBe(false); // nobody saw it: Escape is not used up
+  expect(first.current()).toEqual([]);
   pick();
   search.moved(() => true);
   expect(first.current()).toEqual(['fox']);
   search.moved(() => false);
   expect(first.current()).toEqual([]);
+});
+
+it('leaves nothing marked when no match was opened', async () => {
+  const first = mount(0, '<p>a fox and a fox</p>');
+  search.loaded(first.event);
+  search.show(true);
+  await find('fox');
+  search.keepCurrent();
+  expect([...first.current(), ...first.others()]).toEqual([]);
+  expect(search.dismissMark(() => true)).toBe(false);
+});
+
+it.each(['show', 'keepCurrent'] as const)('a step that waits for the scan is dropped when the search closes (%s)', async (how) => {
+  search.show(true);
+  search.setQuery('fox');
+  controller!.step(-1); // before the first match: only the finished scan knows the last one
+  if (how === 'show') search.show(false);
+  else search.keepCurrent();
+  await done();
+  expect(opened).not.toHaveBeenCalled();
 });
 
 it('searches the same words in the new text when the book is split again', async () => {

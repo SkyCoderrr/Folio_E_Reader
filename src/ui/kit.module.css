@@ -244,7 +244,11 @@
   color: var(--text-1);
 }
 .segmented[data-disabled] > .seg {
-  opacity: 0.4;
+  opacity: 0.45;
+}
+/* It cannot be changed, but which one applies must still be readable. */
+.segmented[data-disabled] > .seg[data-pressed] {
+  opacity: 0.75;
 }
 @media (hover: hover) and (pointer: fine) {
   .seg:hover:not([data-pressed], :disabled) {

@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import clsx from 'clsx';
 import { useOverlay } from '../../state/overlayStore';
+import { focusHomeOnClose } from '../../ui/closeFocus';
 import type { MenuEntry } from '../../ui/Menu';
 import kit from '../../ui/kit.module.css';
 import { useBookPress } from './bookPress';
@@ -64,16 +65,7 @@ export function ReaderContextMenu({
             className={clsx(kit.popup, kit.menuPopup, styles.menu)}
             aria-label="Reading"
             onContextMenu={(e) => e.preventDefault()}
-            finalFocus={() => {
-              // A command that opened a panel or dialog keeps the focus it took.
-              const focused = document.activeElement;
-              const ours =
-                !focused ||
-                focused === document.body ||
-                focused.localName === 'iframe' ||
-                popup.current?.contains(focused);
-              return ours ? (focusHome?.() ?? true) : false;
-            }}
+            finalFocus={() => focusHomeOnClose(popup.current, focusHome)}
           >
             {items.map((it, i) =>
               it.type === 'separator' ? (

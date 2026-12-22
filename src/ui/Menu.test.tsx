@@ -90,29 +90,47 @@ it('G-PM5 (fb4): command menus have no exit fade', () => {
   expect(readFileSync('src/ui/Menu.tsx', 'utf8')).not.toMatch(/onOpenChangeComplete|setTimeout/);
 });
 
-it('G0: closeFocus - pointer involved: home; opened and closed by keyboard: trigger; a command that took focus keeps it', () => {
+it('G0: closeFocus - pointer involved: home; opened and closed by keyboard: trigger; a command that took focus keeps it', async () => {
   const popup = document.createElement('div');
   const inside = document.createElement('button');
   popup.append(inside);
   const trigger = document.createElement('button');
   const home = document.createElement('div');
+  home.tabIndex = -1; // the reader's text, with a chapter that failed to load in it
+  const inHome = document.createElement('button');
+  home.append(inHome);
   const settings = document.createElement('input');
   document.body.append(popup, trigger, home, settings);
   let keyboardOpen = false;
   const rule = (closeType: string) =>
     closeFocus({ closeType, popup, trigger, openedByKeyboard: keyboardOpen, home: () => home });
-  inside.focus();
-  expect(rule('mouse')).toBe(home);
-  expect(rule('keyboard')).toBe(home); // opened with the mouse, closed with Escape: still the text
+  /** The text itself, never a control in it (Base UI would take the first one). */
+  const goesHome = async (from: HTMLElement, closeType: string) => {
+    from.focus();
+    expect(rule(closeType)).toBe(false); // nothing for Base UI to do
+    await Promise.resolve();
+    expect(document.activeElement).toBe(home);
+  };
+  await goesHome(inside, 'mouse');
+  await goesHome(inside, 'keyboard'); // opened with the mouse, closed with Escape: still the text
   keyboardOpen = true;
+  inside.focus();
   expect(rule('keyboard')).toBe(true); // Base UI: the trigger
-  expect(rule('mouse')).toBe(home);
-  trigger.focus(); // Base UI may already have moved focus to the trigger
-  expect(rule('mouse')).toBe(home);
+  await goesHome(inside, 'mouse');
+  await goesHome(trigger, 'mouse'); // Base UI may already have moved focus to the trigger
   settings.focus(); // the command opened something that took focus
   expect(rule('mouse')).toBe(false);
   expect(rule('keyboard')).toBe(false);
   inside.focus();
+  rule('mouse');
+  settings.focus(); // or it does so just after
+  await Promise.resolve();
+  expect(document.activeElement).toBe(settings);
+  popup.dataset.open = '';
+  inside.focus();
+  rule('mouse'); // Base UI also asks when a popup changes while it stays open
+  await Promise.resolve();
+  expect(document.activeElement).toBe(inside);
   expect(closeFocus({ closeType: 'mouse', popup, trigger, openedByKeyboard: true })).toBe(true); // no home
 });
 

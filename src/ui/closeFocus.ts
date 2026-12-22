@@ -15,6 +15,35 @@ export interface CloseFocusInput {
   home?: () => HTMLElement | null;
 }
 
+/** Focus is where the popup left it: in it, on its trigger or nowhere, not on something newly opened. */
+const isLeft = (popup: HTMLElement | null, trigger?: HTMLElement | null): boolean => {
+  const active = document.activeElement;
+  return !active || active === document.body || active === trigger || !!popup?.contains(active);
+};
+
+/**
+ * For Base UI `finalFocus`: sends focus to `home`, or (true) to the trigger when there is none.
+ * Base UI would focus the first control inside `home`: in the reader's text that is the "Try again"
+ * of a chapter that failed to load, perhaps off screen, which then takes Space from the text. So
+ * the element itself is focused here, at the moment Base UI does it (once the popup is gone from
+ * the page), unless a command has moved focus by then.
+ */
+export function focusHomeOnClose(
+  popup: HTMLElement | null,
+  home?: () => HTMLElement | null,
+  trigger?: HTMLElement | null,
+): boolean {
+  const target = home?.();
+  if (!target) return true;
+  queueMicrotask(() => {
+    const active = document.activeElement;
+    const inBook = active?.localName === 'iframe' && target.contains(active);
+    if (popup?.isConnected && popup.hasAttribute('data-open')) return; // asked, but it stays open
+    if (inBook || isLeft(popup, trigger)) target.focus({ preventScroll: true });
+  });
+  return false;
+}
+
 /**
  * Where focus goes when a menu or popover closes (Base UI `finalFocus`, read when the popup goes):
  *  - a command that moved focus elsewhere (Settings, a dialog, a panel field) keeps it;
@@ -23,10 +52,8 @@ export interface CloseFocusInput {
  *    trigger, so the reading keys work at once and the chrome can hide again (#21).
  * No timers and no close-complete callback (#21, G-PM5).
  */
-export function closeFocus({ closeType, popup, trigger, openedByKeyboard, home }: CloseFocusInput): boolean | HTMLElement {
-  const active = document.activeElement;
-  const ours = !active || active === document.body || active === trigger || !!popup?.contains(active);
-  if (!ours) return false;
+export function closeFocus({ closeType, popup, trigger, openedByKeyboard, home }: CloseFocusInput): boolean {
+  if (!isLeft(popup, trigger)) return false;
   if (openedByKeyboard && closeType === 'keyboard') return true;
-  return home?.() ?? true;
+  return focusHomeOnClose(popup, home, trigger);
 }

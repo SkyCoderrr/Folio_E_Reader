@@ -1,6 +1,7 @@
-import { useId, useState, type ReactElement, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { useOverlay } from '../state/overlayStore';
+import { focusHomeOnClose } from './closeFocus';
 import styles from './kit.module.css';
 
 export interface DialogProps {
@@ -28,6 +29,7 @@ export function Dialog({
   focusHome,
 }: DialogProps) {
   const [inner, setInner] = useState(false);
+  const popup = useRef<HTMLDivElement>(null);
   useOverlay(useId(), 'modal', open ?? inner); // #13: dialogs own the keyboard and Escape
   return (
     <BaseDialog.Root
@@ -41,8 +43,9 @@ export function Dialog({
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className={styles.backdrop} />
         <BaseDialog.Popup
+          ref={popup}
           className={styles.dialog}
-          finalFocus={focusHome && (() => focusHome() ?? true)}
+          finalFocus={focusHome && (() => focusHomeOnClose(popup.current, focusHome))}
         >
           <BaseDialog.Title className={styles.dialogTitle}>{title}</BaseDialog.Title>
           {description ? (

@@ -5,8 +5,8 @@
  * same search back.
  *
  *  - 'all': the Search tab is open. Every match is marked, the current one more strongly.
- *  - 'current': a match was picked in a sidebar that lies over the text and closed itself. Only
- *    that match stays marked, until Escape or until the reader has read past it.
+ *  - 'current': a sidebar that lay over the text was closed after a match was opened. Only that
+ *    match stays marked, until Escape or until the reader has read past it.
  *  - 'none': the search was closed.
  */
 import type { BookSource } from '../../../engine/book/BookSource';
@@ -56,25 +56,33 @@ export class ReaderSearch {
   /** The Search tab is on screen (or not): the marks come and go with it. */
   show(on: boolean): void {
     if (on) this.#ensure();
+    else this.cancelStep();
     this.#paintAs(on ? 'all' : 'none');
   }
 
-  /** A match was picked and the sidebar makes way for it. */
+  /** A sidebar that lay over the text is gone: the match it led to can be seen now. */
   keepCurrent(): void {
-    this.#paintAs('current');
+    this.cancelStep();
+    this.#paintAs(this.#controller?.getState().active ? 'current' : 'none');
   }
 
-  /** Escape: takes away the mark left by keepCurrent. False when there is none. */
-  dismissMark(): boolean {
-    if (this.#shown !== 'current') return false;
+  /** The reader goes on by themselves: a step that still waits for its match must not move them. */
+  cancelStep(): void {
+    this.#controller?.cancelStep();
+  }
+
+  /** Escape: takes away the mark left by keepCurrent. False when there was none to be seen. */
+  dismissMark(visible: (hit: SearchHit) => boolean): boolean {
+    const hit = this.#shown === 'current' && this.#controller?.getState().active;
+    if (!hit) return false;
     this.#paintAs('none');
-    return true;
+    return visible(hit);
   }
 
   /** The reader moved: a match left marked has done its job once it is out of sight. */
   moved(visible: (hit: SearchHit) => boolean): void {
     const hit = this.#shown === 'current' && this.#controller?.getState().active;
-    if (hit && !visible(hit)) this.dismissMark();
+    if (hit && !visible(hit)) this.#paintAs('none');
   }
 
   /** Every renderer 'load' event: marks belong to the document. */

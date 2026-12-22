@@ -41,7 +41,7 @@ export function useBookParts(
     onOpenUrl: (url) => invoke('open_external_url', { url }),
     onSearch: (selected) => session?.openSearch(false, selected),
     onToggleBookmark: () => session?.toggleBookmark(),
-    onContents: () => session?.showSidebar('contents', false),
+    onContents: () => session?.showSidebar('contents', false, true),
     onAppearance: () => session?.toggleAppearance(false),
     onCopyFailed: () => toast.error('The text could not be copied.', { id: 'copy' }),
     focusHome,

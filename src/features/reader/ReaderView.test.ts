@@ -2358,6 +2358,73 @@ it.each([[700, 'false'], [900, 'true'], [1280, 'true']])(
   },
 );
 
+it('under 800 px the match stepped to stays marked when the panel closes, until the next Escape', async () => {
+  window.innerWidth = 480;
+  bookWithText();
+  await open();
+  await key('F11');
+  const doc = await loadSection(bodies[1]!);
+  const highlights = new Map<string, unknown>();
+  Object.assign(doc.defaultView!, { CSS: { highlights }, Highlight: class {} });
+  mocks.rect.mockReturnValue({ left: 100, right: 120, top: 200, bottom: 220, marginLeft: 50 });
+  await key('KeyF', { ctrlKey: true });
+  await typeQuery('one');
+  await inField('Enter');
+  const marks = () => [...highlights.keys()].filter((k) => k.startsWith('folio-search'));
+  await inField('Escape');
+  expect(sidebar().getAttribute('data-open')).toBe('false');
+  expect(marks()).toEqual(['folio-search-current']);
+  await key('Escape');
+  expect(marks()).toEqual([]);
+  expect(mocks.window?.fullscreen).toBe(true);
+  await key('Escape');
+  expect(mocks.window?.fullscreen).toBe(false);
+});
+
+it.each([
+  ['a page key', () => key('PageDown'), 0],
+  ['the wheel over the text', () => act(async () => void container.querySelector('.reader-mount')!.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))), 0],
+  ['End', () => key('End', { ctrlKey: true }), 0],
+  ['the wheel over the results', () => act(async () => void container.querySelector('[role="tabpanel"]')!.dispatchEvent(new WheelEvent('wheel', { bubbles: true }))), 1],
+  ['Tab in the panel', () => act(async () => void field()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', bubbles: true, cancelable: true }))), 1],
+] as const)('a step that waits for the scan, then %s', async (_, go, opened) => {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => (resolve = done));
+  bookWithText();
+  const source = await epubSource('');
+  const last = source.sections[1]!;
+  const read = last.createDocument!.bind(last);
+  last.createDocument = async () => (await promise, read());
+  await open();
+  await relocate({ sectionIndex: 0, charOffset: 0, progress: 0 });
+  await key('KeyF', { ctrlKey: true });
+  await typeQuery('fox');
+  await act(async () =>
+    void field()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true })));
+  await go();
+  mocks.goTo.mockClear();
+  await act(async () => (resolve(), void (await new Promise((r) => setTimeout(r, 200)))));
+  expect(container.querySelectorAll('[data-hit]')).toHaveLength(3);
+  expect(mocks.goTo).toHaveBeenCalledTimes(opened);
+});
+
+it('Contents replaces the search in the sidebar and closes when asked for again; the sidebar button closes either', async () => {
+  window.innerWidth = 1280;
+  bookWithText();
+  await open();
+  const shown = () => (sidebar().getAttribute('data-open') === 'true' ? tabNow() : null);
+  await key('KeyF', { ctrlKey: true });
+  await act(async () => (container.querySelector('.reader-mount') as HTMLElement).focus());
+  await key('KeyT');
+  expect(shown()).toBe('Contents');
+  await act(async () => (container.querySelector('.reader-mount') as HTMLElement).focus());
+  await key('KeyT');
+  expect(shown()).toBeNull();
+  await key('KeyF', { ctrlKey: true });
+  await act(async () => button('Sidebar toggle').click());
+  expect(shown()).toBeNull();
+});
+
 // ── notes, links and the context menu in the book ──
 /** A section document in the reading surface, reported as loaded. */
 async function loadSection(body: string): Promise<Document> {

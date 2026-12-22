@@ -255,6 +255,7 @@
   width: max-content;
   min-width: 248px;
   max-width: 100%;
+  padding: var(--space-2); /* with the popup's own: text sits as far in as in the menus */
 }
 /* The controls set the width, the explanation wraps within it. */
 .layoutHint {

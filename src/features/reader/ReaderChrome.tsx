@@ -23,7 +23,7 @@ import { Menu, type MenuEntry } from '../../ui/Menu';
 import { Popover } from '../../ui/Popover';
 import { Segmented } from '../../ui/Segmented';
 import { useShortcut } from '../../ui/useShortcut';
-import { TWO_PAGES_TURN } from '../settings/layoutCopy';
+import { TWO_PAGES_TURN, TWO_PAGES_TURN_ONE } from '../settings/layoutCopy';
 import { chromeColors } from './ReaderChrome.colors';
 import { watchFrames } from './session/frameWatch';
 import styles from './ReaderChrome.module.css';
@@ -333,7 +333,7 @@ export const ReaderChrome = memo(function ReaderChrome({
                     onChange={(v) => layout.onFlowChange?.(v === 'paged' ? 'paged' : 'scroll')}
                   />
                   <p id={flowHint} className={styles.layoutHint}>
-                    {twoPages ? `${TWO_PAGES_TURN} ` : null}
+                    {twoPages ? `${layout.effectivePagesPerView === 1 ? TWO_PAGES_TURN_ONE : TWO_PAGES_TURN} ` : null}
                     {turning ? 'Click the page margins to turn pages.' : 'The text runs as one continuous column.'}
                   </p>
                 </>

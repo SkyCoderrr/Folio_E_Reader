@@ -11,6 +11,7 @@ import { Popover } from '@base-ui/react/popover';
 import { X } from 'lucide-react';
 import { useOverlay } from '../../state/overlayStore';
 import { Button } from '../../ui/Button';
+import { focusHomeOnClose } from '../../ui/closeFocus';
 import { useBookPress } from './bookPress';
 import type { Footnote, NoteNode } from './footnotes';
 import type { AnchorRect } from './place';
@@ -123,7 +124,7 @@ export function FootnotePopover({
             }
             aria-labelledby={title}
             initialFocus={popup}
-            finalFocus={() => focusHome?.() ?? true}
+            finalFocus={() => focusHomeOnClose(popup.current, focusHome)}
             onKeyDown={onKey}
           >
             {note && (

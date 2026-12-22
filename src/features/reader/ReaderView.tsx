@@ -257,7 +257,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   );
   const appearanceOpen = state?.appearance.open ?? false;
   const sidebarToggle = useMemo(
-    () => (session ? { open: sidebarOpen, onToggle: () => session.showSidebar('contents', false, true) } : undefined),
+    () => (session ? { open: sidebarOpen, onToggle: session.toggleSidebar } : undefined),
     [session, sidebarOpen],
   );
   const bookTitle = state?.title ?? book.title;

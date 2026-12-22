@@ -112,6 +112,8 @@ export class SearchController {
   #abort: AbortController | null = null;
   /** Enter was pressed before its match was found. */
   #wanted: 1 | -1 | null = null;
+  /** Changes when a step is given up: a list on its way to its match then opens nothing. */
+  #given = 0;
 
   constructor(source: BookSource, options: SearchControllerOptions) {
     this.#searcher = new BookSearcher(source, { sectionChars: options.sectionChars });
@@ -152,6 +154,13 @@ export class SearchController {
     if (this.#timer !== undefined)
       void this.#run(this.#state.query); // Enter: no need to wait
     else this.#resolveStep();
+  };
+
+  /** Gives up a step that still waits for its match: the reader has gone on without it. */
+  cancelStep = (): void => {
+    this.#wanted = null;
+    this.#given++;
+    if (this.#moving !== null) this.#moving = -1;
   };
 
   open = (hit: SearchHit): void => {
@@ -282,6 +291,7 @@ export class SearchController {
   /** Lists the matches from number `from`, then opens match number `open` (-1 = none). */
   async #moveList(from: number, open: number): Promise<void> {
     const listing = ++this.#listing;
+    const given = this.#given;
     this.#moving = open;
     const hits = await this.#describe(this.#matches.slice(from, from + this.#maxListed));
     if (listing !== this.#listing) return;
@@ -290,7 +300,7 @@ export class SearchController {
     if (listing + 1 !== this.#listing) return;
     this.#set(this.#listed());
     const hit = this.#hits[open - from];
-    if (open >= 0 && hit) this.open(hit);
+    if (open >= 0 && hit && given === this.#given) this.open(hit);
   }
 
   /** Not in the list when their section cannot be read again (the file is gone). */

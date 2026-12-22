@@ -49,7 +49,10 @@ it('offers Scroll/Paged and labels the effective narrow-window fallback without 
     expect(flow).not.toHaveBeenCalled();
     expect(option('Scroll').hasAttribute('disabled')).toBe(true);
     expect(option('Paged').getAttribute('aria-pressed')).toBe('true');
-    expect(why()).toMatch(/Two pages always turn like a book.*margins/);
+    // One page is shown here: the reason must not speak of two that nobody sees.
+    expect(why()).toMatch(/^With two pages chosen.* one at a time while the window is narrow.*margins/);
+    await act(async () => render(2));
+    expect(why()).toMatch(/^Two pages always turn like a book.*margins/);
     await act(async () => render(1, 1));
     expect(why()).not.toMatch(/margins|book/);
     await act(async () => option('Paged').click());

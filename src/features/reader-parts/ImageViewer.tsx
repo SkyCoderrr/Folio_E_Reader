@@ -13,6 +13,7 @@ import {
 import { Dialog } from '@base-ui/react/dialog';
 import { Maximize, Minimize, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useOverlay } from '../../state/overlayStore';
+import { focusHomeOnClose } from '../../ui/closeFocus';
 import { IconButton } from '../../ui/IconButton';
 import {
   clampView,
@@ -230,7 +231,7 @@ function Viewer({
       style={style}
       aria-label={image.alt ? `Picture: ${image.alt}` : 'Picture'}
       initialFocus={popup}
-      finalFocus={() => focusHome?.() ?? true}
+      finalFocus={() => focusHomeOnClose(popup.current, focusHome)}
       onKeyDown={onKey}
       onClickCapture={endOpening}
       onDoubleClickCapture={endOpening}

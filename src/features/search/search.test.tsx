@@ -135,6 +135,19 @@ describe('SearchController', () => {
       expect(listed(c)).toMatchObject({ from: 0, count: 200, activeIndex: -1 });
     });
 
+    it('a step given up while the list is on its way opens nothing; the next one starts afresh', async () => {
+      const { c, opened, done } = setup(at(10), LONG);
+      c.setQuery('fox');
+      await done();
+      c.step(1);
+      c.cancelStep();
+      await vi.waitFor(() => expect(listed(c).from).toBeGreaterThan(0));
+      await new Promise((r) => setTimeout(r, 20));
+      expect(opened).toEqual([]);
+      c.step(1);
+      await vi.waitFor(() => expect(opened).toEqual(['10:4']));
+    });
+
     it('paints matches that are not listed', async () => {
       const { c, done } = setup({ maxListed: 20 }, LONG);
       c.setQuery('fox');
@@ -162,6 +175,20 @@ describe('SearchController', () => {
     await done();
     c.step(-1);
     expect(opened).toEqual(['1:0']);
+  });
+
+  it.each([1, -1] as const)('a step (%i) given up while it waits for the scan opens nothing', async (dir) => {
+    // Nothing lies before the reader, or after: only the finished scan could say where to go.
+    const { c, opened, done } = setup({
+      position: () => ({ sectionIndex: dir > 0 ? 2 : 0, charOffset: dir > 0 ? 5 : 0 }),
+    });
+    c.setQuery('fox');
+    c.step(dir);
+    c.cancelStep();
+    await done();
+    expect(opened).toEqual([]);
+    c.step(dir);
+    expect(opened).toEqual([dir > 0 ? '0:0' : '2:0']);
   });
 
   it('typing on cancels the running search: no result of the old query arrives', async () => {

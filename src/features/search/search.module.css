@@ -201,6 +201,7 @@
 }
 .empty p {
   margin: 0;
+  text-wrap: balance; /* no single word on the last line */
 }
 .empty .emptyTitle {
   margin-block-end: var(--space-1);

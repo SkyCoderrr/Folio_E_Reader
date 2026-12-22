@@ -612,7 +612,7 @@ export class ReaderSession {
       this.#history.arrived(locator, before);
     } else if (reason === 'scroll') {
       this.#history.scrolled(locator);
-      this.#search.moved((hit) => !!this.#renderer?.getLocatorRect(hit.locator));
+      this.#search.moved(this.#hitOnPage);
     }
     this.#publishHistory();
     this.#end.relocated(locator.progress >= 1);
@@ -655,6 +655,7 @@ export class ReaderSession {
   navigate = (target: GoToTarget): void => {
     if (!this.#ready || !this.#renderer) return;
     this.#stopMotion();
+    this.#search.cancelStep();
     this.#history.begin(this.#renderer.getLocator());
     this.#travel(this.#renderer.goTo(target), 'progress' in target && isBookEnd(target));
   };
@@ -688,6 +689,7 @@ export class ReaderSession {
 
   /** The reader moves by themselves: that is reading on, whatever jump was still under way. */
   #takeOver(): void {
+    this.#search.cancelStep();
     this.#history.cancel();
     if (this.#trip) this.#trip.left = true;
   }
@@ -697,6 +699,7 @@ export class ReaderSession {
     const renderer = this.#renderer;
     if (!this.#ready || !renderer) return;
     this.#scroller?.stop();
+    this.#search.cancelStep();
     this.#history.begin(renderer.getLocator());
     this.#travel(renderer.goToSectionEdge(index, at), true);
   }
@@ -713,6 +716,7 @@ export class ReaderSession {
     this.#closeFloatingSidebar();
   };
 
+  #hitOnPage = (hit: SearchHit): boolean => !!this.#renderer?.getLocatorRect(hit.locator);
   /** The search goes to a match, unless it can be read where it is. */
   #goToHit = (hit: SearchHit): void => {
     const renderer = this.#renderer;
@@ -722,10 +726,10 @@ export class ReaderSession {
     this.#history.begin(renderer.getLocator(), true);
     this.#travel(showHit(renderer, hit, this.#host), false);
   };
-  /** A row of the results. The match stays marked when the panel has to make way for it. */
+  /** A row of the results: a panel that lies over the text makes way for the match. */
   openHit = (hit: SearchHit): void => {
     this.#state.search?.open(hit);
-    if (this.#closeFloatingSidebar()) this.#search.keepCurrent();
+    this.#closeFloatingSidebar();
   };
 
   /** The progress bar and the go-to field: a fraction of the book. */
@@ -747,6 +751,7 @@ export class ReaderSession {
   stepHistory = (direction: 'back' | 'forward'): void => {
     if (!this.#ready || !this.#renderer) return;
     this.#stopMotion();
+    this.#search.cancelStep();
     const to = this.#history.step(direction, this.#renderer.getLocator());
     if (to) this.#travel(this.#renderer.goTo(to), isBookEnd(to));
   };
@@ -899,11 +904,14 @@ export class ReaderSession {
 
   /** The one place where the sidebar changes: what is remembered and marked goes with it. */
   #setSidebar(patch: Partial<ReaderState['sidebar']>): void {
-    const sidebar = { ...this.#state.sidebar, ...patch };
+    const before = this.#state.sidebar;
+    const sidebar = { ...before, ...patch };
     this.#set({ sidebar });
     // A search is for a single use too: it never opens by itself with the next book.
     if (!sidebar.open || sidebar.tab !== 'search') this.#rememberSidebar(sidebar.open);
-    this.#search.show(sidebar.open && sidebar.tab === 'search');
+    const searched = before.open && before.tab === 'search';
+    if (searched && !sidebar.open && this.#sidebarFloats('search')) this.#search.keepCurrent();
+    else this.#search.show(sidebar.open && sidebar.tab === 'search');
   }
 
   #openSidebar(tab: SidebarTab, byKey: boolean): void {
@@ -911,11 +919,19 @@ export class ReaderSession {
     overlays.open({ id: SIDEBAR, kind: 'panel', close: () => this.closeSidebar(true) });
   }
 
+  /** `toggle`: asked for again, the tab that is shown closes. */
   showSidebar = (tab: SidebarTab, byKey: boolean, toggle = false): void => {
-    if (toggle && this.#state.sidebar.open) return this.closeSidebar(byKey);
-    if (this.#state.sidebar.open) this.#setSidebar({ tab });
+    const { open, tab: shown } = this.#state.sidebar;
+    if (toggle && open && shown === tab) return this.closeSidebar(byKey);
+    if (open) this.#setSidebar({ tab });
     else this.#openSidebar(tab, byKey);
     if (byKey) this.#setSidebar({ focus: this.#state.sidebar.focus + 1 });
+  };
+
+  /** The sidebar button of the title bar: closes it whatever it shows. */
+  toggleSidebar = (): void => {
+    if (this.#state.sidebar.open) this.closeSidebar(false);
+    else this.showSidebar('contents', false);
   };
 
   /** Ctrl+F, the toolbar, or `text` from the context menu: the cursor goes to the search field. */
@@ -1043,7 +1059,7 @@ export class ReaderSession {
    * or footer back to the text, else leave fullscreen. It never leaves the book.
    */
   #dismiss(): void {
-    if (overlays.dismissTop() || this.#search.dismissMark()) return;
+    if (overlays.dismissTop() || this.#search.dismissMark(this.#hitOnPage)) return;
     if (keyOwner(document.activeElement) && !this.#host.contains(document.activeElement)) this.focusText();
     else if (windowState.get()?.fullscreen) this.#setFullscreen(false);
   }
@@ -1266,10 +1282,12 @@ export class ReaderSession {
     });
     const timer = setInterval(() => this.#tick(), 1000);
     this.#stops.push(() => clearInterval(timer));
-    // Manual input pauses auto-scroll.
-    const manual = () => {
+    // Manual input pauses auto-scroll. Within a panel beside the text (Tab, the wheel over a list)
+    // it does not move the reader.
+    const inPanel = ({ target }: Event) => target instanceof Element && !!target.closest('aside');
+    const manual = (e: Event) => {
       this.#auto?.pause();
-      this.#takeOver();
+      if (!inPanel(e)) this.#takeOver();
     };
     on(host, 'reader-manual-input', manual);
     on(host, 'pointerdown', manual);
@@ -1277,7 +1295,7 @@ export class ReaderSession {
     on(window, 'keydown', ((e: KeyboardEvent) => {
       // Pressing a focused button is that button's business (the auto-scroll controls are buttons).
       if (isActivationKey(e) && keyOwner(e.target) === 'activator') return;
-      if (!e.defaultPrevented && !e.isComposing && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) manual();
+      if (!e.defaultPrevented && !e.isComposing && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) manual(e);
     }) as EventListener);
     // Anything opening on top (menu, dialog, panel) pauses auto-scroll (AS-04.1); the stats clock
     // stops only while something covers the text.
@@ -1299,7 +1317,7 @@ export class ReaderSession {
       ((e: WheelEvent) => {
         if (this.#suspended) return;
         this.#stopMotion();
-        this.#takeOver();
+        if (!inPanel(e)) this.#takeOver();
         if (e.ctrlKey && e.deltaY) {
           e.preventDefault();
           this.#changeFont(useSettings.getState().effectiveStyle.font.size + (e.deltaY < 0 ? 1 : -1));
