@@ -36,7 +36,7 @@ import {
 } from './libraryModel';
 import { quietFocus } from './quietFocus';
 import { useKeepFocus } from './useKeepFocus';
-import { useVirtualRows, useWidth } from './useVirtualRows';
+import { useVirtualRows, useWidth } from '../../ui/useVirtualRows';
 import styles from './LibraryView.module.css';
 
 export interface LibraryViewProps {

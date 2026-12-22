@@ -1,10 +1,22 @@
-import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from 'react';
+import { flushSync } from 'react-dom';
 import { ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
 import type { TocItem } from '../../engine/book/BookSource';
 import { useShortcut } from '../../ui/useShortcut';
+import { useVirtualRows } from '../../ui/useVirtualRows';
 import { bookPercent } from './bookPercent';
 import type { SidebarMode } from './sidebarMode';
-import { ancestorsOf, defaultExpanded, flattenToc, type TocReading, type TocSpan } from './tocModel';
+import { ancestorsOf, defaultExpanded, flattenToc, type TocReading, type TocRow, type TocSpan } from './tocModel';
 import styles from './toc.module.css';
 
 export interface BookmarkRowData {
@@ -15,11 +27,17 @@ export interface BookmarkRowData {
   createdAt: string;
 }
 
+export type SidebarTabId = 'contents' | 'bookmarks' | 'search';
+const TAB_LABELS: Record<SidebarTabId, string> = { contents: 'Contents', bookmarks: 'Bookmarks', search: 'Search' };
+
 export interface TocSidebarProps {
   open: boolean;
   animate: boolean;
-  tab: 'contents' | 'bookmarks';
-  onTabChange: (tab: 'contents' | 'bookmarks') => void;
+  tab: SidebarTabId;
+  /** `byKey`: the arrows moved along the tabs, and the focus stays on them. */
+  onTabChange: (tab: SidebarTabId, byKey?: boolean) => void;
+  /** The Search tab's panel; it scrolls its own list. Without it there is no such tab. */
+  search?: ReactNode;
   toc: TocItem[];
   /** t24u: entry spans (chapter keys) and the reader's one current-chapter reading (#14). */
   spans: readonly TocSpan[];
@@ -59,6 +77,8 @@ export function bookmarkDate(iso: string, now: number = Date.now(), locale?: str
 export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
   const { open, tab, focusStamp = 0 } = p;
   const root = useRef<HTMLElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const tabs = (Object.keys(TAB_LABELS) as SidebarTabId[]).filter((t) => t !== 'search' || p.search !== undefined);
   useEffect(() => {
     if (!focusStamp) return;
     const el = root.current;
@@ -79,7 +99,7 @@ export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
       inert={!open}
     >
       <div className={styles.tabs} role="tablist" aria-label="Sidebar">
-        {(['contents', 'bookmarks'] as const).map((t) => (
+        {tabs.map((t, i) => (
           <button
             key={t}
             type="button"
@@ -93,23 +113,30 @@ export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
             onKeyDown={(e) => {
               if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
                 e.preventDefault();
-                const other = t === 'contents' ? 'bookmarks' : 'contents';
-                p.onTabChange(other);
+                const other = tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]!;
+                p.onTabChange(other, true);
                 requestAnimationFrame(() => document.getElementById(`toc-tab-${other}`)?.focus());
               }
             }}
           >
-            {t === 'contents' ? 'Contents' : 'Bookmarks'}
+            {TAB_LABELS[t]}
           </button>
         ))}
       </div>
       <div
-        className={styles.body}
+        ref={body}
+        className={tab === 'search' ? styles.searchBody : styles.body}
         role="tabpanel"
         id={`toc-panel-${tab}`}
         aria-labelledby={`toc-tab-${tab}`}
       >
-        {!open ? null : tab === 'contents' ? <Contents {...p} /> : <Bookmarks {...p} />}
+        {!open ? null : tab === 'contents' ? (
+          <Contents {...p} scroller={body} />
+        ) : tab === 'bookmarks' ? (
+          <Bookmarks {...p} />
+        ) : (
+          p.search
+        )}
       </div>
     </aside>
   );
@@ -122,7 +149,43 @@ function reveal(toc: TocItem[], href: string | null, base: Set<string>): Set<str
 
 const NO_KEYS: ReadonlySet<string> = new Set();
 
-function Contents({ toc, spans, reading, readKeys = NO_KEYS, onNavigate, open }: TocSidebarProps) {
+/** From here on only the rows near the view are in the page, and labels keep to one line. */
+const LONG_TOC = 200;
+/** Height of a one-line row and the gap below it (toc.module.css: .item, .tree). */
+const ROW_STRIDE_PX = 33;
+const ROW_OVERSCAN = 20;
+
+/**
+ * The rows to draw: all of them, or in a long list those near the view. The current row and the one
+ * with the focus are always there, so scrolling away from them loses neither the focus nor the way
+ * back to it.
+ */
+function useTocRows(
+  rows: readonly TocRow[],
+  scroller: RefObject<HTMLElement | null>,
+  tree: RefObject<HTMLElement | null>,
+  keep: readonly (string | null)[],
+): { long: boolean; drawn: { row: TocRow; index: number }[] } {
+  const long = rows.length > LONG_TOC;
+  // A short list is drawn whole: with endless rows nothing changes while it is scrolled.
+  const stride = long ? ROW_STRIDE_PX : Infinity;
+  const [first, end] = useVirtualRows(scroller, tree, rows.length, stride, ROW_OVERSCAN);
+  const drawn: { row: TocRow; index: number }[] = [];
+  rows.forEach((row, index) => {
+    if (!long || (index >= first && index < end) || keep.includes(row.key)) drawn.push({ row, index });
+  });
+  return { long, drawn };
+}
+
+function Contents({
+  toc,
+  spans,
+  reading,
+  readKeys = NO_KEYS,
+  onNavigate,
+  open,
+  scroller,
+}: TocSidebarProps & { scroller: RefObject<HTMLElement | null> }) {
   const chapterKeys = useMemo(() => new Map(spans.map((sp) => [sp.key, sp.chapterKey])), [spans]);
   const currentHref = reading.currentHref;
   const [exp, setExp] = useState(() => ({
@@ -150,8 +213,11 @@ function Contents({ toc, spans, reading, readKeys = NO_KEYS, onNavigate, open }:
   const focusKey =
     active && rows.some((r) => r.key === active) ? active : (currentKey ?? rows[0]?.key ?? null);
 
-  // Centre the current row whenever the sidebar opens or the chapter changes.
-  useEffect(() => {
+  const { long, drawn } = useTocRows(rows, scroller, treeRef, [currentKey, focusKey]);
+
+  // Centre the current row whenever the sidebar opens or the chapter changes. Before the view is
+  // measured for a long list, so that its first picture is already the right part of it.
+  useLayoutEffect(() => {
     if (!open || !currentKey) return;
     treeRef.current
       ?.querySelector<HTMLElement>('[aria-current="true"]')
@@ -168,7 +234,7 @@ function Contents({ toc, spans, reading, readKeys = NO_KEYS, onNavigate, open }:
   }
 
   const focusRow = (key: string) => {
-    setActive(key);
+    flushSync(() => setActive(key)); // in a long list the row is drawn only now
     treeRef.current?.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus();
   };
   const toggle = (key: string, on: boolean) =>
@@ -222,8 +288,10 @@ function Contents({ toc, spans, reading, readKeys = NO_KEYS, onNavigate, open }:
       role="tree"
       aria-label="Table of contents"
       onKeyDown={onKey}
+      data-long={long || undefined}
+      style={long ? { height: rows.length * ROW_STRIDE_PX } : undefined}
     >
-      {rows.map((r) => {
+      {drawn.map(({ row: r, index }) => {
         const isOpen = expanded.has(r.key);
         const isCur = r.key === currentKey;
         // t29u: every visited chapter except the last-read one is muted; the % belongs to the last-read one only
@@ -235,6 +303,8 @@ function Contents({ toc, spans, reading, readKeys = NO_KEYS, onNavigate, open }:
             data-key={r.key}
             role="treeitem"
             aria-level={r.level}
+            aria-posinset={r.position}
+            aria-setsize={r.siblings}
             aria-expanded={r.hasChildren ? isOpen : undefined}
             aria-current={isCur ? 'true' : undefined}
             aria-selected={isCur}
@@ -242,7 +312,10 @@ function Contents({ toc, spans, reading, readKeys = NO_KEYS, onNavigate, open }:
             className={styles.item}
             data-current={isCur}
             data-read={isRead}
-            style={{ paddingInlineStart: `calc(var(--space-2) + ${(r.level - 1) * 16}px)` }}
+            style={{
+              paddingInlineStart: `calc(var(--space-2) + ${(r.level - 1) * 16}px)`,
+              ...(long && { top: index * ROW_STRIDE_PX }),
+            }}
             onClick={() => {
               setActive(r.key);
               onNavigate(r.href);

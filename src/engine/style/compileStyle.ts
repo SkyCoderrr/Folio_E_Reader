@@ -29,6 +29,10 @@ const brightness = (hex: string): number => {
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 };
 
+/** font-family of the reading text: Latin first, then Chinese, then the generic fallback. */
+export const fontStack = (font: ReadingStyle['font']): string =>
+  `${family(font.latin)}, ${family(font.cjk)}, ${font.fallback}`;
+
 /** Input is the validated effective ReadingStyle from settings (contract/settings.md). */
 export function compileStyle(
   style: ReadingStyle,
@@ -38,7 +42,7 @@ export function compileStyle(
   const level = options.styleOverride ?? defaults.epub.styleOverride;
   const strong = level !== 'minimal' || options.format === 'txt';
   const important = strong ? ' !important' : '';
-  const fonts = `${family(font.latin)}, ${family(font.cjk)}, ${font.fallback}`;
+  const fonts = fontStack(font);
   const paragraphs = PARAGRAPHS;
   // Paragraphs the book centres or sets right keep that, except when its style is dropped entirely.
   const own = PARAGRAPHS.split(', ').map((p) => (level === 'full' ? p : `${p}:not([${MARK.align}])`)).join(', ');

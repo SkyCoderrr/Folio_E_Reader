@@ -78,7 +78,8 @@ vi.mock('../../engine/book/epubSource', () => ({
     destroy: mocks.sourceDestroy,
   })),
 }));
-vi.mock('../../engine/renderers/createRenderer', () => ({
+vi.mock('../../engine/renderers/createRenderer', async (original) => ({
+  ...(await original<typeof import('../../engine/renderers/createRenderer')>()),
   createRenderer: vi.fn((layout: { flow?: string; pagesPerView?: number }) => ({
     renderer: new (class {
       kind = layout.flow === 'paged' || layout.pagesPerView === 2 ? 'paged' : 'continuous';
@@ -730,18 +731,29 @@ it('lists, toggles, opens, deletes and undoes bookmarks using IPC', async () => 
     'Visible text',
   );
 });
-it('toggles flow with M preserving pagesPerView and updates the spread threshold live', async () => {
+it('toggles flow with M in one-page view only, and updates the spread threshold live', async () => {
   await open();
   expect(createRenderer).toHaveBeenCalledWith(
     { flow: 'scroll', pagesPerView: 1 },
     expect.objectContaining({ minSpreadWidthPx: defaults.layout.minSpreadWidthPx }),
   );
   await key('KeyD');
+  // Two pages always turn: M says so, and changes and remounts nothing.
+  vi.mocked(createRenderer).mockClear();
+  await key('KeyM');
+  expect(mocks.toast).toHaveBeenCalledWith(expect.stringContaining('Two pages always turn like a book.'), expect.anything());
+  expect(useSettings.getState().settings.reader.flow).toBe('scroll');
+  // The same choice made in Settings with an older version: the same renderer stays.
+  await act(async () => useSettings.getState().setReader({ reader: { flow: 'paged' } }));
+  await act(async () => useSettings.getState().setReader({ reader: { flow: 'scroll' } }));
+  expect(createRenderer).not.toHaveBeenCalled();
+  await key('KeyD');
   for (const flow of ['paged', 'scroll']) {
     await key('KeyM');
-    expect(createRenderer).toHaveBeenLastCalledWith({ flow, pagesPerView: 2 }, expect.any(Object));
+    expect(createRenderer).toHaveBeenLastCalledWith({ flow, pagesPerView: 1 }, expect.any(Object));
     expect(mocks.mount.mock.calls.at(-1)?.[3]).toEqual(mocks.current);
   }
+  await key('KeyD');
   const mounts = mocks.mount.mock.calls.length;
   await act(async () => useSettings.getState().setReader({ layout: { minSpreadWidthPx: 1100 } }));
   expect(mocks.minSpread).toHaveBeenLastCalledWith(1100);

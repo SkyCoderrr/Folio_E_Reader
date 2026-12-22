@@ -44,8 +44,12 @@ type Open =
 export interface ReaderParts {
   /** Stable. Call for every renderer 'load' event with the book it belongs to. */
   attach: (event: LoadEvent, source: BookSource) => () => void;
-  /** Something is open: keep the chrome from hiding (ReaderChrome menuOpen). */
   open: boolean;
+  /**
+   * The picture viewer or the link dialog is open: keep the chrome from hiding (ReaderChrome
+   * menuOpen). They leave the title bar free and rely on it. A note or the menu does not bring it up.
+   */
+  covers: boolean;
   close: () => void;
   /** Render once, anywhere in the reader (everything is portalled). */
   element: ReactNode;
@@ -178,6 +182,7 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
   return {
     attach,
     open: open !== null,
+    covers: open?.kind === 'image' || open?.kind === 'link',
     close,
     element: (
       <>

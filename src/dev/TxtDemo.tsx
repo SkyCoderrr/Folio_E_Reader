@@ -26,7 +26,7 @@ export default function TxtDemo() {
     <div style={{ padding: 24, display: 'flex', gap: 24, alignItems: 'flex-start' }}>
       <div
         role="menu"
-        aria-label="Text Encoding"
+        aria-label="Text encoding"
         style={{ width: 240, border: '1px solid var(--border-strong)', borderRadius: 8, padding: 4 }}
       >
         <EncodingMenuItems current={enc} detected="gb18030" onPick={setEnc} />

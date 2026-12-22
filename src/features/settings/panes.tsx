@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { Settings, SettingsPatch } from '@contract/types';
 import { Button, Segmented, Select, Switch } from '../../ui/kit';
 import defaultsJson from '../../../contract/settings.defaults.json';
 import { AppearanceGroup } from './AppearanceGroup';
 import { Group, NumSetting, Row } from './controls';
+import { TWO_PAGES_TURN } from './layoutCopy';
 import styles from './settings.module.css';
 
 const D = defaultsJson as unknown as Settings;
@@ -69,14 +70,27 @@ export function GeneralPane({ settings, onPatch }: PaneProps) {
 export function ReadingPane(p: PaneProps) {
   const { settings: s, onPatch } = p;
   const cursorOn = s.cursor.autoHideDelayMs !== 0;
+  const twoPages = s.reader.pagesPerView === 2;
+  const flowHint = useId();
   return (
     <>
       <AppearanceGroup />
       <Group title="Layout">
-        <Row title="Reading flow" hint="Scroll runs as one continuous column. Paged turns pages.">
+        <Row
+          title="Reading flow"
+          hint={
+            <span id={flowHint}>
+              {twoPages
+                ? `${TWO_PAGES_TURN} Choose one page to scroll.`
+                : 'Scroll runs as one continuous column. Paged turns pages.'}
+            </span>
+          }
+        >
           <Segmented
             label="Reading flow"
-            value={s.reader.flow}
+            value={twoPages ? 'paged' : s.reader.flow}
+            disabled={twoPages}
+            describedBy={flowHint}
             options={[
               { value: 'scroll', label: 'Scroll' },
               { value: 'paged', label: 'Paged' },

@@ -12,7 +12,7 @@ export interface EncodingMenuItemsProps {
   onPick: (enc: TxtEncoding) => void;
 }
 
-/** Radio-style menu rows for a "Text Encoding" submenu (library context menu, reader menu). */
+/** Radio-style menu rows for a "Text encoding" submenu (library context menu, reader menu). */
 export function EncodingMenuItems({ current, detected, onPick }: EncodingMenuItemsProps) {
   const autoLabel =
     detected && detected !== 'auto' ? `Auto (detected: ${ENCODING_LABELS[detected]})` : 'Auto';

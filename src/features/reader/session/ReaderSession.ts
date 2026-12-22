@@ -6,20 +6,21 @@
  * memory, the reader's keys and the reader panels. ReaderView subscribes to its state and draws it.
  *
  * Rules that need no session live beside it: jumpHistory (the way back), places (naming and finding
- * a place), bookmarksInView, timeLeft, screens (how much a screen holds), endOfBook, openFailure,
+ * a place), readerSearch (search in the book), bookmarksInView, timeLeft, screens (how much a screen holds), endOfBook, openFailure,
  * settle, frameWatch.
  */
 import { convertFileSrc } from '@tauri-apps/api/core';
-import type { ActionId, Bookmark, BookOpenResult, BookRecord, EpubSectionChars, ErrorCode, Locator, TxtManifest, TxtPrefsPatch } from '@contract/types';
+import type { ActionId, Bookmark, BookOpenResult, BookRecord, EpubSectionChars, ErrorCode, Locator, Settings, TxtManifest, TxtPrefsPatch } from '@contract/types';
 import { toast } from 'sonner';
 import { epubSource } from '../../../engine/book/epubSource';
 import { txtSource, createTxtLocatorBridge } from '../../../engine/book/txtSource';
 import type { BookSource, TocItem } from '../../../engine/book/BookSource';
 import { createLocatorBridge, PositionPersistence } from '../../../engine/locator';
-import { createRenderer, type ScrollRenderer } from '../../../engine/renderers/createRenderer';
-import type { GoToTarget, RelocateReason } from '../../../engine/renderers/Renderer';
+import { chooseRenderer, createRenderer, type ScrollRenderer } from '../../../engine/renderers/createRenderer';
+import type { GoToTarget, LoadEvent, RelocateReason } from '../../../engine/renderers/Renderer';
 import { isBookEnd } from '../../../engine/renderers/flow/flowAnchor';
 import { measureEpubSections } from '../../../engine/book/epubMeasurements';
+import type { SearchHit } from '../../../engine/search';
 import { compileStyle } from '../../../engine/style/compileStyle';
 import { installKeyRouter, isActivationKey, keyOwner } from '../../../engine/input/keyRouter';
 import type { Scope } from '../../../engine/input/keymap';
@@ -35,6 +36,8 @@ import { useSettings, loadSettings, flushSettings } from '../../../state/setting
 import { notifySettingsError } from '../../../state/settingsNotice';
 import { overlays } from '../../../state/overlayStore';
 import { windowState } from '../../../ui/useWindowState';
+import type { SearchController } from '../../search/searchController';
+import { hitInView, showHit } from '../../search/showHit';
 import { prepareTxtPreferences } from '../../txt/txtSettings';
 import {
   buildTocSpans,
@@ -46,6 +49,7 @@ import {
   type TocReading,
   type TocSpan,
 } from '../../toc/tocModel';
+import { TWO_PAGES_TURN } from '../../settings/layoutCopy';
 import { ChapterMemory, type ChapterReadApi } from '../../toc/chapterMemory';
 import { sidebarModeFor } from '../../toc/sidebarMode';
 import { sectionChapterLabels } from '../ReaderFooter.labels';
@@ -55,6 +59,7 @@ import { watchFrames } from './frameWatch';
 import { closedHistories, JumpHistory, type JumpHistoryView } from './jumpHistory';
 import { openFailureCopy } from './openFailure';
 import { chapterAt, locatorAt, positionAt, progressOf } from './places';
+import { ReaderSearch } from './readerSearch';
 import { isCjk, screenChars } from './screens';
 import { settleWithin } from './settle';
 import { NO_TIME_LEFT, timeLeft, type TimeLeft } from './timeLeft';
@@ -65,7 +70,7 @@ export interface Mark {
   left: number;
   top: number;
 }
-export type SidebarTab = 'contents' | 'bookmarks';
+export type SidebarTab = 'contents' | 'bookmarks' | 'search';
 
 export interface ReaderState {
   title: string;
@@ -95,8 +100,13 @@ export interface ReaderState {
   effectivePages: 1 | 2;
   auto: { state: AutoScrollState; speed: number; visible: boolean };
   sizeLabel: { px: number | null; stamp: number };
-  /** `focus` changes when the keyboard opened it: focus then moves into the panel. */
-  sidebar: { open: boolean; animate: boolean; tab: SidebarTab; focus: number };
+  /**
+   * `focus` changes when the keyboard opened it: focus then moves into the panel. `field` changes
+   * when the search field is to take the cursor (0: it does not).
+   */
+  sidebar: { open: boolean; animate: boolean; tab: SidebarTab; focus: number; field: number };
+  /** The search in this book; null until it is first opened. It lives on while the sidebar is closed. */
+  search: SearchController | null;
   appearance: { open: boolean; byKey: boolean };
   pinned: boolean;
   /** The go-to-position popover (Ctrl+G, or a click on the percentage). */
@@ -109,6 +119,8 @@ export interface ReaderState {
 
 export interface ReaderSessionCallbacks {
   onBack(): void;
+  /** A section of `source` is on the page: links, pictures and the context menu are wired there. */
+  onSection?(event: LoadEvent, source: BookSource): void;
 }
 
 const NONE: TocReading = { currentKey: null, currentHref: null, currentChapterKey: null, percent: null };
@@ -130,6 +142,10 @@ const sameMarks = (a: readonly Mark[], b: readonly Mark[]) =>
 /** The sessions that are running: an Undo can outlive the one that offered it. */
 const running = new Set<ReaderSession>();
 
+const layoutOf = ({ reader }: Settings) => ({
+  flow: reader.flow,
+  pagesPerView: reader.pagesPerView === 2 ? (2 as const) : (1 as const),
+});
 const sameEstimates = (a: TimeLeft, b: TimeLeft) => a.chapter === b.chapter && a.book === b.book;
 
 export class ReaderSession {
@@ -146,7 +162,8 @@ export class ReaderSession {
   #ready = false;
   #suspended = false;
   #renderer: ScrollRenderer | null = null;
-  #layout = { flow: 'scroll' as 'scroll' | 'paged', pages: 1 as 1 | 2 };
+  /** What the renderer was made for, and kept in step with settings that need no other one. */
+  #layout: ReturnType<typeof layoutOf> = { flow: 'scroll', pagesPerView: 1 };
   #scroller: SmoothScroller | null = null;
   #auto: AutoScroller | null = null;
   #source: BookSource | null = null;
@@ -160,6 +177,7 @@ export class ReaderSession {
   #tracker: SessionTracker;
   #memory: ChapterMemory;
   #history: JumpHistory;
+  #search: ReaderSearch;
   /** The last place the renderer was sent to: whether it got there, and whether the reader moved on. */
   #trip: { arrived: boolean; left: boolean } | null = null;
   #end = new EndOfBook();
@@ -175,6 +193,7 @@ export class ReaderSession {
   #txtApplied = 0;
   #styleDirty = false;
   #marksFrame = 0;
+  #fieldStamp = 0;
   #pillTimer: ReturnType<typeof setTimeout> | undefined;
   #pillHeld = false;
   #motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -199,6 +218,13 @@ export class ReaderSession {
       },
       closedHistories.take(book.id),
     );
+    this.#search = new ReaderSearch({
+      open: this.#goToHit,
+      position: () => (this.#ready && this.#renderer ? this.#renderer.getLocator() : null),
+      sectionChars: () => this.#sectionChars,
+      color: () => useSettings.getState().effectiveStyle.colors.accent,
+      changed: (search) => this.#set({ search }),
+    });
     this.#tracker.configure(stats.enabled, stats.idleTimeoutSec * 1000);
     this.#tracker.visibility(false);
     // A failed mark is retried on the next visit; nothing for the reader to act on.
@@ -223,7 +249,8 @@ export class ReaderSession {
       effectivePages: 1,
       auto: { state: 'off', speed: useSettings.getState().settings.autoscroll.speed, visible: false },
       sizeLabel: { px: null, stamp: 0 },
-      sidebar: { open: false, animate: false, tab: 'contents', focus: 0 },
+      sidebar: { open: false, animate: false, tab: 'contents', focus: 0, field: 0 },
+      search: null,
       appearance: { open: false, byKey: false },
       pinned: false,
       goto: false,
@@ -281,6 +308,7 @@ export class ReaderSession {
     cancelAnimationFrame(this.#marksFrame);
     this.#stops.forEach((stop) => stop());
     this.#stops = [];
+    this.#search.dispose();
     this.#teardownRenderer();
     this.#source?.destroy();
     this.#listeners.clear();
@@ -355,7 +383,7 @@ export class ReaderSession {
     if (this.#disposed) return;
     const settings = useSettings.getState().settings;
     // A panel that would float over the text is never opened by itself.
-    if (settings.ui.tocOpen && !this.#sidebarFloats()) this.#openSidebar('contents', true);
+    if (settings.ui.tocOpen && !this.#sidebarFloats('contents')) this.#openSidebar('contents', true);
     this.#persistence = new PositionPersistence(this.book.id, undefined, this.#notify);
     this.#memory.start();
     this.#stops.push(this.#memory.subscribe(() => this.#set({ readKeys: this.#memory.getSnapshot() })));
@@ -412,6 +440,7 @@ export class ReaderSession {
 
   /** A new source: title/TOC and byte-size progress placeholders until a cold EPUB is measured. */
   #useSource(source: BookSource, manifest: TxtManifest | null): void {
+    this.#search.useSource(source);
     this.#source?.destroy();
     this.#source = source;
     this.#manifest = manifest;
@@ -439,10 +468,10 @@ export class ReaderSession {
   async #mount(at: Locator | null): Promise<void> {
     const settings = useSettings.getState().settings;
     const style = useSettings.getState().effectiveStyle;
-    this.#layout = { flow: settings.reader.flow, pages: settings.reader.pagesPerView === 2 ? 2 : 1 };
+    this.#layout = layoutOf(settings);
     const source = this.#source!;
     const { renderer } = createRenderer(
-      { flow: this.#layout.flow, pagesPerView: this.#layout.pages },
+      this.#layout,
       {
         locatorBridge: this.#manifest
           ? createTxtLocatorBridge(this.#manifest)
@@ -455,7 +484,11 @@ export class ReaderSession {
     this.#styleDirty = false;
     this.#rendererStops = [
       renderer.on('relocate', ({ locator, reason }) => this.#relocated(locator, reason)),
-      renderer.on('load', this.#scheduleMarks),
+      renderer.on('load', (event) => {
+        this.#scheduleMarks();
+        this.#search.loaded(event);
+        this.#cb.onSection?.(event, source);
+      }),
       renderer.on('pastEnd', () => this.#end.asked() && this.showEnd()),
       renderer.on('spread', ({ pagesPerView }) => this.#set({ effectivePages: pagesPerView })),
     ];
@@ -506,9 +539,8 @@ export class ReaderSession {
 
   /** Remount with the latest layout (one page / filmstrip / flow), keeping the position. */
   async #applyLayout(): Promise<void> {
-    const s = useSettings.getState().settings.reader;
-    if (!this.#renderer || (s.flow === this.#layout.flow && (s.pagesPerView === 2 ? 2 : 1) === this.#layout.pages))
-      return;
+    const layout = layoutOf(useSettings.getState().settings);
+    if (!this.#renderer || chooseRenderer(layout) === chooseRenderer(this.#layout)) return;
     this.#stopMotion();
     const at = this.#capture();
     if (at) await this.#persistence?.flush(at).catch(this.#notify);
@@ -578,7 +610,10 @@ export class ReaderSession {
     if (reason === 'goto') {
       if (this.#trip) this.#trip.arrived = true;
       this.#history.arrived(locator, before);
-    } else if (reason === 'scroll') this.#history.scrolled(locator);
+    } else if (reason === 'scroll') {
+      this.#history.scrolled(locator);
+      this.#search.moved((hit) => !!this.#renderer?.getLocatorRect(hit.locator));
+    }
     this.#publishHistory();
     this.#end.relocated(locator.progress >= 1);
     this.#scheduleMarks();
@@ -676,6 +711,21 @@ export class ReaderSession {
     if (!row) return;
     this.navigate(row.locator);
     this.#closeFloatingSidebar();
+  };
+
+  /** The search goes to a match, unless it can be read where it is. */
+  #goToHit = (hit: SearchHit): void => {
+    const renderer = this.#renderer;
+    if (!this.#ready || !renderer) return;
+    this.#stopMotion();
+    if (hitInView(renderer, hit, this.#host)) return;
+    this.#history.begin(renderer.getLocator(), true);
+    this.#travel(showHit(renderer, hit, this.#host), false);
+  };
+  /** A row of the results. The match stays marked when the panel has to make way for it. */
+  openHit = (hit: SearchHit): void => {
+    this.#state.search?.open(hit);
+    if (this.#closeFloatingSidebar()) this.#search.keepCurrent();
   };
 
   /** The progress bar and the go-to field: a fraction of the book. */
@@ -833,11 +883,13 @@ export class ReaderSession {
 
   // ───────────── panels (overlay store, #13) ─────────────
 
-  /** Below 1280 px the sidebar floats over the text; from there on it pushes the text aside. */
-  #sidebarFloats = (): boolean => sidebarModeFor(window.innerWidth) === 'overlay';
+  /** In a narrow window the sidebar floats over the text; from there on it pushes the text aside. */
+  #sidebarFloats = (tab: SidebarTab = this.#state.sidebar.tab): boolean =>
+    sidebarModeFor(window.innerWidth, tab === 'search' && !this.#state.appearance.open) === 'overlay';
   /** Only a panel beside the text is remembered: one that floats is opened for a single use. */
   #rememberSidebar(open: boolean): void {
-    if (!this.#sidebarFloats()) useSettings.getState().patch({ ui: { tocOpen: open } });
+    if (this.#sidebarFloats('contents') || useSettings.getState().settings.ui.tocOpen === open) return;
+    useSettings.getState().patch({ ui: { tocOpen: open } });
   }
   #closeFloatingSidebar(): boolean {
     if (!this.#state.sidebar.open || !this.#sidebarFloats()) return false;
@@ -845,26 +897,52 @@ export class ReaderSession {
     return true;
   }
 
+  /** The one place where the sidebar changes: what is remembered and marked goes with it. */
+  #setSidebar(patch: Partial<ReaderState['sidebar']>): void {
+    const sidebar = { ...this.#state.sidebar, ...patch };
+    this.#set({ sidebar });
+    // A search is for a single use too: it never opens by itself with the next book.
+    if (!sidebar.open || sidebar.tab !== 'search') this.#rememberSidebar(sidebar.open);
+    this.#search.show(sidebar.open && sidebar.tab === 'search');
+  }
+
   #openSidebar(tab: SidebarTab, byKey: boolean): void {
-    this.#set({ sidebar: { ...this.#state.sidebar, open: true, animate: !byKey, tab } });
+    this.#setSidebar({ open: true, animate: !byKey, tab });
     overlays.open({ id: SIDEBAR, kind: 'panel', close: () => this.closeSidebar(true) });
-    this.#rememberSidebar(true);
   }
 
   showSidebar = (tab: SidebarTab, byKey: boolean, toggle = false): void => {
     if (toggle && this.#state.sidebar.open) return this.closeSidebar(byKey);
-    if (this.#state.sidebar.open) this.#set({ sidebar: { ...this.#state.sidebar, tab } });
+    if (this.#state.sidebar.open) this.#setSidebar({ tab });
     else this.#openSidebar(tab, byKey);
-    if (byKey) this.#set({ sidebar: { ...this.#state.sidebar, focus: this.#state.sidebar.focus + 1 } });
+    if (byKey) this.#setSidebar({ focus: this.#state.sidebar.focus + 1 });
   };
 
-  setSidebarTab = (tab: SidebarTab): void => this.#set({ sidebar: { ...this.#state.sidebar, tab } });
+  /** Ctrl+F, the toolbar, or `text` from the context menu: the cursor goes to the search field. */
+  openSearch = (byKey: boolean, text?: string): void => {
+    if (!this.#source) return;
+    if (text !== undefined) this.#search.setQuery(text);
+    this.showSidebar('search', false);
+    this.#setSidebar({ animate: !byKey, field: ++this.#fieldStamp });
+  };
+  /** The toolbar button. */
+  toggleSearch = (): void => {
+    const { open, tab } = this.#state.sidebar;
+    if (open && tab === 'search') this.closeSidebar(false);
+    else this.openSearch(false);
+  };
+
+  /** Escape in the search field. */
+  closeSearch = (): void => this.closeSidebar(true);
+
+  /** `byKey`: moving along the tabs with the arrows keeps the focus there. */
+  setSidebarTab = (tab: SidebarTab, byKey = false): void =>
+    this.#setSidebar({ tab, field: tab === 'search' && !byKey ? ++this.#fieldStamp : 0 });
 
   closeSidebar = (byKey: boolean): void => {
     overlays.close(SIDEBAR);
     if (!this.#state.sidebar.open) return;
-    this.#set({ sidebar: { ...this.#state.sidebar, open: false, animate: !byKey } });
-    this.#rememberSidebar(false);
+    this.#setSidebar({ open: false, animate: !byKey, field: 0 });
     this.focusText(); // the chrome's idle rule can hide the bar again
   };
 
@@ -897,6 +975,12 @@ export class ReaderSession {
   // ───────────── layout, font, window ─────────────
 
   setFlow = (flow: 'scroll' | 'paged'): void => useSettings.getState().setReader({ reader: { flow } });
+  /** M. Two pages have only one way to be read, so there is nothing to switch: say so. */
+  #toggleFlow(): void {
+    const { flow, pagesPerView } = layoutOf(useSettings.getState().settings);
+    if (pagesPerView === 1) this.setFlow(flow === 'scroll' ? 'paged' : 'scroll');
+    else toast(`${TWO_PAGES_TURN} Choose one page to scroll.`, { id: 'flow', duration: 4000 });
+  }
   setPages = (pages: 1 | 2): void => useSettings.getState().setReader({ reader: { pagesPerView: pages } });
 
   #changeFont(size: number): void {
@@ -948,15 +1032,18 @@ export class ReaderSession {
     const owner = keyOwner(target);
     if (owner !== 'navigation' && owner !== 'activator') return;
     if (!target || this.#host.contains(target)) return;
+    // The click opened a field that has the cursor by now (the Search tab, Clear search).
+    const focused = document.activeElement;
+    if (keyOwner(focused) === 'entry' && !target.contains(focused)) return;
     this.focusText();
   };
 
   /**
-   * Escape: the top panel first, then from a control of the bar or footer back to the text, else
-   * leave fullscreen. It never leaves the book.
+   * Escape: the top panel first, then the match a search left marked, then from a control of the bar
+   * or footer back to the text, else leave fullscreen. It never leaves the book.
    */
   #dismiss(): void {
-    if (overlays.dismissTop()) return;
+    if (overlays.dismissTop() || this.#search.dismissMark()) return;
     if (keyOwner(document.activeElement) && !this.#host.contains(document.activeElement)) this.focusText();
     else if (windowState.get()?.fullscreen) this.#setFullscreen(false);
   }
@@ -964,9 +1051,9 @@ export class ReaderSession {
   handle = (action: ActionId, phase: 'down' | 'up'): boolean => {
     if (this.#suspended) return false;
     switch (action) {
-      // Search in the book opens its panel here (its button goes first in ReaderView's `actions`).
       case 'search.open':
-        return false;
+        if (phase === 'down') this.openSearch(true);
+        return true;
       case 'history.back':
       case 'history.forward':
         if (phase === 'down') this.stepHistory(action === 'history.back' ? 'back' : 'forward');
@@ -1048,10 +1135,10 @@ export class ReaderSession {
         this.toggleBookmark();
         break;
       case 'layout.toggleFlow':
-        this.setFlow(this.#layout.flow === 'scroll' ? 'paged' : 'scroll');
+        this.#toggleFlow();
         break;
       case 'layout.togglePages':
-        this.setPages(this.#layout.pages === 1 ? 2 : 1);
+        this.setPages(this.#layout.pagesPerView === 1 ? 2 : 1);
         break;
       case 'page.next':
       case 'page.prev':
@@ -1299,13 +1386,15 @@ export class ReaderSession {
       this.#txtRevision++;
       this.#applyTxtIfDirty();
     }
-    if (s.reader.flow !== this.#layout.flow || (s.reader.pagesPerView === 2 ? 2 : 1) !== this.#layout.pages)
+    if (chooseRenderer(layoutOf(s)) !== chooseRenderer(this.#layout))
       void this.#queue.run(() => this.#applyLayout()).catch(this.#notify);
     else if (
       JSON.stringify(next.effectiveStyle) !== JSON.stringify(previous.effectiveStyle) ||
       s.epub.styleOverride !== previous.settings.epub.styleOverride
-    )
+    ) {
       this.#applyStyle();
+      this.#search.paint(); // the accent marks the matches
+    }
     const renderer = this.#renderer;
     if (!this.#ready || !renderer) return; // a mount reads the latest values itself
     if (this.#auto) this.#auto.settings = s.autoscroll;

@@ -7,6 +7,9 @@ export interface TocRow {
   level: number; // 1-based (aria-level)
   parent: string | null;
   hasChildren: boolean;
+  /** Place among its siblings, 1-based, and how many there are: not every row is in the page. */
+  position: number;
+  siblings: number;
 }
 
 /** Flatten a TOC; a row is visible when every ancestor is in `expanded`. */
@@ -16,7 +19,16 @@ export function flattenToc(toc: TocItem[], expanded: ReadonlySet<string>): TocRo
     items.forEach((it, i) => {
       const key = `${prefix}${i}`;
       const kids = it.subitems ?? [];
-      out.push({ key, label: it.label, href: it.href, level, parent, hasChildren: kids.length > 0 });
+      out.push({
+        key,
+        label: it.label,
+        href: it.href,
+        level,
+        parent,
+        hasChildren: kids.length > 0,
+        position: i + 1,
+        siblings: items.length,
+      });
       if (kids.length && expanded.has(key)) walk(kids, level + 1, key, `${key}.`);
     });
   };

@@ -63,11 +63,11 @@ export function TxtSettingsDialogs({
           onOpenChange={(open) => {
             if (!open) onClose();
           }}
-          title="Text Encoding"
+          title="Text encoding"
           actions={null}
         >
           {prefs && (
-            <div role="menu" aria-label="Text Encoding">
+            <div role="menu" aria-label="Text encoding">
               <EncodingMenuItems
                 current={prefs.encoding}
                 detected={prefs.detectedEncoding}

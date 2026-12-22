@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { TocItem } from '../engine/book/BookSource';
 import { Toaster, toast } from '../ui/kit';
-import { TocSidebar } from '../features/toc/TocSidebar';
+import { TocSidebar, type SidebarTabId } from '../features/toc/TocSidebar';
 import { buildTocSpans, classifyToc, chapterKeyFor } from '../features/toc/tocModel';
 import { BookmarkMark } from '../features/toc/BookmarkMark';
 
@@ -66,7 +66,7 @@ const initial = [
 export default function TocDemo() {
   const q = location.search;
   const [open, setOpen] = useState(true);
-  const [tab, setTab] = useState<'contents' | 'bookmarks'>('contents');
+  const [tab, setTab] = useState<SidebarTabId>('contents');
   const [cur, setCur] = useState<string | null>(q.includes('en') ? 'a2b.xhtml' : 'a2a.xhtml');
   const [bms, setBms] = useState(q.includes('nobm') ? [] : initial);
   const toc = useMemo(() => (q.includes('empty') ? [] : q.includes('en') ? en : zh), [q]);

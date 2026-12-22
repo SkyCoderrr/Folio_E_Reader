@@ -1,6 +1,7 @@
 import {
   memo,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -22,6 +23,7 @@ import { Menu, type MenuEntry } from '../../ui/Menu';
 import { Popover } from '../../ui/Popover';
 import { Segmented } from '../../ui/Segmented';
 import { useShortcut } from '../../ui/useShortcut';
+import { TWO_PAGES_TURN } from '../settings/layoutCopy';
 import { chromeColors } from './ReaderChrome.colors';
 import { watchFrames } from './session/frameWatch';
 import styles from './ReaderChrome.module.css';
@@ -156,6 +158,9 @@ export const ReaderChrome = memo(function ReaderChrome({
     };
   }, []);
   const flowKey = useShortcut('layout.toggleFlow');
+  const flowHint = useId();
+  const twoPages = layout?.pagesPerView === 2;
+  const turning = twoPages || layout?.flow === 'paged';
   const pagesKey = useShortcut('layout.togglePages');
 
   // RS-01.3: un-pinning (H) hides at once and stays hidden until the pointer re-enters the edge zone.
@@ -312,19 +317,25 @@ export const ReaderChrome = memo(function ReaderChrome({
               {layout.onFlowChange && (
                 <>
                   <div className={styles.layoutHead}>
-                    <span>Flow</span>
-                    <kbd className={styles.kbd}>{flowKey}</kbd>
+                    <span>Reading flow</span>
+                    {twoPages ? null : <kbd className={styles.kbd}>{flowKey}</kbd>}
                   </div>
                   <Segmented
-                    label="Flow"
+                    label="Reading flow"
                     fill
-                    value={layout.flow ?? 'scroll'}
+                    value={turning ? 'paged' : 'scroll'}
+                    disabled={twoPages}
+                    describedBy={flowHint}
                     options={[
                       { value: 'scroll', label: 'Scroll' },
                       { value: 'paged', label: 'Paged' },
                     ]}
                     onChange={(v) => layout.onFlowChange?.(v === 'paged' ? 'paged' : 'scroll')}
                   />
+                  <p id={flowHint} className={styles.layoutHint}>
+                    {twoPages ? `${TWO_PAGES_TURN} ` : null}
+                    {turning ? 'Click the page margins to turn pages.' : 'The text runs as one continuous column.'}
+                  </p>
                 </>
               )}
               <div className={styles.layoutHead}>

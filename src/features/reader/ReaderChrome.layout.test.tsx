@@ -17,11 +17,11 @@ it('offers Scroll/Paged and labels the effective narrow-window fallback without 
   const root = createRoot(container);
   const flow = vi.fn(),
     pages = vi.fn();
-  const render = (effective: 1 | 2) =>
+  const render = (effective: 1 | 2, pagesPerView: 1 | 2 = 2) =>
     root.render(
       <ReaderChrome
         layout={{
-          pagesPerView: 2,
+          pagesPerView,
           effectivePagesPerView: effective,
           flow: 'scroll',
           onFlowChange: flow,
@@ -39,13 +39,23 @@ it('offers Scroll/Paged and labels the effective narrow-window fallback without 
         .find((b) => b.textContent === 'Two pages (window too narrow)')
         ?.getAttribute('aria-pressed'),
     ).toBe('true');
-    await act(async () =>
-      buttons()
-        .find((b) => b.textContent === 'Paged')!
-        .click(),
-    );
+    const option = (label: string) => buttons().find((b) => b.textContent === label)!;
+    const why = () => {
+      const group = option('Paged').closest('[role="group"]')!;
+      return document.getElementById(group.getAttribute('aria-describedby')!)?.textContent;
+    };
+    // Two pages always turn: there is nothing to choose, and the reason is on screen.
+    await act(async () => option('Scroll').click());
+    expect(flow).not.toHaveBeenCalled();
+    expect(option('Scroll').hasAttribute('disabled')).toBe(true);
+    expect(option('Paged').getAttribute('aria-pressed')).toBe('true');
+    expect(why()).toMatch(/Two pages always turn like a book.*margins/);
+    await act(async () => render(1, 1));
+    expect(why()).not.toMatch(/margins|book/);
+    await act(async () => option('Paged').click());
     expect(flow).toHaveBeenCalledWith('paged');
     expect(pages).not.toHaveBeenCalled();
+    await act(async () => render(1));
     await act(async () =>
       buttons()
         .find((b) => b.textContent === 'One page')!

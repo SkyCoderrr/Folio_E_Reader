@@ -110,6 +110,12 @@
     transparent;
 }
 
+/* The search panel scrolls its own list. */
+.searchBody {
+  flex: 1;
+  min-height: 0;
+}
+
 .tree {
   display: flex;
   flex-direction: column;
@@ -127,6 +133,22 @@
   line-height: var(--lh-body);
   cursor: default;
   user-select: none;
+}
+/* A long list: only the rows near the view exist, each in its place, all of one height. */
+.tree[data-long] {
+  position: relative;
+  display: block;
+}
+.tree[data-long] .item {
+  position: absolute;
+  inset-inline: 0;
+  height: 32px;
+}
+.tree[data-long] .label {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+  overflow-wrap: normal;
+  word-break: break-all;
 }
 .item[data-current='true'] {
   background: var(--accent-tint);

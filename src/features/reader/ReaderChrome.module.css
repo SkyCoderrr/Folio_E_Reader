@@ -252,7 +252,14 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  min-width: 220px;
+  width: 248px;
+  max-width: 100%;
+}
+.layoutHint {
+  margin: 0 0 var(--space-2);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
 }
 .layoutHead {
   display: flex;
