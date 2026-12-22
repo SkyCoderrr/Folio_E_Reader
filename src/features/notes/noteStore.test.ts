@@ -10,7 +10,7 @@ const { ipc, toast } = vi.hoisted(() => ({
     annotationsReplace: vi.fn(),
     annotationsList: vi.fn(),
   },
-  toast: Object.assign(vi.fn(), { error: vi.fn() }),
+  toast: Object.assign(vi.fn(), { error: vi.fn(), dismiss: vi.fn() }),
 }));
 vi.mock('../../ipc/commands', async (original) => ({ ...(await original<object>()), ...ipc }));
 vi.mock('sonner', () => ({ toast }));
@@ -122,7 +122,13 @@ describe('writing highlights and notes', () => {
   it('writes nothing when that is not wanted any more by the time its turn comes', async () => {
     ipc.annotationUpdate.mockResolvedValue(noteRow('1', { color: 'rose' }));
     void noteStore.update('1', { color: 'rose' });
-    await noteStore.update('1', { color: 'blue' }, (row) => row.color === 'amber');
+    await noteStore.update(
+      '1',
+      { color: 'blue' },
+      {
+        when: (row) => row.color === 'amber',
+      },
+    );
     expect(ipc.annotationUpdate).toHaveBeenCalledOnce();
   });
   it('does not take joined highlights apart when their note was changed since', async () => {

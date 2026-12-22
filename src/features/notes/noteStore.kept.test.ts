@@ -14,7 +14,13 @@ const bookId = '9b1e47c2a0d35f8e6c7b2a1d0e9f8a7b';
 const args = (place: string, note: string | null) => ({ ...addArgs(noteRow(place)), bookId, note });
 const stored = async () => (await noteStore.list(bookId)).annotations;
 const notes = async () => (await stored()).map((a) => a.note);
-const text = ({ quote, color, note, anchor, createdAt }: Annotation) => ({ quote, color, note, anchor, createdAt });
+const text = ({ quote, color, note, anchor, createdAt }: Annotation) => ({
+  quote,
+  color,
+  note,
+  anchor,
+  createdAt,
+});
 /** Commands the backend refuses from now on: name -> how many go through first. */
 let failing: Record<string, number>;
 
@@ -26,7 +32,9 @@ beforeEach(() => {
   noteEditor.discard();
   failing = {};
   const tauri = (
-    window as unknown as { __TAURI_INTERNALS__: { invoke(c: string, a: unknown): Promise<unknown> } }
+    window as unknown as {
+      __TAURI_INTERNALS__: { invoke(c: string, a: unknown): Promise<unknown> };
+    }
   ).__TAURI_INTERNALS__;
   const invoke = tauri.invoke;
   tauri.invoke = (command, a) =>
@@ -74,6 +82,31 @@ describe('highlights that are joined', () => {
     await noteStore.part(joined);
     expect(await notes()).toEqual(['first', 'second']);
   });
+  it('come back alone after the joined one was removed and brought back', async () => {
+    const olds = await two();
+    const joined = await noteStore.join(args('3', 'both'), olds);
+    await noteStore.restore(await noteStore.remove(joined.row));
+    expect(await noteStore.part(joined)).toBe(true);
+    expect((await stored()).map(text)).toEqual(olds.map(text));
+  });
+  it('come back in one step onto a passage highlighted again, however often it is tried', async () => {
+    const joined = await noteStore.join(args('3', 'first\n\nsecond'), await two());
+    await noteStore.remove(joined.row);
+    const again = await noteStore.add({ ...args('1', 'new'), color: 'rose' });
+    failing = { annotations_replace: 0, annotation_add: 0 };
+    for (let i = 0; i < 2; i++) {
+      await expect(noteStore.part(joined)).rejects.toBeTruthy();
+      expect(await stored()).toEqual([again]);
+    }
+    failing = {};
+    for (let i = 0; i < 2; i++) {
+      await noteStore.part(joined);
+      expect(await stored()).toMatchObject([
+        { note: 'first\n\nnew', color: 'rose' },
+        { note: 'second' },
+      ]);
+    }
+  });
 });
 
 describe('a removed note', () => {
@@ -116,4 +149,76 @@ it('a note that is asked for again goes on from what was typed', async () => {
   noteEditor.edit({ text: `${noteEditor.get()!.text} B` });
   await noteEditor.save();
   expect(await notes()).toEqual(['Original A B']);
+});
+
+describe('a note that is typed while Undo brings one back', () => {
+  /** The editor hears of what happens in the store only on fresh modules: reset() takes that away. */
+  const fresh = async () => {
+    vi.resetModules();
+    const { noteEditor: editor } = await import('./noteEditor');
+    const { noteStore: store } = await import('./noteStore');
+    /** 'old' was removed; the passage has another highlight, and `typed` is in its editor. */
+    const typing = async (note: string | null, typed: string) => {
+      const gone = await store.remove(await store.add(args('1', 'old')));
+      await editor.open({ row: await store.add(args('1', note)) });
+      editor.edit({ text: typed });
+      return gone;
+    };
+    const now = async () => (await store.list(bookId)).annotations.map((a) => a.note);
+    return { editor, store, typing, now };
+  };
+  it('is saved beside it when Undo is still being written', async () => {
+    const { editor, store, typing, now } = await fresh();
+    const undo = store.restore(await typing(null, 'typed'));
+    expect(await editor.save()).toBe(true);
+    await undo;
+    expect(await now()).toEqual(['old\n\ntyped']);
+  });
+  it('is beside it in the editor when it could not be saved, and saved so later', async () => {
+    const { editor, store, typing, now } = await fresh();
+    const gone = await typing(null, 'typed');
+    failing = { annotation_update: 1 };
+    void store.restore(gone);
+    expect(await editor.save()).toBe(false);
+    expect(editor.get()).toMatchObject({
+      text: 'old\n\ntyped',
+      row: { note: 'old' },
+      saving: false,
+    });
+    failing = {};
+    await editor.save();
+    expect(await now()).toEqual(['old\n\ntyped']);
+  });
+  it('is not repeated when it goes on from the newer note', async () => {
+    const { editor, store, typing, now } = await fresh();
+    await store.restore(await typing('new', 'new plus'));
+    expect(editor.get()!.text).toBe('old\n\nnew plus');
+    await editor.save();
+    expect(await now()).toEqual(['old\n\nnew plus']);
+  });
+  /** The highlight of the note in the editor is removed; `steps` in this order. */
+  const removed = async (...steps: ('save' | 'undo')[]) => {
+    const { editor, store, now } = await fresh();
+    const row = await store.add(args('1', 'old'));
+    await editor.open({ row });
+    editor.edit({ text: 'old plus' });
+    const gone = await store.remove(row);
+    await Promise.all(steps.map((s) => (s === 'save' ? editor.save() : store.restore(gone))));
+    return now();
+  };
+  it.each([[['save', 'undo'] as const], [['undo', 'save'] as const]])(
+    'takes the place of the one it was made from: %s',
+    async (steps) => expect(await removed(...steps)).toEqual(['old plus']),
+  );
+  it('gives the note back to a highlight that was saved without it', async () => {
+    const { editor, store, now } = await fresh();
+    const row = await store.add(args('1', 'old'));
+    await editor.open({ row });
+    editor.edit({ text: '' });
+    const gone = await store.remove(row);
+    await editor.save();
+    expect(await now()).toEqual([null]);
+    await store.restore(gone);
+    expect(await now()).toEqual(['old']);
+  });
 });

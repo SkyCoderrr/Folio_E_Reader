@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NOTE_MAX } from '../../ipc/annotationLimits';
 import { noteEditor } from './noteEditor';
 import { addArgs, noteRow } from './testRows';
 
@@ -60,13 +61,13 @@ describe('writing a note', () => {
     await noteEditor.open({ row: noteRow('1', { note: 'old' }) });
     noteEditor.edit({ color: 'rose' });
     await noteEditor.save();
-    expect(store.update).toHaveBeenCalledWith('1', { color: 'rose' });
+    expect(store.update).toHaveBeenCalledWith('1', { color: 'rose' }, { from: 'old' });
   });
   it('removes a note that was emptied, and keeps its highlight', async () => {
     await noteEditor.open({ row: noteRow('1', { note: 'old' }) });
     noteEditor.edit({ text: ' \n' });
     await noteEditor.save();
-    expect(store.update).toHaveBeenCalledWith('1', { note: null });
+    expect(store.update).toHaveBeenCalledWith('1', { note: null }, { from: 'old' });
   });
   it('keeps the words when they could not be saved, and says so', async () => {
     store.add.mockRejectedValueOnce(dbError);
@@ -85,7 +86,7 @@ describe('writing a note', () => {
     expect(noteEditor.get()).toMatchObject({ text: 'First' });
     expect(toast.error).toHaveBeenCalledOnce();
     await noteEditor.open({ row: noteRow('2') });
-    expect(store.update).toHaveBeenLastCalledWith('1', { note: 'First' });
+    expect(store.update).toHaveBeenLastCalledWith('1', { note: 'First' }, { from: null });
     expect(noteEditor.get()!.row!.id).toBe('2');
   });
   it('goes on with what was typed when the same note is asked for again', async () => {
@@ -141,7 +142,7 @@ describe('writing a note', () => {
     tell({ kind: 'gone', row });
     expect(noteEditor.get()).toMatchObject({ row: null, text: 'new' });
     await noteEditor.save();
-    expect(store.add).toHaveBeenCalledWith({ ...add, note: 'new' });
+    expect(store.add).toHaveBeenCalledWith({ ...add, note: 'new' }, { id: '1', note: 'old' });
   });
   it('belongs to its highlight again when Undo brings that back', async () => {
     const row = noteRow('1', { note: 'old' });
@@ -154,7 +155,7 @@ describe('writing a note', () => {
     expect(noteEditor.get()).toMatchObject({ row: { id: '9' }, text: 'new', color: 'blue' });
     await noteEditor.save();
     expect(store.add).not.toHaveBeenCalled();
-    expect(store.update).toHaveBeenCalledWith('9', { note: 'new', color: 'blue' });
+    expect(store.update).toHaveBeenCalledWith('9', { note: 'new', color: 'blue' }, { from: 'old' });
   });
   it('takes the place of the highlights that its passage runs over, once it is saved', async () => {
     store.join.mockResolvedValue({ row: noteRow('9'), gone: [] });
@@ -165,6 +166,13 @@ describe('writing a note', () => {
     noteEditor.edit({ text: 'old and new' });
     await noteEditor.save();
     expect(store.join).toHaveBeenCalledWith({ ...add, note: 'old and new' }, over);
+  });
+  it('says how much too long a note is, and does not try to write it', async () => {
+    await noteEditor.open({ add });
+    noteEditor.edit({ text: 'x'.repeat(NOTE_MAX + 1) });
+    expect(await noteEditor.save()).toBe(false);
+    expect(noteEditor.get()!.problem).toBe('It is 1 character too long.');
+    expect(store.add).not.toHaveBeenCalled();
   });
   it('closes with its highlight when nothing was changed', async () => {
     await noteEditor.open({ row: noteRow('1') });

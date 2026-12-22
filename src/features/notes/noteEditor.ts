@@ -5,9 +5,10 @@
  */
 import type { Annotation, AnnotationAddArgs, AnnotationColor } from '@contract/types';
 import { toast } from 'sonner';
+import { NOTE_MAX } from '../../ipc/annotationLimits';
 import { errorCopy } from '../../ipc/errorCopy';
 import type { Box } from './beside';
-import { bothNotes, noteStore, tellJoined } from './noteStore';
+import { bothNotes, cameSince, noteStore, tellJoined } from './noteStore';
 
 export interface NoteDraft {
   /** Another number for every note that is opened. */
@@ -50,25 +51,61 @@ const changed = (d: NoteDraft | null = draft): boolean =>
   (noteOf(d.text) !== ((d.row ?? d.add)?.note ?? null) ||
     (d.row !== null && d.color !== d.row.color));
 
+/** The draft goes on from its highlight as it is now. What came to the note is not written over. */
+const follow = (d: NoteDraft, row: Annotation): NoteDraft => {
+  const from = d.row ?? d.add!;
+  const untouched = noteOf(d.text) === from.note;
+  const text = untouched ? row.note : bothNotes(cameSince(from.note, row.note), d.text);
+  return {
+    ...d,
+    row,
+    add: null,
+    gone: null,
+    ...(row.note !== from.note ? { text: text ?? '' } : {}),
+    ...(d.color === from.color ? { color: row.color } : {}),
+  };
+};
+const tooLong = (text: string): string | null => {
+  const over = (noteOf(text)?.length ?? 0) - NOTE_MAX;
+  return over > 0 ? `It is ${over} character${over === 1 ? '' : 's'} too long.` : null;
+};
+
 async function write(): Promise<boolean> {
   const d = draft;
   if (!d) return true;
   const note = noteOf(d.text);
+  const problem = tooLong(d.text);
+  if (problem) {
+    patch({ asking: false, problem });
+    return false;
+  }
   patch({ saving: true, asking: false, problem: null });
   try {
     if (d.add && d.over.length)
       tellJoined(await noteStore.join({ ...d.add, color: d.color, note }, d.over));
-    else if (d.add) await noteStore.add({ ...d.add, color: d.color, note });
-    else if (d.row && changed(d))
-      await noteStore.update(d.row.id, {
-        ...(note !== d.row.note ? { note } : {}),
-        ...(d.color !== d.row.color ? { color: d.color } : {}),
-      });
+    else if (d.add) {
+      const args = { ...d.add, color: d.color, note };
+      await (d.gone ? noteStore.add(args, { id: d.gone, note: d.add.note }) : noteStore.add(args));
+    } else if (d.row && changed(d))
+      await noteStore.update(
+        d.row.id,
+        {
+          ...(note !== d.row.note ? { note } : {}),
+          ...(d.color !== d.row.color ? { color: d.color } : {}),
+        },
+        { from: d.row.note },
+      );
     if (draft?.id === d.id) set(null);
     return true;
   } catch (error) {
     console.warn('[notes] save', error);
-    if (draft?.id === d.id) patch({ saving: false, problem: errorCopy(error) });
+    if (draft?.id === d.id) {
+      // What happened to its highlight in the meantime was left for now.
+      const id = draft.row?.id ?? draft.gone;
+      const row = id ? noteStore.get(id) : undefined;
+      const now = row && row !== draft.row ? follow(draft, row) : draft;
+      set({ ...now, saving: false, problem: tooLong(now.text) ?? errorCopy(error) });
+    }
     return false;
   }
 }
@@ -160,17 +197,9 @@ noteStore.subscribe((change) => {
     const { bookId, anchor, quote, prefix, suffix, color, note } = change.row;
     const add = { bookId, anchor, quote, prefix, suffix, color, note };
     set({ ...draft, row: null, add, gone: row.id });
-  } else if (change.was !== undefined && change.was === draft.gone && !draft.saving)
-    set({ ...draft, row: change.row, add: null, gone: null });
-  else if (change.row.id === row?.id && !draft.saving) {
-    const { note, color } = change.row;
-    // A note that came back with Undo while this one is typed is not written over.
-    const untouched = noteOf(draft.text) === row.note;
-    const text = untouched ? (note ?? '') : (bothNotes(note, draft.text) ?? '');
-    patch({
-      row: change.row,
-      ...(note !== row.note ? { text } : {}),
-      ...(draft.color === row.color ? { color } : {}),
-    });
-  }
+  } else if (
+    !draft.saving &&
+    (change.row.id === row?.id || (change.was !== undefined && change.was === draft.gone))
+  )
+    set(follow(draft, change.row));
 });

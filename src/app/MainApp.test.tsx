@@ -290,7 +290,7 @@ it('saves the note that is being written before it quits, and stays once when th
     await settle();
   };
   await close();
-  expect(update).toHaveBeenCalledWith('1', { note: 'Typed' });
+  expect(update).toHaveBeenCalledWith('1', { note: 'Typed' }, { from: null });
   expect(quits()).toBe(before);
   expect(document.body.textContent).toContain('close Folio again to quit without it');
   // The native side ends the app in 3 s without an answer: this one keeps it open.
@@ -340,6 +340,6 @@ it('saves the note when Windows ends the session, and stays open', async () => {
   ipc.invoke.mockClear();
   await act(async () => ipc.listeners.get('app://session-ending')!(null));
   await settle();
-  expect(update).toHaveBeenCalledWith('1', { note: 'Typed' });
+  expect(update).toHaveBeenCalledWith('1', { note: 'Typed' }, { from: null });
   expect(ipc.invoke).not.toHaveBeenCalledWith('app_quit', {});
 });

@@ -461,7 +461,7 @@ export class ReaderNotes {
     signal?: AbortSignal,
   ): Promise<boolean> {
     return noteStore
-      .update(id, { anchor }, (row) => !signal?.aborted && samePlace(row.anchor, from))
+      .update(id, { anchor }, { when: (row) => !signal?.aborted && samePlace(row.anchor, from) })
       .then(
         () => true,
         (error) => {
