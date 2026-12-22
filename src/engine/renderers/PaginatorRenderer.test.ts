@@ -447,6 +447,34 @@ describe('page turn slide, paged + 1 (t20u #5)', () => {
     expect(pos(r)).toEqual({ index: 1, column: state.frames.columns(1) - 2 });
   });
 
+  it('a last chapter shorter than the spread is on its right page: it is the position all the same', async () => {
+    state.docs = [makeDoc(0, 20), makeDoc(1, 1)];
+    const source: BookSource = {
+      ...book(),
+      resolveHref: (h) => ({ index: Number(h.split('#')[0]), anchor: (d) => (h.includes('#') ? d.querySelector('p') : null) }),
+    };
+    const last = { index: 1, href: null };
+    for (const go of [
+      (r: PaginatorRenderer) => r.goTo({ href: '1' }),
+      (r: PaginatorRenderer) => r.goToSectionEdge(1, 'start'),
+      (r: PaginatorRenderer) => r.goToSectionEdge(1, 'end'),
+      (r: PaginatorRenderer) => r.goToChapterEnd(last, null),
+    ]) {
+      const { r } = await mount(2, undefined, style(), undefined, {}, source);
+      await go(r);
+      expect(r.isAtEnd()).toBe(true);
+      expect(visual().base).toBe(0); // the end of the chapter before is on the left
+      expect(r.getLocator()).toMatchObject({ sectionIndex: 1, charOffset: 0, progress: 1 });
+    }
+  });
+
+  it('the end of the last chapter is the end of the book', async () => {
+    const { r } = await mount(1);
+    await r.goToChapterEnd({ index: 3, href: null }, null);
+    expect(r.isAtEnd()).toBe(true);
+    expect(pos(r)).toEqual({ index: 3, column: state.frames.columns(3) - 1 });
+  });
+
   it('asking for a page past the end is reported, whatever asks for it', async () => {
     const { r } = await mount(1);
     let asked = 0;

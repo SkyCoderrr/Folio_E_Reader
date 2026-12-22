@@ -439,8 +439,8 @@ export class FlowRenderer implements Renderer {
   }
   /**
    * The end of a chapter: its last line at the bottom of the view, clear of what lies over it. `end` is
-   * where the next one starts, null at the end of the book. A chapter that fits the view is shown from its start, never with
-   * more above it.
+   * where the next one starts, null at the end of the book. A chapter that fits the view is shown from
+   * its start, never with more above it.
    */
   async goToChapterEnd(start: ChapterEdge, end: ChapterEdge | null): Promise<void> {
     const index = endSection(end, this.sectionCount);

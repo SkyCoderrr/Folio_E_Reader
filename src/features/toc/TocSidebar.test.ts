@@ -226,3 +226,14 @@ it('the arrows go along the tabs, Search included where there is one', () => {
   press('ArrowLeft');
   expect(p.onTabChange).toHaveBeenLastCalledWith('bookmarks', true);
 });
+
+it('reveals the chapter the reader is in also where its part leads to the same place', () => {
+  const part = (label: string, href: string): TocItem => ({ label, href, subitems: [
+    { label: `${label} book`, href, subitems: [{ label: `${label} chapter`, href }] },
+  ] });
+  render({ toc: [part('A', 'a'), part('B', 'b')], currentHref: 'b', tocBook: {
+    resolve: (h) => (h === 'a' ? 0 : 1), weights: [100, 100], chapterKey: (s) => `${s}`,
+  }, position: { sectionIndex: 1, progress: 0.5 } });
+  expect(labels().some((l) => l?.startsWith('B chapter'))).toBe(true);
+  expect(labels().some((l) => l?.startsWith('A chapter'))).toBe(false);
+});

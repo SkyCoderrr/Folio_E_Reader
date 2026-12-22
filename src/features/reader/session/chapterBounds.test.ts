@@ -44,3 +44,19 @@ it('without contents, or before the entries of a file are located, the file is t
   expect(chapterBounds(spansOf(items('0', '1#1', '1#500', '2'), 3, true), at(1, 700), 3)).toEqual(file);
   expect(chapterBounds([], at(2), 3).end).toBeNull();
 });
+
+it('a last chapter that shows whole at the end of the book is the one the reader is in', () => {
+  const spans = spansOf(items('0', '1', '2'), 3);
+  const end = (sectionIndex: number, charOffset: number) => ({ ...at(sectionIndex, charOffset), progress: 1 });
+  const last = { start: { index: 2, href: null }, end: null };
+  expect(chapterBounds(spans, end(1, 900), 3)).toEqual(last); // the last lines of chapter 2 are above it
+  expect(chapterBounds(spans, end(2, 0), 3)).toEqual(last);
+  // Not at the end of the book, or gone to a chapter that starts on the last screen: that one.
+  expect(chapterBounds(spans, at(1, 900), 3).start).toEqual({ index: 1, href: null });
+  expect(chapterBounds(spans, end(1, 0), 3)).toEqual({ start: { index: 1, href: null }, end: { index: 2, href: null } });
+  // The last chapter inside the last file, seen from a heading that is itself inside a file.
+  const inside = spansOf(items('0', '1#300', '1#800'), 2);
+  expect(chapterBounds(inside, end(1, 700), 2)).toEqual({ start: { index: 1, href: '1#800' }, end: null });
+  expect(chapterBounds(inside, end(1, 310), 2).start).toEqual({ index: 1, href: '1#300' });
+  expect(chapterBounds([], end(1, 700), 3)).toEqual(last);
+});

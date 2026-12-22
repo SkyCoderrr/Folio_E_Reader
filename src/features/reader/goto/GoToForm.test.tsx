@@ -142,6 +142,59 @@ it('leaves Enter and the arrows to an input method, and waits for its words', as
   expect(chosen()).toBe('附录');
 });
 
+it('waits for a syllable in Bopomofo as for one in pinyin', async () => {
+  await render();
+  const compose = (kind: string, data: string) =>
+    act(async () => void input().dispatchEvent(new CompositionEvent(kind, { data, bubbles: true })));
+  await compose('compositionstart', '');
+  await compose('compositionupdate', 'ㄕㄢ');
+  await type('ㄕㄢ');
+  expect(chosen()).toBe('18%This page');
+  await compose('compositionupdate', '山');
+  await type('山');
+  expect(note()).toBe('28 chapters');
+});
+
+it('offers no chapters and numbers in a book that has none', async () => {
+  await render();
+  expect(input().placeholder).toContain('#12');
+  const hint = () => container.querySelector('[role="status"]')!.parentElement!.textContent;
+  expect(hint()).toContain('#');
+  await render({ toc: [], spans: [], current: null, entryAt: () => null });
+  expect(input().placeholder).toBe('37% or @bookmark');
+  expect(hint()).not.toContain('#');
+  expect(hint()).toContain('@ bookmarks');
+});
+
+it('the row Enter goes to is there for a screen reader also when it is scrolled away', async () => {
+  await render();
+  await type('花果山');
+  for (let i = 0; i < 20; i++) await press('ArrowDown');
+  const list = container.querySelector<HTMLElement>('[role="listbox"]')!;
+  const named = () => container.querySelector(`[id="${input().getAttribute('aria-activedescendant')}"]`);
+  const scroll = (top: number) =>
+    act(async () => {
+      list.scrollTop = top;
+      list.dispatchEvent(new Event('scroll'));
+    });
+  await scroll(0);
+  expect(named()?.textContent).toContain('第21章');
+  await press('Home', { ctrlKey: true });
+  await scroll(27 * 32);
+  expect(named()?.textContent).toContain('第1章');
+});
+
+it('a bookmark found by its chapter shows that chapter in a part of the row of its own', async () => {
+  const excerpt = 'a long line of the page '.repeat(8);
+  await render({ bookmarks: [{ id: 'a', label: '第383章 水帘洞', excerpt, progress: 0.1, createdAt: '' }] });
+  await type('@第383章');
+  const row = container.querySelector('[role="option"]')!;
+  const chapter = [...row.querySelectorAll('span')].find((el) => el.textContent === '第383章 水帘洞')!;
+  expect(chapter.className).toContain('chapter');
+  expect(chapter.querySelector('mark')?.textContent).toBe('第383章');
+  expect(row.querySelector('[title]')!.getAttribute('title')).toBe(`第383章 水帘洞\n${excerpt}`);
+});
+
 it('keeps its room whatever is typed, and shows no percentages that would still change', async () => {
   await render({ measured: false });
   const height = () => container.querySelector<HTMLElement>('[role="listbox"]')!.style.getPropertyValue('--list-h');

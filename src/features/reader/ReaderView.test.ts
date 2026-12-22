@@ -429,8 +429,10 @@ it('wires page/edge keys and font sizing to the public renderer API', async () =
   await key('End');
   await key('Home', { ctrlKey: true });
   expect(mocks.page).toHaveBeenCalledWith(1);
-  expect(mocks.edge).toHaveBeenCalledWith(1, 'end');
+  expect(mocks.chapterEnd).toHaveBeenCalledWith({ index: 1, href: null }, null); // the last chapter
   expect(mocks.edge).toHaveBeenCalledWith(0, 'start');
+  await key('End', { ctrlKey: true });
+  expect(mocks.edge).toHaveBeenCalledWith(1, 'end');
   await key('Equal', { ctrlKey: true });
   expect(mocks.setStyle.mock.calls.at(-1)?.[0]).toMatchObject({ fontSizePx: 21 });
   await key('Digit0', { ctrlKey: true });
