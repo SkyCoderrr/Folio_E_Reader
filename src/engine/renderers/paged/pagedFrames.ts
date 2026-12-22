@@ -180,7 +180,7 @@ export class PagedFrames {
     for (const m of this.#mounted.values()) {
       this.#size(m);
       if (!m.frame.ready) continue;
-      m.frame.applyCss(this.#css, m.frame instanceof PlaceholderFrame ? placeholderCss(style) : style.css);
+      this.#applyCss(m.frame);
       this.#measure(m, true);
     }
     this.#placeAll();
@@ -252,6 +252,11 @@ export class PagedFrames {
     this.#measure(m);
     this.#placeAll();
     return m.columns !== before;
+  }
+
+  /** The current geometry and style; a placeholder is interface text, so it gets colours that are readable. */
+  #applyCss(frame: SectionFrame): void {
+    frame.applyCss(this.#css, frame instanceof PlaceholderFrame ? placeholderCss(this.#style) : this.#style.css);
   }
 
   /** `refit`: the page or the style changed, so wide content is fitted from scratch. */
@@ -350,7 +355,7 @@ export class PagedFrames {
       this.#mounted.set(i, m);
       this.#dispose(page);
     }
-    frame.applyCss(this.#css, this.#style.css); // style or viewport may have changed while loading
+    this.#applyCss(frame); // style or viewport may have changed while loading
     this.#listen(m, frame.doc);
     markSoloImages(frame.doc);
     frame.show();
