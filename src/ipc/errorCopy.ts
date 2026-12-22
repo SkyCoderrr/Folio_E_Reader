@@ -31,6 +31,8 @@ const COPY: Record<ErrorCode, string> = {
     "This doesn't look like a text file. If it is one, choose its text encoding.",
   TXT_REGEX_INVALID: 'The chapter pattern is not valid.',
   BOOKMARK_NOT_FOUND: 'That bookmark no longer exists.',
+  ANNOTATION_NOT_FOUND: 'That highlight no longer exists.',
+  ANNOTATION_CHANGED: 'This highlight was changed in the meantime, so this change was not saved. Try again.',
   SHORTCUT_INVALID: 'That shortcut cannot be used.',
   SHORTCUT_IN_USE: 'That shortcut is used by another app.',
   SHORTCUT_REGISTER_FAILED: 'The shortcut could not be registered.',

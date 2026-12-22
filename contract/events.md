@@ -1,4 +1,4 @@
-# Events, backend → UI (contract v0.10.0)
+# Events, backend → UI (contract v0.11.0)
 
 ## Rules
 

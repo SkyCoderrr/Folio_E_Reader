@@ -36,6 +36,8 @@ export const DEFAULT_KEYMAP: Partial<Record<ActionId, string[]>> = {
   'history.back': ['Alt+ArrowLeft'],
   'history.forward': ['Alt+ArrowRight'],
   'position.goto': ['Ctrl+G'],
+  'annotation.highlight': ['Ctrl+Shift+H'],
+  'annotation.note': ['Ctrl+Shift+N'],
   'autoscroll.pause': ['Space'],
   'autoscroll.faster': ['Equal'],
   'autoscroll.slower': ['Minus'],
@@ -70,6 +72,8 @@ export const CHROME_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
   'history.back',
   'history.forward',
   'position.goto',
+  'annotation.highlight',
+  'annotation.note',
 ]);
 /** Whether `action` is routed in `scope` ('panel' carries the chrome subset of the reader). */
 export function inScope(action: ActionId, scope: Scope): boolean {
@@ -90,10 +94,27 @@ export function eventChord(e: KeyboardEvent): string {
   const code = e.code.replace(/^Key([A-Z])$/, '$1').replace(/^Digit([0-9])$/, '$1');
   return `${e.ctrlKey ? 'Ctrl+' : ''}${e.altKey ? 'Alt+' : ''}${e.shiftKey ? 'Shift+' : ''}${code}`;
 }
+/** Whether two actions can be meant by the same key press: an app-wide one works everywhere. */
+export function scopesMeet(a: Scope, b: Scope): boolean {
+  return a === b || a === 'app' || b === 'app';
+}
+/**
+ * The chords in use: those the user set, and the defaults of the other actions. A default gives way
+ * to the user's own choice, so a shortcut that arrives with an update never takes over one in use.
+ */
 export function effectiveKeymap(overrides: Keybindings = {}) {
+  const own = (Object.entries(overrides) as [ActionId, string[]][]).filter(([action]) => action in DEFAULT_KEYMAP);
+  const free = Object.fromEntries(
+    (Object.entries(DEFAULT_KEYMAP) as [ActionId, string[]][]).map(([action, chords]) => {
+      const taken = own
+        .filter(([other]) => other !== action && scopesMeet(actionScope(other), actionScope(action)))
+        .flatMap(([, theirs]) => theirs);
+      return [action, chords.filter((chord) => !taken.includes(chord))];
+    }),
+  );
   // Ignore retired actions in older saved settings after the contract 0.2.1 removal.
   return Object.fromEntries(
-    Object.entries({ ...DEFAULT_KEYMAP, ...overrides }).filter(
+    Object.entries({ ...free, ...overrides }).filter(
       ([action]) => action !== 'chapter.next' && action !== 'chapter.prev',
     ),
   );

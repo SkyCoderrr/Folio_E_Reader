@@ -1,17 +1,18 @@
-// src-tauri/src/contract/mod.rs — contract v0.10.0. Do not edit; see contract/README.md.
+// src-tauri/src/contract/mod.rs — contract v0.11.0. Do not edit; see contract/README.md.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const CONTRACT_VERSION: &str = "0.10.0";
+pub const CONTRACT_VERSION: &str = "0.11.0";
 
 // ───────────── Primitives ─────────────
 // All integer IPC values must be safe integers (unsigned <= 9007199254740991;
 // UnixMs within +/-9007199254740991); narrower field ranges still apply.
 // Locator charOffset/globalCharOffset, TxtSection startChar/chars and totalChars
-// count UTF-16 code units. Display-string bounds count Unicode scalars.
+// count UTF-16 code units, and so do annotation offsets and text bounds. Display-string bounds count Unicode scalars.
 pub type UnixMs = i64;
 pub type BookId = String; // ^[0-9a-f]{32}$
 pub type BookmarkId = String; // decimal rowid
+pub type AnnotationId = String; // decimal rowid
 pub type JobId = String; // ^[A-Za-z0-9_-]{1,64}$
 pub type AbsPath = String;
 pub type ColorHex = String;
@@ -47,6 +48,8 @@ pub enum ErrorCode {
     TxtDecodeFailed,
     TxtRegexInvalid,
     BookmarkNotFound,
+    AnnotationNotFound,
+    AnnotationChanged,
     ShortcutInvalid,
     ShortcutInUse,
     ShortcutRegisterFailed,
@@ -246,6 +249,8 @@ pub enum ActionId {
     #[serde(rename = "history.back")] HistoryBack,
     #[serde(rename = "history.forward")] HistoryForward,
     #[serde(rename = "position.goto")] PositionGoto,
+    #[serde(rename = "annotation.highlight")] AnnotationHighlight,
+    #[serde(rename = "annotation.note")] AnnotationNote,
     #[serde(rename = "autoscroll.pause")] AutoscrollPause,
     #[serde(rename = "autoscroll.faster")] AutoscrollFaster,
     #[serde(rename = "autoscroll.slower")] AutoscrollSlower,
@@ -446,7 +451,7 @@ pub type Keybindings = BTreeMap<ActionId, Vec<Chord>>;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
-    pub version: u32, // always 1 in contract 0.10.0
+    pub version: u32, // always 1 in contract 0.11.0
     pub active_preset_id: PresetId,
     pub presets: Vec<Preset>,
     pub style_overrides: ReadingStylePatch,
@@ -704,6 +709,84 @@ pub struct ChapterMarkReadArgs { pub book_id: BookId, pub chapter_key: String }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BookmarkRemoveArgs { pub bookmark_id: BookmarkId }
+
+// ───────────── Highlights and notes (M5, stable) ─────────────
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AnnotationColor { Amber, Green, Blue, Rose }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationAnchor {
+    pub section_index: u32,
+    pub start_char: u64,
+    pub end_char: u64,
+    pub cfi: Option<String>,
+    pub progress: f64,
+    pub chapter_title: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Annotation {
+    pub id: AnnotationId,
+    pub book_id: BookId,
+    pub anchor: AnnotationAnchor,
+    pub quote: String,
+    pub prefix: String,
+    pub suffix: String,
+    pub color: AnnotationColor,
+    pub note: Option<String>,
+    pub created_at: UnixMs,
+    pub updated_at: UnixMs,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotatedBook { pub book_id: BookId, pub title: String, pub author: Option<String> }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationsListArgs { pub book_id: Option<BookId> }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationsListResult { pub annotations: Vec<Annotation>, pub books: Vec<AnnotatedBook> }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationAddArgs {
+    pub book_id: BookId,
+    pub anchor: AnnotationAnchor,
+    pub quote: String,
+    pub prefix: String,
+    pub suffix: String,
+    pub color: AnnotationColor,
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub created_at: Option<UnixMs>,
+}
+
+pub type AnnotationPatch = serde_json::Value; // object with color, note (null removes it) and/or anchor
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationUpdateArgs { pub id: AnnotationId, pub expected_updated_at: UnixMs, pub patch: AnnotationPatch }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationRemoveArgs { pub id: AnnotationId }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationsCountArgs { pub book_ids: Vec<BookId> }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationCount { pub book_id: BookId, pub highlights: u32, pub notes: u32 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TextExportArgs { pub suggested_name: String, pub text: String }
 
 // ───────────── Boss key, tray (M7) ─────────────
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

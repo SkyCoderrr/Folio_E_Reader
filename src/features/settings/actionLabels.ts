@@ -28,6 +28,8 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   'history.back': 'Back to previous place',
   'history.forward': 'Forward to next place',
   'position.goto': 'Go to position',
+  'annotation.highlight': 'Highlight selected text',
+  'annotation.note': 'Add or edit note',
   'autoscroll.pause': 'Pause or resume',
   'autoscroll.faster': 'Faster',
   'autoscroll.slower': 'Slower',

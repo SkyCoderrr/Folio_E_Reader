@@ -63,13 +63,13 @@ fn schema_is_exact_contract_snapshot_and_strict_with_pragmas() {
                 |r| r.get::<_, i64>(0)
             )
             .unwrap(),
-            7
+            8
         );
         for (pragma, value) in [
             ("foreign_keys", 1),
             ("synchronous", 1),
             ("busy_timeout", 5000),
-            ("user_version", 4),
+            ("user_version", 5),
         ] {
             assert_eq!(
                 c.pragma_query_value(None, pragma, |r| r.get::<_, i64>(0))
@@ -163,10 +163,13 @@ fn newer_database_is_untouched_and_all_repositories_reject() {
         db.position_save(ID, locator(0.2)).unwrap_err(),
         db.chapters_read_get(ID).unwrap_err(),
         db.chapter_mark_read(ID, "t:0").unwrap_err(),
+        db.annotations_list(None).unwrap_err(),
+        db.annotations_count(&[ID.into()]).unwrap_err(),
+        db.annotation_remove("1").unwrap_err(),
     ];
     for e in errors {
         assert_eq!(e.code, ErrorCode::DbVersionUnsupported);
-        assert_eq!(e.details, Some(json!({"found":999,"supported":4})));
+        assert_eq!(e.details, Some(json!({"found":999,"supported":5})));
     }
     assert_eq!(db.get("bad").unwrap_err().code, ErrorCode::InvalidArgument);
     assert_eq!(before, fs::read(&p.database).unwrap());

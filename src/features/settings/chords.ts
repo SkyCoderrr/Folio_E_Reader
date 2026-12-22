@@ -1,5 +1,5 @@
 import { layoutKey } from '../../engine/input/keyboardLayout';
-import { eventChord } from '../../engine/input/keymap';
+import { eventChord, scopesMeet, type Scope } from '../../engine/input/keymap';
 
 /**
  * Chord helpers for Settings. Grammar is the keymap's: `Ctrl+Alt+Shift+<code>` where the code is
@@ -143,7 +143,7 @@ export function findConflicts<T extends Pick<KeymapRow, 'actionId' | 'scope' | '
   return rows.filter(
     (r) =>
       r.actionId !== actionId &&
-      (r.scope === me.scope || r.scope === 'app' || me.scope === 'app') &&
+      scopesMeet(r.scope as Scope, me.scope as Scope) &&
       r.chords.some((x) => normalizeChord(x) === c),
   );
 }

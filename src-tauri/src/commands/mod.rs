@@ -3,8 +3,10 @@ use crate::{
     contract::*,
     system::{external_url, open_files::OpenFiles, window},
 };
+mod annotations;
 mod library;
 mod reading;
+pub use annotations::*;
 pub use library::*;
 pub use reading::*;
 use tauri::{AppHandle, State, WebviewWindow};
@@ -349,6 +351,11 @@ mod batch2_tests {
                     assert_eq!(l.db.list()?.len(), 1);
                     assert_eq!(l.db.get(&id)?.id, id);
                     assert!(l.db.bookmarks_list(&id)?.is_empty());
+                    assert!(l.db.annotations_list(Some(&id))?.annotations.is_empty());
+                    assert!(
+                        l.db.annotations_count(std::slice::from_ref(&id))?
+                            .is_empty()
+                    );
                     l.db.chapter_mark_read(&id, "chapter")?;
                     assert!(!l.db.chapters_read_get(&id)?.chapter_keys.is_empty());
                     l.db.stats_session_save(ReadingSessionInput {
