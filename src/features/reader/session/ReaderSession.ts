@@ -4,16 +4,21 @@
  * N6/N9), the reading position and its one progress (N2: the renderer's locator, char basis via the
  * locator bridge, 1 at the end, N1), position saving, reading stats, bookmarks, chapter visit
  * memory, the reader's keys and the reader panels. ReaderView subscribes to its state and draws it.
+ *
+ * Rules that need no session live beside it: jumpHistory (the way back), places (naming and finding
+ * a place), bookmarksInView, timeLeft, screens (how much a screen holds), endOfBook, openFailure,
+ * settle, frameWatch.
  */
 import { convertFileSrc } from '@tauri-apps/api/core';
-import type { ActionId, Bookmark, BookOpenResult, BookRecord, EpubSectionChars, Locator, TxtManifest, TxtPrefsPatch } from '@contract/types';
+import type { ActionId, Bookmark, BookOpenResult, BookRecord, EpubSectionChars, ErrorCode, Locator, TxtManifest, TxtPrefsPatch } from '@contract/types';
 import { toast } from 'sonner';
 import { epubSource } from '../../../engine/book/epubSource';
 import { txtSource, createTxtLocatorBridge } from '../../../engine/book/txtSource';
 import type { BookSource, TocItem } from '../../../engine/book/BookSource';
 import { createLocatorBridge, PositionPersistence } from '../../../engine/locator';
 import { createRenderer, type ScrollRenderer } from '../../../engine/renderers/createRenderer';
-import type { GoToTarget } from '../../../engine/renderers/Renderer';
+import type { GoToTarget, RelocateReason } from '../../../engine/renderers/Renderer';
+import { isBookEnd } from '../../../engine/renderers/flow/flowAnchor';
 import { measureEpubSections } from '../../../engine/book/epubMeasurements';
 import { compileStyle } from '../../../engine/style/compileStyle';
 import { installKeyRouter, isActivationKey, keyOwner } from '../../../engine/input/keyRouter';
@@ -21,7 +26,7 @@ import type { Scope } from '../../../engine/input/keymap';
 import { AutoScroller, type AutoScrollState } from '../../../engine/input/autoScroller';
 import { SmoothScroller } from '../../../engine/input/smoothScroller';
 import { pauseReading, subscribeReadingPause } from '../../../engine/input/pauseBus';
-import { SessionTracker, readingEstimates } from '../../../engine/sessionTracker';
+import { SessionTracker } from '../../../engine/sessionTracker';
 import { sortBookmarks } from '../../../engine/bookmarks';
 import { invoke, isAppError } from '../../../ipc/commands';
 import { listen } from '../../../ipc/events';
@@ -35,7 +40,6 @@ import {
   buildTocSpans,
   chapterKeyFor,
   classifyToc,
-  tocLabelAt,
   tocOrdinal,
   txtChapterKey,
   type TocBookInfo,
@@ -43,10 +47,19 @@ import {
   type TocSpan,
 } from '../../toc/tocModel';
 import { ChapterMemory, type ChapterReadApi } from '../../toc/chapterMemory';
+import { sidebarModeFor } from '../../toc/sidebarMode';
 import { sectionChapterLabels } from '../ReaderFooter.labels';
+import { bookmarksInView } from './bookmarksInView';
+import { EndOfBook } from './endOfBook';
+import { watchFrames } from './frameWatch';
+import { closedHistories, JumpHistory, type JumpHistoryView } from './jumpHistory';
+import { openFailureCopy } from './openFailure';
+import { chapterAt, locatorAt, positionAt, progressOf } from './places';
+import { isCjk, screenChars } from './screens';
+import { settleWithin } from './settle';
+import { NO_TIME_LEFT, timeLeft, type TimeLeft } from './timeLeft';
 import { TransitionQueue } from './transitionQueue';
 
-export type Estimates = ReturnType<typeof readingEstimates>;
 export interface Mark {
   id: string;
   left: number;
@@ -58,7 +71,9 @@ export interface ReaderState {
   title: string;
   /** The renderer's locator: the one position and progress (footer, readout, TOC, bookmarks). */
   position: Locator | null;
-  /** Chapter title of the position (TOC entry, else the section's label); null while unsure. */
+  /** true once the text is on screen for the first time. */
+  ready: boolean;
+  /** Chapter title of the position (chapterAt); null in front matter. */
   chapter: string | null;
   toc: TocItem[];
   spans: readonly TocSpan[];
@@ -71,15 +86,25 @@ export interface ReaderState {
   readKeys: ReadonlySet<string>;
   bookmarks: readonly Bookmark[];
   marks: readonly Mark[];
-  estimates: Estimates;
+  /** A bookmark is on the page shown: the bookmark button is filled and removes it. */
+  bookmarked: boolean;
+  /** Chapter label per section (places.ts); empty until the book is read. */
+  labels: readonly (string | null)[];
+  history: JumpHistoryView;
+  estimates: TimeLeft;
   effectivePages: 1 | 2;
   auto: { state: AutoScrollState; speed: number; visible: boolean };
   sizeLabel: { px: number | null; stamp: number };
-  sidebar: { open: boolean; animate: boolean; tab: SidebarTab };
+  /** `focus` changes when the keyboard opened it: focus then moves into the panel. */
+  sidebar: { open: boolean; animate: boolean; tab: SidebarTab; focus: number };
   appearance: { open: boolean; byKey: boolean };
   pinned: boolean;
+  /** The go-to-position popover (Ctrl+G, or a click on the percentage). */
+  goto: boolean;
+  /** The end-of-book panel, with the time spent in this book (null: not tracked). */
+  end: { readMs: number | null } | null;
   /** Open/mount failure (the only fatal panel, #10). User copy, never a backend message. */
-  fatal: string | null;
+  fatal: { message: string; code: ErrorCode | null } | null;
 }
 
 export interface ReaderSessionCallbacks {
@@ -91,6 +116,9 @@ const NONE: TocReading = { currentKey: null, currentHref: null, currentChapterKe
 const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'] as const;
 const SIDEBAR = 'reader.sidebar';
 const APPEARANCE = 'reader.appearance';
+/** Leaving a book waits this long for its last writes, never longer (the same bound as quitting). */
+const LEAVE_MS = 1500;
+const AUTO_PILL_MS = 1500;
 
 const chapterReadApi: ChapterReadApi = {
   get: async (bookId) => (await invoke('chapters_read_get', { bookId })).chapterKeys,
@@ -99,8 +127,10 @@ const chapterReadApi: ChapterReadApi = {
 
 const sameMarks = (a: readonly Mark[], b: readonly Mark[]) =>
   a.length === b.length && a.every((m, i) => m.id === b[i]!.id && m.left === b[i]!.left && m.top === b[i]!.top);
-const sameEstimates = (a: Estimates, b: Estimates) =>
-  a.speedLabel === b.speedLabel && a.timeLeftChapter === b.timeLeftChapter && a.timeLeftBook === b.timeLeftBook;
+/** The sessions that are running: an Undo can outlive the one that offered it. */
+const running = new Set<ReaderSession>();
+
+const sameEstimates = (a: TimeLeft, b: TimeLeft) => a.chapter === b.chapter && a.book === b.book;
 
 export class ReaderSession {
   readonly book: BookRecord;
@@ -124,13 +154,19 @@ export class ReaderSession {
   /** Stable body-text progress weights: cached/measured EPUB chars, or TXT manifest chars. */
   #sectionChars: number[] | null = null;
   #tocBook: TocBookInfo | null = null;
-  /** Chapter label per section (title fallback, bookmark titles). */
-  #labels: (string | null)[] = [];
   #persistence: PositionPersistence | null = null;
   /** Last live locator: React detaches the iframes before cleanup, the final save must not read them. */
   #lastLocator: Locator | null = null;
   #tracker: SessionTracker;
   #memory: ChapterMemory;
+  #history: JumpHistory;
+  /** The last place the renderer was sent to: whether it got there, and whether the reader moved on. */
+  #trip: { arrived: boolean; left: boolean } | null = null;
+  #end = new EndOfBook();
+  #endAsked = false;
+  /** Active reading time in this book, for the end panel. */
+  #readMs = 0;
+  #leaving: Promise<void> | undefined;
   #jump = false;
   #bossHidden = false;
   #focused = true;
@@ -140,6 +176,7 @@ export class ReaderSession {
   #styleDirty = false;
   #marksFrame = 0;
   #pillTimer: ReturnType<typeof setTimeout> | undefined;
+  #pillHeld = false;
   #motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor(book: BookRecord, host: HTMLElement, callbacks: ReaderSessionCallbacks, openedData?: BookOpenResult) {
@@ -149,7 +186,18 @@ export class ReaderSession {
     this.#cb = callbacks;
     const stats = useSettings.getState().settings.stats;
     this.#tracker = new SessionTracker(book.id, stats.idleTimeoutSec * 1000,
-      (session) => invoke('stats_session_save', { session }), Date.now, this.#notify,
+      async (session) => {
+        await invoke('stats_session_save', { session });
+        this.#readMs += session.activeMs;
+      },
+      Date.now, this.#notify,
+    );
+    this.#history = new JumpHistory(
+      {
+        pagesAway: (at) => this.#renderer?.pagesAway(at) ?? Infinity,
+        inSight: (at) => (this.#renderer?.pagesAway(at) ?? Infinity) < this.#state.effectivePages,
+      },
+      closedHistories.take(book.id),
     );
     this.#tracker.configure(stats.enabled, stats.idleTimeoutSec * 1000);
     this.#tracker.visibility(false);
@@ -158,6 +206,7 @@ export class ReaderSession {
     this.#state = {
       title: book.title,
       position: null,
+      ready: false,
       chapter: null,
       toc: [],
       spans: [],
@@ -167,13 +216,18 @@ export class ReaderSession {
       readKeys: this.#memory.getSnapshot(),
       bookmarks: [],
       marks: [],
-      estimates: {},
+      bookmarked: false,
+      labels: [],
+      history: this.#history.view(),
+      estimates: NO_TIME_LEFT,
       effectivePages: 1,
       auto: { state: 'off', speed: useSettings.getState().settings.autoscroll.speed, visible: false },
       sizeLabel: { px: null, stamp: 0 },
-      sidebar: { open: false, animate: false, tab: 'contents' },
+      sidebar: { open: false, animate: false, tab: 'contents', focus: 0 },
       appearance: { open: false, byKey: false },
       pinned: false,
+      goto: false,
+      end: null,
       fatal: null,
     };
   }
@@ -199,13 +253,14 @@ export class ReaderSession {
   /** Open/mount failure: the fatal panel (#10). */
   #fail = (e: unknown): void => {
     console.warn('[reader] open failed', e);
-    this.#set({ fatal: errorCopy(e) });
+    this.#set({ fatal: { message: openFailureCopy(e), code: isAppError(e) ? e.code : null } });
   };
 
   // ───────────── lifecycle ─────────────
 
   /** Key router first (#19: Ctrl+W and the rest work while the book opens), then open. */
   start(): void {
+    running.add(this);
     this.#listen();
     void this.#queue.run(() => this.#open()).catch(this.#fail);
   }
@@ -214,7 +269,9 @@ export class ReaderSession {
     if (this.#disposed) return;
     this.#tracker.visibility(false);
     void this.save().catch(console.warn);
+    closedHistories.keep(this.book.id, this.#history.snapshot());
     this.#disposed = true;
+    running.delete(this);
     this.#queue.close();
     overlays.close(SIDEBAR);
     overlays.close(APPEARANCE);
@@ -229,6 +286,10 @@ export class ReaderSession {
     this.#listeners.clear();
   }
 
+  #savePosition = async (): Promise<void> => {
+    if (this.#persistence && this.#lastLocator) await this.#persistence.flush(this.#lastLocator);
+  };
+
   /** Stop motion, then flush settings, stats and the last position. */
   async save(): Promise<void> {
     this.#stopMotion();
@@ -237,14 +298,45 @@ export class ReaderSession {
       // Settings that cannot be written never hold the reader open: say so, the store tries again.
       flushSettings().catch(notifySettingsError),
       this.#tracker.flush(),
-      this.#persistence && this.#lastLocator ? this.#persistence.flush(this.#lastLocator) : undefined,
+      this.#savePosition(),
     ]);
   }
 
+  /**
+   * The last writes before the book goes away (Back, Ctrl+W, the tray, quitting). Bounded and never
+   * rejects: a write that fails or never answers is reported, but cannot keep the reader in the book.
+   */
+  leave = (): Promise<void> => {
+    this.#leaving ??= this.#flushToLeave().finally(() => (this.#leaving = undefined));
+    return this.#leaving;
+  };
+
+  async #flushToLeave(): Promise<void> {
+    try {
+      this.#stopMotion();
+      this.#capture();
+    } catch (e) {
+      console.warn('[reader] leaving', e); // the last reported position is saved instead
+    }
+    let placeSaved = false;
+    const failed: unknown[] = [];
+    const note = (e: unknown) => void failed.push(e);
+    await settleWithin(LEAVE_MS, [
+      this.#savePosition().then(() => (placeSaved = true), note),
+      flushSettings().catch(notifySettingsError),
+      this.#tracker.flush().catch(note),
+    ]);
+    if (!placeSaved) {
+      console.warn('[reader] position not saved', failed);
+      toast.error('Your place in this book could not be saved. It may open at an earlier page next time.', {
+        id: 'position-save',
+      });
+    } else if (failed.length) this.#notify(failed[0]);
+  }
+
   back = (): void => {
-    void this.save()
-      .then(() => this.#cb.onBack())
-      .catch(this.#notify);
+    if (this.#leaving) return;
+    void this.leave().then(() => this.#cb.onBack());
   };
 
   setSuspended(suspended: boolean): void {
@@ -262,13 +354,15 @@ export class ReaderSession {
     await loadSettings();
     if (this.#disposed) return;
     const settings = useSettings.getState().settings;
-    if (settings.ui.tocOpen) this.#openSidebar('contents', true);
+    // A panel that would float over the text is never opened by itself.
+    if (settings.ui.tocOpen && !this.#sidebarFloats()) this.#openSidebar('contents', true);
     this.#persistence = new PositionPersistence(this.book.id, undefined, this.#notify);
     this.#memory.start();
     this.#stops.push(this.#memory.subscribe(() => this.#set({ readKeys: this.#memory.getSnapshot() })));
     const opened = this.#openedData ?? await invoke('book_open', { bookId: this.book.id });
     if (this.#disposed) return;
     const seed = opened.statsSeed;
+    this.#readMs = seed.activeMs;
     if (settings.stats.enabled) this.#tracker.seed(seed.activeMs, seed.chars, seed.charsPerMin);
     const at = await this.#persistence.restore();
     if (this.#disposed) return;
@@ -308,7 +402,9 @@ export class ReaderSession {
     this.#sectionChars = metrics.sectionChars.map((n) => n ?? 0);
     this.#setTocBook({ offsets: new Map(Object.entries(metrics.tocFragmentOffsets)) });
     // Re-read the live position with real weights. Treat the basis change as a jump for stats.
-    if (this.#ready && this.#renderer) this.#relocated(this.#renderer.getLocator(), true);
+    const weights = this.#sectionChars;
+    this.#history.rescale((at) => progressOf(weights, at));
+    if (this.#ready && this.#renderer) this.#relocated(this.#renderer.getLocator(), 'measured');
     this.#tick();
     void invoke('book_set_section_chars', { bookId: this.book.id, metrics })
       .catch((e) => console.warn('[reader] save EPUB measurements', e));
@@ -335,9 +431,8 @@ export class ReaderSession {
         : chapterKeyFor,
       ...extra,
     };
-    this.#labels = sectionChapterLabels(source);
     const spans = buildTocSpans(source.toc, this.#tocBook);
-    this.#set({ spans, measuring: !!extra.pending });
+    this.#set({ spans, labels: sectionChapterLabels(source), measuring: !!extra.pending });
     this.#setPosition(this.#state.position);
   }
 
@@ -359,8 +454,9 @@ export class ReaderSession {
     this.#renderer = renderer;
     this.#styleDirty = false;
     this.#rendererStops = [
-      renderer.on('relocate', ({ locator, reason }) => this.#relocated(locator, reason !== 'scroll')),
+      renderer.on('relocate', ({ locator, reason }) => this.#relocated(locator, reason)),
       renderer.on('load', this.#scheduleMarks),
+      renderer.on('pastEnd', () => this.#end.asked() && this.showEnd()),
       renderer.on('spread', ({ pagesPerView }) => this.#set({ effectivePages: pagesPerView })),
     ];
     try {
@@ -383,7 +479,7 @@ export class ReaderSession {
       this.#autoChanged(state),
     );
     this.#ready = true;
-    this.#set({ effectivePages: renderer.getEffectivePagesPerView() });
+    this.#set({ ready: true, effectivePages: renderer.getEffectivePagesPerView() });
     this.#visibility();
     this.#scheduleMarks();
     // Settings that changed while mounting are applied by the queued transitions they scheduled.
@@ -391,6 +487,7 @@ export class ReaderSession {
 
   #teardownRenderer(): void {
     this.#ready = false;
+    this.#trip = null;
     this.#auto?.stop();
     this.#auto = null;
     this.#scroller?.stop();
@@ -470,28 +567,47 @@ export class ReaderSession {
 
   // Position and chapter state.
 
-  #relocated(locator: Locator, jump: boolean): void {
+  #relocated(locator: Locator, reason: RelocateReason | 'measured'): void {
     if (this.#disposed || !this.#host.isConnected) return;
+    const before = this.#lastLocator;
     this.#lastLocator = locator;
-    const style = compileStyle(useSettings.getState().effectiveStyle);
-    const viewport = this.#renderer?.getViewportHeight() ?? 0;
-    const screenChars =
-      Math.max(1, viewport / style.lineHeightPx) * Math.max(1, (this.#host.clientWidth || 800) / style.fontSizePx);
-    this.#tracker.relocate(locator, screenChars, this.#jump || jump || !this.#ready || this.#state.measuring);
+    // Up to a screen and a half counts as reading on (an estimate: page turns must not fall outside).
+    this.#tracker.relocate(locator, this.#screenChars(locator) * 1.5,
+      this.#jump || reason !== 'scroll' || !this.#ready || this.#state.measuring);
     this.#jump = false;
+    if (reason === 'goto') {
+      if (this.#trip) this.#trip.arrived = true;
+      this.#history.arrived(locator, before);
+    } else if (reason === 'scroll') this.#history.scrolled(locator);
+    this.#publishHistory();
+    this.#end.relocated(locator.progress >= 1);
     this.#scheduleMarks();
     this.#setPosition(locator);
     if (this.#ready) this.#persistence?.schedule(locator);
+  }
+
+  /** An estimate, for the reading stats only: what counts as one page read. */
+  #screenChars(at: Locator): number {
+    const style = compileStyle(useSettings.getState().effectiveStyle);
+    return screenChars({
+      ...style,
+      widthPx: this.#host.clientWidth || 800,
+      heightPx: this.#renderer?.getViewportHeight() ?? 0,
+      pages: this.#state.effectivePages,
+      cjk: isCjk(this.#source?.metadata.language, at.snippet),
+    });
+  }
+
+  /** Section weights of every progress value: measured chars, or file sizes until they are known. */
+  #weights(): readonly number[] {
+    return this.#sectionChars ?? this.#source?.sections.map((s) => s.size) ?? [];
   }
 
   /** The position and everything derived from it, computed once (#14). */
   #setPosition(position: Locator | null): void {
     const spans = this.#state.spans;
     const reading = position ? classifyToc(spans, position) : NONE;
-    const label = reading.currentKey ? tocLabelAt(this.#state.toc, reading.currentKey) : null;
-    const chapter =
-      position ? (label ?? this.#labels[position.sectionIndex] ?? `Section ${position.sectionIndex + 1}`) : null;
-    this.#set({ position, reading, chapter, ordinal: tocOrdinal(spans, reading.currentKey) });
+    this.#set({ position, reading, chapter: chapterAt(this.#state, position), ordinal: tocOrdinal(spans, reading.currentKey) });
     this.#visitChapter();
   }
 
@@ -504,15 +620,118 @@ export class ReaderSession {
   navigate = (target: GoToTarget): void => {
     if (!this.#ready || !this.#renderer) return;
     this.#stopMotion();
-    this.#jump = true;
-    void this.#renderer.goTo(target).catch(this.#notify);
+    this.#history.begin(this.#renderer.getLocator());
+    this.#travel(this.#renderer.goTo(target), 'progress' in target && isBookEnd(target));
   };
 
-  navigateHref = (href: string): void => this.navigate({ href });
+  /**
+   * On the way to a place. The renderer reports the arrival before `move` is over; only the edge of
+   * a section close by is glided to (scroll flow), and that arrives as scrolling. No arrival at all
+   * means that the place cannot be shown.
+   */
+  #travel(move: Promise<void>, toEdge: boolean): void {
+    const trip = { arrived: false, left: false };
+    this.#trip = trip;
+    this.#jump = true;
+    void move
+      .then(() => {
+        const renderer = this.#renderer;
+        if (this.#trip !== trip || trip.arrived || !renderer) return;
+        if (toEdge && renderer.kind === 'continuous') this.#history.glides(renderer.getLocator());
+        else {
+          this.#history.failed();
+          this.#jump = false;
+          if (!trip.left) toast.error('This part of the book could not be opened.', { id: 'place' });
+        }
+        this.#publishHistory();
+      })
+      .catch((e) => {
+        if (this.#trip === trip) this.#history.failed();
+        this.#notify(e);
+      });
+  }
 
+  /** The reader moves by themselves: that is reading on, whatever jump was still under way. */
+  #takeOver(): void {
+    this.#history.cancel();
+    if (this.#trip) this.#trip.left = true;
+  }
+
+  /** Start or end of a section (Home/End, Ctrl+Home/End). */
+  #goToEdge(index: number, at: 'start' | 'end'): void {
+    const renderer = this.#renderer;
+    if (!this.#ready || !renderer) return;
+    this.#scroller?.stop();
+    this.#history.begin(renderer.getLocator());
+    this.#travel(renderer.goToSectionEdge(index, at), true);
+  }
+
+  /** Contents and bookmark rows: a panel that floats over the text has done its job once used. */
+  navigateHref = (href: string): void => {
+    this.navigate({ href });
+    this.#closeFloatingSidebar();
+  };
   openBookmark = (id: string): void => {
     const row = this.#state.bookmarks.find((b) => b.id === id);
-    if (row) this.navigate(row.locator);
+    if (!row) return;
+    this.navigate(row.locator);
+    this.#closeFloatingSidebar();
+  };
+
+  /** The progress bar and the go-to field: a fraction of the book. */
+  goToProgress = (progress: number): void => this.navigate(locatorAt(this.#weights(), progress));
+  /**
+   * The chapter of a remembered place. The sections of a TXT are another set after its chapters were
+   * detected again; the offset in the whole text still says where the place is.
+   */
+  chapterOf = (at: Locator): string | null => {
+    const here = this.#manifest && at.globalCharOffset !== null
+      ? createTxtLocatorBridge(this.#manifest).fromGlobalCharOffset!(at.globalCharOffset)
+      : at;
+    return here && chapterAt(this.#state, { ...here, progress: at.progress });
+  };
+  chapterAtProgress = (progress: number): string | null =>
+    this.#source ? chapterAt(this.#state, positionAt(this.#weights(), progress)) : null;
+
+  /** One step through the jump history (the Back pill, Alt+Left / Alt+Right, mouse back/forward). */
+  stepHistory = (direction: 'back' | 'forward'): void => {
+    if (!this.#ready || !this.#renderer) return;
+    this.#stopMotion();
+    const to = this.#history.step(direction, this.#renderer.getLocator());
+    if (to) this.#travel(this.#renderer.goTo(to), isBookEnd(to));
+  };
+  dismissBackOffer = (): void => {
+    this.#history.dismiss();
+    this.#publishHistory();
+  };
+  #publishHistory(): void {
+    const next = this.#history.view();
+    const now = this.#state.history;
+    if (next.back !== now.back || next.forward !== now.forward || next.offer !== now.offer) this.#set({ history: next });
+  }
+
+  setGoto = (open: boolean): void => {
+    if (open && !this.#ready) return;
+    this.#stopMotion();
+    this.#set({ goto: open });
+  };
+
+  // ───────────── the end of the book ─────────────
+
+  showEnd = (): void => {
+    if (this.#state.end || this.#endAsked) return;
+    this.#endAsked = true;
+    this.#stopMotion();
+    // The session so far belongs to the time shown; a slow write must not hold the panel up.
+    void settleWithin(300, [this.#tracker.flush()]).then(() => {
+      this.#endAsked = false;
+      this.#set({ end: { readMs: useSettings.getState().settings.stats.enabled ? this.#readMs : null } });
+    });
+  };
+  closeEnd = (): void => this.#set({ end: null });
+  readAgain = (): void => {
+    this.closeEnd();
+    this.#goToEdge(0, 'start');
   };
 
   // ───────────── bookmarks (N8: the locator the footer shows) ─────────────
@@ -532,46 +751,60 @@ export class ReaderSession {
 
   async #addBookmark(args: Pick<Bookmark, 'locator' | 'chapterTitle' | 'snippet'>): Promise<void> {
     const added = await invoke('bookmark_add', { bookId: this.book.id, ...args });
-    this.#setBookmarks([...this.#state.bookmarks, added]);
+    // Undo can come from the library, or after the same book was opened again.
+    for (const s of running)
+      if (s.book.id === this.book.id) s.#setBookmarks([...s.#state.bookmarks.filter((b) => b.id !== added.id), added]);
   }
 
-  async #removeBookmark(row: Bookmark): Promise<void> {
-    await invoke('bookmark_remove', { bookmarkId: row.id });
-    this.#setBookmarks(this.#state.bookmarks.filter((b) => b.id !== row.id));
-    if (this.#disposed) return;
-    toast('Bookmark deleted', {
-      action: {
-        label: 'Undo',
-        onClick: () =>
-          this.#enqueueBookmark(() =>
-            this.#addBookmark({ locator: row.locator, chapterTitle: row.chapterTitle, snippet: row.snippet }),
-          ),
-      },
-    });
+  /** Each removal keeps its own message, so that a later one never takes away its Undo. */
+  async #removeBookmarks(rows: readonly Bookmark[]): Promise<void> {
+    const removed: Bookmark[] = [];
+    try {
+      for (const row of rows) {
+        await invoke('bookmark_remove', { bookmarkId: row.id });
+        removed.push(row);
+        this.#setBookmarks(this.#state.bookmarks.filter((b) => b.id !== row.id));
+      }
+    } finally {
+      if (removed.length)
+        toast(removed.length > 1 ? `${removed.length} bookmarks deleted` : 'Bookmark deleted', {
+          id: `bookmark-deleted-${removed[0]!.id}`,
+          action: { label: 'Undo', onClick: () => void this.#restoreBookmarks(removed) },
+        });
+    }
+  }
+
+  /** Undo. It stays on screen after the book is closed and works there too. */
+  async #restoreBookmarks(rows: readonly Bookmark[]): Promise<void> {
+    await this.#bookmarkWrites;
+    try {
+      for (const { locator, chapterTitle, snippet } of rows)
+        await this.#addBookmark({ locator, chapterTitle, snippet });
+    } catch (e) {
+      console.warn('[reader] bookmark undo', e);
+      toast.error('The bookmark could not be restored.', { id: 'bookmark-undo' });
+    }
   }
 
   deleteBookmark = (id: string): void =>
     this.#enqueueBookmark(async () => {
       const row = this.#state.bookmarks.find((b) => b.id === id);
-      if (row) await this.#removeBookmark(row);
+      if (row) await this.#removeBookmarks([row]);
     });
 
+  /** Removes what is bookmarked on this page, else bookmarks its first line. */
   toggleBookmark = (): void => {
     if (!this.#ready || !this.#renderer) return;
     const locator = this.#renderer.getLocator();
     this.#enqueueBookmark(async () => {
-      const row = this.#state.bookmarks.find((b) =>
-        locator.globalCharOffset !== null && b.locator.globalCharOffset !== null
-          ? locator.globalCharOffset === b.locator.globalCharOffset
-          : locator.sectionIndex === b.locator.sectionIndex && locator.charOffset === b.locator.charOffset,
-      );
-      if (row) await this.#removeBookmark(row);
-      else
-        await this.#addBookmark({
-          locator,
-          chapterTitle: this.#labels[locator.sectionIndex] ?? null,
-          snippet: Array.from(locator.snippet).slice(0, 60).join(''),
-        });
+      const here = bookmarksInView(this.#state.bookmarks, locator, (at) => !!this.#renderer?.getLocatorRect(at));
+      if (here.length) return this.#removeBookmarks(here);
+      await this.#addBookmark({
+        locator,
+        chapterTitle: chapterAt(this.#state, locator),
+        snippet: Array.from(locator.snippet).slice(0, 60).join(''),
+      });
+      if (!this.#disposed) toast('Bookmark added', { id: 'bookmark-added', duration: 2000 });
     });
   };
 
@@ -582,34 +815,47 @@ export class ReaderSession {
       this.#marksFrame = 0;
       if (this.#disposed) return;
       const bounds = this.#host.getBoundingClientRect();
-      const marks = this.#state.bookmarks.flatMap((row) => {
+      const marks: Mark[] = [];
+      const here = bookmarksInView(this.#state.bookmarks, this.#lastLocator, () => false);
+      for (const row of this.#state.bookmarks) {
         const rect = this.#renderer?.getLocatorRect(row.locator);
-        return rect
-          ? [
-              {
-                id: row.id,
-                left: Math.max(bounds.left, rect.marginLeft - 18) - bounds.left,
-                top: Math.max(bounds.top, rect.top) - bounds.top,
-              },
-            ]
-          : [];
-      });
-      if (!sameMarks(marks, this.#state.marks)) this.#set({ marks });
+        if (rect)
+          marks.push({
+            id: row.id,
+            left: Math.max(bounds.left, rect.marginLeft - 18) - bounds.left,
+            top: Math.max(bounds.top, rect.top) - bounds.top,
+          });
+      }
+      const bookmarked = marks.length > 0 || here.length > 0;
+      if (bookmarked !== this.#state.bookmarked || !sameMarks(marks, this.#state.marks)) this.#set({ marks, bookmarked });
     });
   };
 
   // ───────────── panels (overlay store, #13) ─────────────
 
+  /** Below 1280 px the sidebar floats over the text; from there on it pushes the text aside. */
+  #sidebarFloats = (): boolean => sidebarModeFor(window.innerWidth) === 'overlay';
+  /** Only a panel beside the text is remembered: one that floats is opened for a single use. */
+  #rememberSidebar(open: boolean): void {
+    if (!this.#sidebarFloats()) useSettings.getState().patch({ ui: { tocOpen: open } });
+  }
+  #closeFloatingSidebar(): boolean {
+    if (!this.#state.sidebar.open || !this.#sidebarFloats()) return false;
+    this.closeSidebar(false);
+    return true;
+  }
+
   #openSidebar(tab: SidebarTab, byKey: boolean): void {
-    this.#set({ sidebar: { open: true, animate: !byKey, tab } });
+    this.#set({ sidebar: { ...this.#state.sidebar, open: true, animate: !byKey, tab } });
     overlays.open({ id: SIDEBAR, kind: 'panel', close: () => this.closeSidebar(true) });
-    useSettings.getState().patch({ ui: { tocOpen: true } });
+    this.#rememberSidebar(true);
   }
 
   showSidebar = (tab: SidebarTab, byKey: boolean, toggle = false): void => {
-    if (toggle && this.#state.sidebar.open) this.closeSidebar(byKey);
-    else if (this.#state.sidebar.open) this.#set({ sidebar: { ...this.#state.sidebar, tab } });
+    if (toggle && this.#state.sidebar.open) return this.closeSidebar(byKey);
+    if (this.#state.sidebar.open) this.#set({ sidebar: { ...this.#state.sidebar, tab } });
     else this.#openSidebar(tab, byKey);
+    if (byKey) this.#set({ sidebar: { ...this.#state.sidebar, focus: this.#state.sidebar.focus + 1 } });
   };
 
   setSidebarTab = (tab: SidebarTab): void => this.#set({ sidebar: { ...this.#state.sidebar, tab } });
@@ -618,9 +864,12 @@ export class ReaderSession {
     overlays.close(SIDEBAR);
     if (!this.#state.sidebar.open) return;
     this.#set({ sidebar: { ...this.#state.sidebar, open: false, animate: !byKey } });
-    useSettings.getState().patch({ ui: { tocOpen: false } });
-    this.#host.focus({ preventScroll: true }); // the chrome's idle rule can hide the bar again
+    this.#rememberSidebar(false);
+    this.focusText(); // the chrome's idle rule can hide the bar again
   };
+
+  /** Hands the keyboard back to the text. */
+  focusText = (): void => this.#host.focus({ preventScroll: true });
 
   toggleAppearance = (byKey: boolean): void => {
     if (this.#state.appearance.open) return this.closeAppearance(byKey);
@@ -632,12 +881,13 @@ export class ReaderSession {
     overlays.close(APPEARANCE);
     if (!this.#state.appearance.open) return;
     this.#set({ appearance: { open: false, byKey } });
-    this.#host.focus({ preventScroll: true });
+    this.focusText();
   };
 
-  /** A press on the reading surface closes the Appearance panel; true = the press is consumed. */
-  closeAppearanceOnPress = (): boolean => {
-    if (!this.#state.appearance.open) return false;
+  /** A press on the text closes what lies over it; true = the press is consumed. */
+  closePanelsOnPress = (): boolean => {
+    const sidebar = this.#closeFloatingSidebar();
+    if (!this.#state.appearance.open) return sidebar;
     this.closeAppearance(false);
     return true;
   };
@@ -698,23 +948,32 @@ export class ReaderSession {
     const owner = keyOwner(target);
     if (owner !== 'navigation' && owner !== 'activator') return;
     if (!target || this.#host.contains(target)) return;
-    this.#host.focus({ preventScroll: true });
+    this.focusText();
   };
 
-  /** Escape: the top panel first, else leave fullscreen. It never leaves the book. */
+  /**
+   * Escape: the top panel first, then from a control of the bar or footer back to the text, else
+   * leave fullscreen. It never leaves the book.
+   */
   #dismiss(): void {
-    if (!overlays.dismissTop() && windowState.get()?.fullscreen) this.#setFullscreen(false);
+    if (overlays.dismissTop()) return;
+    if (keyOwner(document.activeElement) && !this.#host.contains(document.activeElement)) this.focusText();
+    else if (windowState.get()?.fullscreen) this.#setFullscreen(false);
   }
 
   handle = (action: ActionId, phase: 'down' | 'up'): boolean => {
     if (this.#suspended) return false;
     switch (action) {
-      // Bound since contract 0.10.0; not implemented yet.
+      // Search in the book opens its panel here (its button goes first in ReaderView's `actions`).
       case 'search.open':
+        return false;
       case 'history.back':
       case 'history.forward':
+        if (phase === 'down') this.stepHistory(action === 'history.back' ? 'back' : 'forward');
+        return true;
       case 'position.goto':
-        return false;
+        if (phase === 'down') this.setGoto(!this.#state.goto);
+        return true;
       // Chrome actions (also while opening and with a panel open).
       case 'book.close':
         if (phase === 'down') this.back();
@@ -757,6 +1016,7 @@ export class ReaderSession {
       if (phase === 'up' || !auto) return true;
       if (action === 'autoscroll.toggle' && auto.state !== 'off') auto.stop();
       else {
+        this.#takeOver();
         scroller.stop();
         if (renderer.kind === 'continuous') renderer.cancelScrollAnimation();
         if (action === 'autoscroll.toggle') auto.toggle();
@@ -769,6 +1029,7 @@ export class ReaderSession {
       return true;
     }
     if (phase === 'down') this.#auto?.pause();
+    if (phase === 'down' && /^(page|scroll)\./.test(action)) this.#takeOver();
     // Page targets (ADR-005): page keys are held like arrows (the filmstrip glides while held).
     const held =
       action === 'scroll.down' ||
@@ -782,11 +1043,6 @@ export class ReaderSession {
       return true;
     }
     if (phase === 'up') return true;
-    const edge = (index: number, at: 'start' | 'end') => {
-      this.#jump = true;
-      scroller.stop();
-      void renderer.goToSectionEdge(index, at).catch(this.#notify);
-    };
     switch (action) {
       case 'bookmark.toggle':
         this.toggleBookmark();
@@ -804,13 +1060,13 @@ export class ReaderSession {
         break;
       case 'chapter.start':
       case 'chapter.end':
-        edge(renderer.getSectionIndex(), action === 'chapter.start' ? 'start' : 'end');
+        this.#goToEdge(renderer.getSectionIndex(), action === 'chapter.start' ? 'start' : 'end');
         break;
       case 'book.start':
-        edge(0, 'start');
+        this.#goToEdge(0, 'start');
         break;
       case 'book.end':
-        edge(renderer.sectionCount - 1, 'end');
+        this.#goToEdge(renderer.sectionCount - 1, 'end');
         break;
       default:
         return false;
@@ -821,11 +1077,27 @@ export class ReaderSession {
   #autoChanged(state: AutoScrollState): void {
     if (this.#disposed || !this.#auto) return;
     this.#tracker.autoScroll(state === 'running');
-    clearTimeout(this.#pillTimer);
-    this.#set({ auto: { state, speed: this.#auto.settings.speed, visible: state !== 'off' } });
-    // The pill is a transient notice: it fades 1.5 s after the last change.
-    this.#pillTimer = setTimeout(() => this.#set({ auto: { ...this.#state.auto, visible: false } }), 1500);
+    this.#set({ auto: { ...this.#state.auto, state, speed: this.#auto.settings.speed } });
+    this.#showAutoPill();
   }
+
+  /**
+   * The auto-scroll controls leave the text alone while it runs: they go 1.5 s after the last change
+   * or pointer movement. Paused, or with the pointer or focus on them (holdAutoPill), they stay.
+   */
+  #showAutoPill(): void {
+    clearTimeout(this.#pillTimer);
+    const { auto } = this.#state;
+    const visible = auto.state !== 'off';
+    if (!visible) this.#pillHeld = false;
+    if (visible !== auto.visible) this.#set({ auto: { ...auto, visible } });
+    if (auto.state === 'running' && !this.#pillHeld)
+      this.#pillTimer = setTimeout(() => this.#set({ auto: { ...this.#state.auto, visible: false } }), AUTO_PILL_MS);
+  }
+  holdAutoPill = (held: boolean): void => {
+    this.#pillHeld = held;
+    this.#showAutoPill();
+  };
 
   // ───────────── stats ─────────────
 
@@ -846,19 +1118,17 @@ export class ReaderSession {
     this.#visibility();
     this.#tracker.tick();
     void this.#tracker.flushPending().catch(() => undefined);
-    const loc = this.#state.position;
-    const chars = this.#sectionChars;
-    let estimates: Estimates = {};
-    if (stats.enabled && loc && chars) {
-      const before = chars.slice(0, loc.sectionIndex).reduce((a, b) => a + b, 0);
-      const total = chars.reduce((a, b) => a + b, 0);
-      estimates = readingEstimates(
-        this.#tracker.speed,
-        (chars[loc.sectionIndex] ?? 0) - loc.charOffset,
-        total - (before + loc.charOffset),
-        /^(zh|ja|ko)/i.test(this.#source?.metadata.language ?? '') || /[㐀-鿿]/u.test(loc.snippet),
-      );
-    }
+    const { position, spans, reading } = this.#state;
+    const estimates =
+      stats.enabled && this.#sectionChars
+        ? timeLeft({
+            charsPerMin: this.#tracker.speed,
+            position,
+            totalChars: this.#sectionChars.reduce((a, b) => a + b, 0),
+            spans,
+            reading,
+          })
+        : NO_TIME_LEFT;
     if (!sameEstimates(estimates, this.#state.estimates)) this.#set({ estimates });
   }
 
@@ -910,11 +1180,16 @@ export class ReaderSession {
     const timer = setInterval(() => this.#tick(), 1000);
     this.#stops.push(() => clearInterval(timer));
     // Manual input pauses auto-scroll.
-    const manual = () => this.#auto?.pause();
+    const manual = () => {
+      this.#auto?.pause();
+      this.#takeOver();
+    };
     on(host, 'reader-manual-input', manual);
     on(host, 'pointerdown', manual);
     on(host, 'touchstart', manual);
     on(window, 'keydown', ((e: KeyboardEvent) => {
+      // Pressing a focused button is that button's business (the auto-scroll controls are buttons).
+      if (isActivationKey(e) && keyOwner(e.target) === 'activator') return;
       if (!e.defaultPrevented && !e.isComposing && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) manual();
     }) as EventListener);
     // Anything opening on top (menu, dialog, panel) pauses auto-scroll (AS-04.1); the stats clock
@@ -930,12 +1205,14 @@ export class ReaderSession {
     );
     on(window, 'click', this.#pointerFocus as EventListener);
     on(host, 'scroll', this.#scheduleMarks, true);
+    this.#listenToPointer(on);
     on(
       window,
       'wheel',
       ((e: WheelEvent) => {
         if (this.#suspended) return;
         this.#stopMotion();
+        this.#takeOver();
         if (e.ctrlKey && e.deltaY) {
           e.preventDefault();
           this.#changeFont(useSettings.getState().effectiveStyle.font.size + (e.deltaY < 0 ? 1 : -1));
@@ -977,6 +1254,39 @@ export class ReaderSession {
       }),
     );
     this.#stops.push(useSettings.subscribe((next, previous) => this.#settingsChanged(next, previous)));
+  }
+
+  /** What the mouse does over the text, in the app's own document and inside the book's frames. */
+  #listenToPointer(
+    on: <T extends EventTarget>(target: T, type: string, fn: EventListener, opts?: AddEventListenerOptions | boolean) => void,
+  ): void {
+    // The side buttons go back and forward through jumps, as in a browser (and never through the
+    // WebView's own history).
+    const side = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault();
+      if (e.type === 'mouseup' && !this.#suspended && !overlays.covering()) this.stepHistory(e.button === 3 ? 'back' : 'forward');
+    };
+    let at = '';
+    const moved = (e: PointerEvent) => {
+      const now = `${e.screenX},${e.screenY}`;
+      if (now !== at) this.#showAutoPill(); // text moving under a resting pointer is not a movement
+      at = now;
+    };
+    for (const type of ['mousedown', 'mouseup']) on(window, type, side as EventListener);
+    on(window, 'pointermove', moved as EventListener);
+    this.#stops.push(
+      watchFrames(this.#host, (doc) => {
+        doc.addEventListener('mousedown', side);
+        doc.addEventListener('mouseup', side);
+        doc.addEventListener('pointermove', moved);
+        return () => {
+          doc.removeEventListener('mousedown', side);
+          doc.removeEventListener('mouseup', side);
+          doc.removeEventListener('pointermove', moved);
+        };
+      }),
+    );
   }
 
   #settingsChanged(

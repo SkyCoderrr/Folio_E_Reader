@@ -44,6 +44,8 @@ export interface RendererEventMap {
   section: SectionEvent;
   load: LoadEvent;
   spread: SpreadEvent;
+  /** A next page was asked for (key, click, wheel) where the book ends. */
+  pastEnd: null;
 }
 
 export type RendererEventName = keyof RendererEventMap;
@@ -58,6 +60,11 @@ export interface Renderer {
   getLocator(): Locator;
   /** Visible line rectangle in browser viewport coordinates; null for unmounted/off-screen text. */
   getLocatorRect(locator: Locator): LocatorRect | null;
+  /**
+   * How far a place is from the view's own, in page turns, either way; Infinity when its section is
+   * not mounted. Measured on the laid-out text, never estimated from character counts.
+   */
+  pagesAway(locator: Locator): number;
   /** Flow: viewport minus overlap, 200 ms ease-out. Paginator: one page, ~180 ms slide (ADR-005). */
   page(dir: 1 | -1): void;
   /** ResizeObserver-driven; locator preserved. Safe to call manually. */

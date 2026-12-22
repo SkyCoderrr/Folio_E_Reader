@@ -5,6 +5,7 @@ import {
   createLocatorBridge,
   parseLocator,
   PositionPersistence,
+  unsavedPlaces,
   resolveCharOffset,
 } from './locator';
 import type { Locator } from '@contract/types';
@@ -17,7 +18,10 @@ const position = (charOffset = 0): Locator => ({
   progress: 0.25,
   snippet: 'hello',
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  unsavedPlaces.reset();
+});
 describe('locator serialization and resolution (jsdom has no line layout)', () => {
   it('round trips 20 seeded random UTF-16 positions through vendor CFIs', () => {
     const doc = new DOMParser().parseFromString(
@@ -89,6 +93,29 @@ describe('locator serialization and resolution (jsdom has no line layout)', () =
     await expect(store.flush(position(9))).rejects.toThrow('disk');
     await store.flush();
     expect(set.mock.calls[1]?.[1]).toEqual(position(9));
+  });
+  it('a book opened again before its place is written opens at that place, and writes it', async () => {
+    let release!: () => void;
+    const set = vi.fn()
+      .mockImplementationOnce(() => new Promise<void>((resolve) => (release = resolve)))
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('disk'))
+      .mockResolvedValue(undefined);
+    const get = vi.fn(async () => position(1));
+    const open = (key = 'pos:slow') => new PositionPersistence(key, { get, set });
+    const slow = open().flush(position(5));
+    const reopened = open();
+    expect(await reopened.restore()).toEqual(position(5));
+    expect(await open('pos:other').restore()).toEqual(position(1));
+    release();
+    await slow;
+    await reopened.flush();
+    expect(await open().restore()).toEqual(position(1)); // on disk now, so the store is asked again
+    await expect(open().flush(position(7))).rejects.toThrow('disk');
+    const again = open();
+    expect(await again.restore()).toEqual(position(7));
+    await again.flush();
+    expect(set.mock.calls.at(-1)).toEqual(['pos:slow', position(7)]);
   });
 });
 

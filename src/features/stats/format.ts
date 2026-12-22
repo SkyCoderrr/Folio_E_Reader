@@ -34,7 +34,8 @@ export function timeLeftMs(b: {
   return Math.max(0, (b.totalChars * (1 - Math.min(1, b.progress))) / rate);
 }
 export function formatTimeLeft(ms: number | null): string {
-  return ms === null ? '—' : formatMinutes(ms);
+  if (ms === null) return '—';
+  return ms < 60_000 ? 'Less than a minute' : formatMinutes(ms);
 }
 
 export function formatPercent(progress: number): string {

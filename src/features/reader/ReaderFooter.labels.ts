@@ -31,9 +31,3 @@ export function sectionChapterLabels(
   }
   return out;
 }
-
-/** "31.4%" with one decimal; clamps to 0..100. */
-export function formatProgress(progress: number | undefined): string {
-  const p = Math.min(1, Math.max(0, progress ?? 0));
-  return `${(p * 100).toFixed(1)}%`;
-}

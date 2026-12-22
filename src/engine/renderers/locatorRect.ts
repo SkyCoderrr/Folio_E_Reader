@@ -23,18 +23,9 @@ export function locatorViewportRect(
   columns?: Pick<PagedGeometry, 'pitch' | 'textW'>,
 ): LocatorRect | null {
   if (!viewport) return null;
-  const global =
-    locator.globalCharOffset !== null
-      ? bridge?.fromGlobalCharOffset?.(locator.globalCharOffset)
-      : null;
-  const cfi = !global && locator.cfi ? bridge?.parseCfi?.(locator.cfi) : null;
-  const index = global?.sectionIndex ?? cfi?.sectionIndex ?? locator.sectionIndex;
-  const frame = frameAt(index);
-  if (!frame?.ready || !frame.doc || frame.iframe.style.visibility === 'hidden') return null;
-  const text = frame.text();
-  if (!text?.total) return null;
-  const offset = global?.charOffset ?? locator.charOffset;
-  const range = cfi?.toRange(frame.doc) ?? rangeAtOffset(frame.doc, text, offset);
+  const place = locatorRange(locator, frameAt, bridge);
+  if (!place?.range || place.frame.iframe.style.visibility === 'hidden') return null;
+  const { frame, range } = place;
   // A non-collapsed character produces a reliable line rectangle in Chromium.
   if (
     range.collapsed &&
@@ -67,4 +58,26 @@ export function locatorViewportRect(
       };
   }
   return null;
+}
+
+/**
+ * Where a locator is in the mounted sections: its frame, and the exact character (null in a section
+ * without text). Null when the section is not mounted.
+ */
+export function locatorRange(
+  locator: Locator,
+  frameAt: (index: number) => SectionFrame | null,
+  bridge?: LocatorBridge,
+): { frame: SectionFrame; range: Range | null } | null {
+  const global =
+    locator.globalCharOffset !== null
+      ? bridge?.fromGlobalCharOffset?.(locator.globalCharOffset)
+      : null;
+  const cfi = !global && locator.cfi ? bridge?.parseCfi?.(locator.cfi) : null;
+  const frame = frameAt(global?.sectionIndex ?? cfi?.sectionIndex ?? locator.sectionIndex);
+  if (!frame?.ready || !frame.doc) return null;
+  const text = frame.text();
+  if (!text?.total) return { frame, range: null };
+  const offset = global?.charOffset ?? locator.charOffset;
+  return { frame, range: cfi?.toRange(frame.doc) ?? rangeAtOffset(frame.doc, text, offset) };
 }

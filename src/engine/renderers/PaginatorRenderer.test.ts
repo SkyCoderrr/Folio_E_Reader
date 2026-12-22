@@ -78,7 +78,8 @@ vi.mock('./paged/pagedAnchor', async () => {
   };
 });
 
-vi.mock('./locatorRect', () => ({
+vi.mock('./locatorRect', async (original) => ({
+  ...(await original<typeof import('./locatorRect')>()),
   locatorViewportRect(_l: unknown, frameAt: (i: number) => unknown, viewport: unknown, _b: unknown, columns: unknown) {
     state.rectCalls.push({ frameAt, viewport, columns });
     return null;
@@ -401,6 +402,45 @@ describe('page turn slide, paged + 1 (t20u #5)', () => {
     r.page(1);
     settle();
     expect(pos(r)).toEqual(end);
+  });
+
+  it('asking for a page past the end is reported, whatever asks for it', async () => {
+    const { r } = await mount(1);
+    let asked = 0;
+    r.on('pastEnd', () => asked++);
+    await r.goToSectionEdge(3, 'end');
+    r.page(-1);
+    settle();
+    r.page(1); // turning the last page is not asking for more
+    settle();
+    expect(asked).toBe(0);
+    r.page(1);
+    r.holdStart(1); // an arrow or page key
+    r.scrollElement!.dispatchEvent(new MouseEvent('click', { clientX: 1500, bubbles: true }));
+    now += 1000;
+    r.scrollElement!.dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true }));
+    expect(asked).toBe(4);
+    r.scrollElement!.dispatchEvent(new MouseEvent('click', { clientX: 1500, ctrlKey: true, bubbles: true }));
+    r.page(-1);
+    expect(asked).toBe(4);
+  });
+
+  it('pagesAway counts page turns, over chapters too', async () => {
+    const { r } = await mount(1);
+    const start = r.getLocator();
+    expect(r.pagesAway(start)).toBe(0);
+    await r.goToSectionEdge(0, 'end');
+    const pages = state.frames.columns(0);
+    expect(r.pagesAway(start)).toBe(pages - 1);
+    r.page(1);
+    settle();
+    expect(r.pagesAway(start)).toBe(pages);
+    const chapter = r.getLocator();
+    r.page(-1);
+    settle();
+    expect(r.pagesAway(chapter)).toBe(1);
+    await r.goToSectionEdge(3, 'end');
+    expect(r.pagesAway(start)).toBe(Infinity); // not loaded any more
   });
 
   it('scroll.down/up via the smoothScroller: one page per press, page after page while held (renderer-paged-9)', async () => {

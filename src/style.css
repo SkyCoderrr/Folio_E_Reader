@@ -44,10 +44,3 @@ input {
 .reader-mount .er-grid::-webkit-scrollbar {
   display: none;
 }
-.reader-error {
-  position: absolute;
-  inset: 56px var(--space-4) auto;
-  padding: var(--space-4);
-  background: var(--surface-2);
-  color: var(--text-1);
-}

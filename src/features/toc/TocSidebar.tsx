@@ -1,6 +1,9 @@
 import { memo, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
 import type { TocItem } from '../../engine/book/BookSource';
+import { useShortcut } from '../../ui/useShortcut';
+import { bookPercent } from './bookPercent';
+import type { SidebarMode } from './sidebarMode';
 import { ancestorsOf, defaultExpanded, flattenToc, type TocReading, type TocSpan } from './tocModel';
 import styles from './toc.module.css';
 
@@ -32,13 +35,9 @@ export interface TocSidebarProps {
    * shift the text column by `--sidebar-width` (300 px, defined in tokens.css). Default: overlay.
    */
   mode?: SidebarMode;
+  /** Changes each time the keyboard opened the sidebar: focus moves to the current row (0 = never). */
+  focusStamp?: number;
 }
-
-export type SidebarMode = 'overlay' | 'push';
-export const SIDEBAR_PUSH_MIN_WIDTH = 1280;
-/** Mode for a given window width (>= 1280 pushes, below overlays). */
-export const sidebarModeFor = (windowWidth: number): SidebarMode =>
-  windowWidth >= SIDEBAR_PUSH_MIN_WIDTH ? 'push' : 'overlay';
 
 const DAY_MS = 86_400_000;
 /** NAV-05.2: relative for the first 7 days, absolute date afterwards. */
@@ -48,7 +47,7 @@ export function bookmarkDate(iso: string, now: number = Date.now(), locale?: str
   const age = now - d.getTime();
   if (age <= 7 * DAY_MS) {
     const f = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-    if (age < 60_000) return f.format(0, 'second');
+    if (age < 60_000) return 'Just now';
     if (age < 3_600_000) return f.format(-Math.floor(age / 60_000), 'minute');
     if (age < DAY_MS) return f.format(-Math.floor(age / 3_600_000), 'hour');
     return f.format(-Math.floor(age / DAY_MS), 'day');
@@ -56,13 +55,21 @@ export function bookmarkDate(iso: string, now: number = Date.now(), locale?: str
   return d.toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
-const pct = (p: number) => `${Math.round(Math.min(1, Math.max(0, p)) * 100)}%`;
-
 /** Memoised; its tab content is rendered only while open (N3). Escape: the overlay store (#13). */
 export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
-  const { open, tab } = p;
+  const { open, tab, focusStamp = 0 } = p;
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!focusStamp) return;
+    const el = root.current;
+    (
+      el?.querySelector<HTMLElement>('[role="tabpanel"] [tabindex="0"], [role="tabpanel"] li button') ??
+      el?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+    )?.focus();
+  }, [focusStamp]);
   return (
     <aside
+      ref={root}
       className={styles.sidebar}
       data-open={open}
       data-animate={p.animate}
@@ -277,17 +284,35 @@ function Contents({ toc, spans, reading, readKeys = NO_KEYS, onNavigate, open }:
 }
 
 function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarProps) {
+  const addKey = useShortcut('bookmark.toggle');
+  const list = useRef<HTMLUListElement>(null);
+  // A deleted row takes the focus with it: it goes to the row that took its place, else the last
+  // one, else the tab, so deleting several in a row needs no way back from the top of the page.
+  const deleted = useRef<number | null>(null);
+  useEffect(() => {
+    const index = deleted.current;
+    if (index === null) return;
+    deleted.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body) return; // focus is somewhere on purpose
+    const rows = list.current?.querySelectorAll<HTMLElement>('li > button:first-child');
+    (rows?.[Math.min(index, rows.length - 1)] ?? document.getElementById('toc-tab-bookmarks'))?.focus();
+  }, [bookmarks]);
+  const remove = (id: string, index: number, keyboard: boolean) => {
+    if (keyboard) deleted.current = index;
+    onBookmarkDelete(id);
+  };
   if (!bookmarks.length) {
     return (
       <div className={styles.empty}>
         <p className={styles.emptyTitle}>No bookmarks yet</p>
-        <p className={styles.emptyHint}>Press Ctrl+D to bookmark where you are.</p>
+        <p className={styles.emptyHint}>{addKey ? `Press ${addKey}` : 'Use the bookmark button'} to mark the page you are on.</p>
       </div>
     );
   }
   return (
-    <ul className={styles.bmList} aria-label="Bookmarks">
-      {bookmarks.map((b) => (
+    <ul ref={list} className={styles.bmList} aria-label="Bookmarks">
+      {bookmarks.map((b, i) => (
         <li key={b.id} className={styles.bmRow}>
           <button
             type="button"
@@ -296,15 +321,15 @@ function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarPr
             onKeyDown={(e) => {
               if (e.key === 'Delete') {
                 e.preventDefault();
-                onBookmarkDelete(b.id);
+                remove(b.id, i, true);
               }
             }}
           >
             <span className={styles.bmHead}>
               <span className={styles.bmLabel}>{b.label}</span>
-              <span className={styles.bmPct}>{pct(b.progress)}</span>
+              <span className={styles.bmPct}>{bookPercent(b.progress)}</span>
             </span>
-            <span className={styles.bmExcerpt}>{b.excerpt}</span>
+            {b.excerpt ? <span className={styles.bmExcerpt}>{b.excerpt}</span> : null}
             <span className={styles.bmDate}>{bookmarkDate(b.createdAt)}</span>
           </button>
           <button
@@ -312,7 +337,7 @@ function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarPr
             className={styles.bmDelete}
             aria-label={`Delete bookmark: ${b.label}`}
             title="Delete"
-            onClick={() => onBookmarkDelete(b.id)}
+            onClick={(e) => remove(b.id, i, e.detail === 0)}
           >
             <Trash2 size={16} strokeWidth={1.5} />
           </button>

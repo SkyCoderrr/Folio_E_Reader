@@ -1,27 +1,55 @@
 /* Footer content; the bar itself (.footer in ReaderChrome.module.css) owns colour and auto-hide. */
-.position {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
+.footer {
+  width: 100%;
   min-width: 0;
-  flex: 1 1 auto;
+  container-type: inline-size;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: 20px;
 }
 .chapter {
+  flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.dot {
-  flex: none;
-}
-.progress {
-  flex: none;
-  font-variant-numeric: tabular-nums;
-}
+/* What must give way first when there is little room: the book's estimate, then the chapter's name. */
 .timeLeft {
   flex: 0 0 auto;
-  min-width: 0;
-  text-align: right;
+  display: flex;
+  white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+.timeLeft span + span::before {
+  content: '·';
+  margin: 0 var(--space-2);
+}
+@container (max-width: 640px) {
+  .timeLeft span + .book {
+    display: none;
+  }
+}
+.end {
+  height: 20px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--chrome-accent);
+  font: inherit;
+  font-weight: var(--fw-strong);
+  cursor: default;
+}
+.end:focus-visible {
+  outline-color: var(--chrome-accent);
+  outline-offset: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .end:hover {
+    background: var(--chrome-border);
+  }
 }

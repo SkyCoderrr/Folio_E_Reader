@@ -18,6 +18,8 @@ import { useLibrary } from '../../state/libraryStore';
 import { epubSource } from '../../engine/book/epubSource';
 import * as epubMeasurements from '../../engine/book/epubMeasurements';
 import { overlays } from '../../state/overlayStore';
+import { closedHistories } from './session/jumpHistory';
+import { unsavedPlaces } from '../../engine/locator';
 
 const mocks = vi.hoisted(() => ({
   mount: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
@@ -33,11 +35,15 @@ const mocks = vi.hoisted(() => ({
   stop: vi.fn(),
   unsubscribe: vi.fn(),
   getLocator: vi.fn(),
-  goTo: vi.fn(async () => undefined),
+  /** Under way until a test reports the arrival (relocate 'goto'), like a section that is loading. */
+  goTo: vi.fn<(...args: unknown[]) => Promise<void>>(() => new Promise(() => undefined)),
+  /** Characters a page turn moves: how the renderer below measures distances. */
+  pageChars: 1000,
+  atEnd: false,
+  effectivePages: 1,
   minSpread: vi.fn(),
   rect: vi.fn(),
   scrollBy: vi.fn(),
-  atEnd: false,
   window: null as { fullscreen: boolean } | null,
   events: new Map<string, (event: never) => void>(),
   toast: Object.assign(vi.fn(), { error: vi.fn(), dismiss: vi.fn() }),
@@ -94,7 +100,11 @@ vi.mock('../../engine/renderers/createRenderer', () => ({
       goTo = mocks.goTo;
       setMinSpreadWidth = mocks.minSpread;
       setPageOverlapLines = mocks.overlap;
-      getEffectivePagesPerView = () => 1;
+      getEffectivePagesPerView = () => mocks.effectivePages;
+      pagesAway = (l: Locator) => {
+        const here = mocks.getLocator() as Locator;
+        return l.sectionIndex === here.sectionIndex ? Math.abs(l.charOffset - here.charOffset) / mocks.pageChars : Infinity;
+      };
       scrollBy = mocks.scrollBy;
       getLocatorRect = mocks.rect;
       isAtEnd = () => mocks.atEnd;
@@ -206,7 +216,12 @@ beforeEach(() => {
   useLibrary.setState({ opened: null, openedData: null, books: [], selection: [], query: '', formatFilter: 'all' });
   vi.clearAllMocks();
   mocks.saved = null;
+  mocks.pageChars = 1000;
   mocks.atEnd = false;
+  mocks.effectivePages = 1;
+  window.innerWidth = 1024;
+  closedHistories.reset();
+  unsavedPlaces.reset();
   mocks.window = null;
   mocks.rect.mockReturnValue(null);
   mocks.pages = null;
@@ -371,6 +386,7 @@ it('opens TXT through txt_prepare and keeps the global offset when encoding chan
       }),
     ),
   );
+  window.innerWidth = 1280; // the sidebar beside the text, where it stays open after a click
   expect(epubSource).not.toHaveBeenCalled();
   expect(mocks.invoke).toHaveBeenCalledWith('txt_prepare', { bookId: openExample.result.book.id });
   expect(mocks.mount.mock.calls[0]?.[1]).toMatchObject({ format: 'txt' });
@@ -385,7 +401,7 @@ it('opens TXT through txt_prepare and keeps the global offset when encoding chan
   });
   const button = (label: string) =>
     [...container.querySelectorAll('button')].find((b) => b.textContent === label)!;
-  await act(async () => button('Text Encoding…').click());
+  await act(async () => button('Text encoding…').click());
   await act(async () => button('Pick test encoding').click());
   expect(mocks.invoke).toHaveBeenCalledWith('txt_prefs_set', {
     bookId: openExample.result.book.id,
@@ -446,7 +462,7 @@ it('defaults to one page and toggles twice with the locator and source preserved
   }
   expect(mocks.sourceDestroy).not.toHaveBeenCalled();
   expect(mocks.destroy).toHaveBeenCalledTimes(2);
-  expect(mocks.unsubscribe).toHaveBeenCalledTimes(6); // relocate, load, spread per replaced renderer
+  expect(mocks.unsubscribe).toHaveBeenCalledTimes(8); // relocate, load, pastEnd, spread per replaced renderer
   expect(mocks.scroller).toHaveBeenCalledTimes(3);
   const created = vi.mocked(createRenderer).mock.results;
   expect(mocks.scroller.mock.calls[1]?.[0]).toBe(created[1]?.value.renderer);
@@ -662,6 +678,7 @@ it('follows relocate events (the one current chapter) and navigates TOC hrefs th
   expect(mocks.goTo).toHaveBeenCalledWith({ href: 'two' });
 });
 it('lists, toggles, opens, deletes and undoes bookmarks using IPC', async () => {
+  window.innerWidth = 1280; // the sidebar beside the text, where it stays open after a click
   const original = mocks.invoke.getMockImplementation()!;
   let rows: Bookmark[] = [];
   let id = 0;
@@ -743,7 +760,7 @@ it('loads persisted bookmarks and keeps progress order after adding a Unicode sn
     locator: { ...mocks.current, charOffset: 100, progress: 0.9 },
     progress: 0.9,
     chapterTitle: 'Later bookmark',
-    snippet: 'Saved',
+    snippet: 'Later line',
     createdAt: 1,
   };
   mocks.invoke.mockImplementation(async (command: string, args: Record<string, unknown>) => {
@@ -754,9 +771,9 @@ it('loads persisted bookmarks and keeps progress order after adding a Unicode sn
   mocks.getLocator.mockReturnValue({ ...mocks.current, snippet: '\u{1f600}'.repeat(70) });
   await open();
   await key('KeyB', { ctrlKey: true });
-  expect(container.querySelector('ul[aria-label="Bookmarks"]')?.textContent).toContain(
-    'Later bookmark',
-  );
+  // Rows are named by where they are, not by the title saved with them (it can be a wrong one).
+  expect(container.querySelector('ul[aria-label="Bookmarks"]')?.textContent).toContain('Second chapter');
+  expect(container.textContent).not.toContain('Later bookmark');
   await key('KeyD', { ctrlKey: true });
   expect(mocks.invoke).toHaveBeenCalledWith(
     'bookmark_add',
@@ -765,8 +782,8 @@ it('loads persisted bookmarks and keeps progress order after adding a Unicode sn
   const labels = [...container.querySelectorAll('ul[aria-label="Bookmarks"] li')].map(
     (li) => li.textContent,
   );
-  expect(labels[0]).toContain('Second chapter');
-  expect(labels[1]).toContain('Later bookmark');
+  expect(labels[0]).toContain('40%');
+  expect(labels[1]).toContain('Later line');
 });
 
 it('opens real Settings from the reader, persists its pane, and returns without remounting', async () => {
@@ -1053,6 +1070,31 @@ function controlledFrames() {
       pending.forEach((cb) => cb(time));
     });
 }
+it('the auto-scroll controls fade while it runs, and stay while it is paused or they are in use', async () => {
+  controlledFrames();
+  await open();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const pill = () => container.querySelector('[aria-label="Auto-scroll controls"]');
+  const later = () => act(async () => void vi.advanceTimersByTime(5000));
+  try {
+    await key('KeyS');
+    expect(pill()).not.toBeNull();
+    await later();
+    expect(pill()).toBeNull();
+    await act(async () => void window.dispatchEvent(new MouseEvent('pointermove', { screenX: 9, screenY: 9 })));
+    await act(async () => pill()!.querySelector<HTMLElement>('button')!.focus());
+    await later();
+    expect(pill()).not.toBeNull(); // focused
+    await act(async () => pill()!.querySelector<HTMLElement>('[aria-label="Pause"]')!.click());
+    await act(async () => container.querySelector<HTMLElement>('.reader-mount')!.focus());
+    await later();
+    expect(pill()?.textContent).toContain('Paused');
+    await act(async () => pill()!.querySelector<HTMLElement>('[aria-label="Stop auto-scroll"]')!.click());
+    expect(pill()).toBeNull();
+  } finally {
+    vi.useRealTimers();
+  }
+});
 it('wires S/Space and speed keys, persists globally, and keeps page Space when off', async () => {
   const frame = controlledFrames();
   await open();
@@ -1531,7 +1573,7 @@ it('a bookmark stores the progress the footer shows (one locator, one progress)'
   const here = { ...mocks.current, progress: 0.4567 };
   mocks.getLocator.mockReturnValue(here);
   await act(async () => emit('relocate', { locator: here, reason: 'scroll' }));
-  expect(container.textContent).toContain('45.7%');
+  expect(container.textContent).toContain('46%');
   await key('KeyD', { ctrlKey: true });
   const add = mocks.invoke.mock.calls.find(([command]) => command === 'bookmark_add')!;
   expect((add[1] as { locator: Locator }).locator.progress).toBe(0.4567);
@@ -1563,7 +1605,7 @@ it('one transition queue: a layout swap waits for a running TXT re-split, then r
     ),
   );
   const button = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === label)!;
-  await act(async () => button('Text Encoding…').click());
+  await act(async () => button('Text encoding…').click());
   await act(async () => button('Pick test encoding').click());
   expect(prepared).toBe(1);
   await key('KeyD'); // layout swap while the re-split is preparing (the dialog is a test stub here)
@@ -1621,7 +1663,7 @@ it('shows the fatal panel when a layout remount fails after teardown', async () 
   await open();
   mocks.mount.mockRejectedValueOnce({ code: 'IO_ERROR', message: 'private mount detail' });
   await key('KeyD');
-  expect(container.querySelector('.reader-error[role="alert"]')?.textContent).toContain('A file could not be read or written.');
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain('A file could not be read or written.');
   expect(container.textContent).not.toContain('private mount detail');
   expect(mocks.toast.error).not.toHaveBeenCalled();
 });
@@ -1701,7 +1743,7 @@ it('shows the fatal panel when a global TXT re-split cannot remount', async () =
   await act(async () => root.render(createElement(ReaderView, { book, onBack: back, onQuit: quit, saveRef })));
   mocks.mount.mockRejectedValueOnce({ code: 'IO_ERROR', message: 'mount failed' });
   await act(async () => useSettings.getState().patch({ txt: { fallbackChunkChars: 7500 } }));
-  expect(container.querySelector('.reader-error[role="alert"]')?.textContent).toContain('A file could not be read or written.');
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain('A file could not be read or written.');
 });
 
 it('keeps a chapter label and readout visible during a cold fragment measurement', async () => {
@@ -1736,7 +1778,7 @@ it('keeps a chapter label and readout visible during a cold fragment measurement
   expect(mocks.mount).toHaveBeenCalledOnce();
   expect(mocks.goTo).not.toHaveBeenCalled();
   expect(bridge.sectionChars?.()).toEqual([6]);
-  expect(container.textContent).toContain('50.0%');
+  expect(container.textContent).toContain('50%');
   expect(vi.mocked(ReaderChrome).mock.calls.at(-1)![0].readout).not.toBe('Preparing chapters…');
 });
 it('does not consume a newer TXT settings edit while an older split is preparing', async () => {
@@ -1758,4 +1800,435 @@ it('does not consume a newer TXT settings edit while an older split is preparing
   await act(async () => release());
   expect(prepares).toBe(3);
   expect(mocks.mount).toHaveBeenCalledTimes(3);
+});
+
+// ── Reader shell: leaving, jumps, sidebar, end of book, opening and failure ──
+const relocate = (at: Partial<Locator>, reason: RendererEventMap['relocate']['reason'] = 'scroll') => {
+  const locator = { ...mocks.current, ...at };
+  mocks.getLocator.mockReturnValue(locator);
+  return act(async () => emit('relocate', { locator, reason }));
+};
+const rejecting = (command: string, error: unknown = { code: 'DB_ERROR', message: 'disk' }) => {
+  const original = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (name: string, args: never) => {
+    if (name === command) throw error;
+    return original(name, args);
+  });
+};
+it.each(['position_save', 'settings_patch', 'stats_session_save'])(
+  'a failing %s never keeps the reader in the book (Ctrl+W, Back, tray)',
+  async (command) => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    await open();
+    now += 20_000; // long enough for a session to be saved
+    await act(async () => useSettings.getState().patch({ scroll: { pageOverlapLines: 3 } }));
+    rejecting(command);
+    await key('KeyW', { ctrlKey: true });
+    expect(back).toHaveBeenCalledOnce();
+    expect(mocks.toast.error).toHaveBeenCalled();
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click());
+    expect(back).toHaveBeenCalledTimes(2);
+    await expect(saveRef.current!()).resolves.toBeUndefined(); // the tray and quitting wait for this
+  },
+);
+it('a save that never answers holds the reader for at most 1.5 s', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  await open();
+  const original = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation((name: string, args: never) =>
+    name === 'position_save' ? new Promise(() => undefined) : original(name, args));
+  vi.useFakeTimers();
+  try {
+    await key('KeyW', { ctrlKey: true });
+    await act(async () => vi.advanceTimersByTimeAsync(1400));
+    expect(back).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(200));
+    expect(back).toHaveBeenCalledOnce();
+    expect(mocks.toast.error).toHaveBeenCalledWith(expect.stringContaining('Your place in this book could not be saved'), expect.anything());
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+const backPill = () => [...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Back to 1'));
+it('a jump offers the way back; Alt+Left and Alt+Right retrace it', async () => {
+  await open();
+  const left = { ...mocks.current, sectionIndex: 0, charOffset: 12, globalCharOffset: 12, progress: 0.12, snippet: 'left here' };
+  await relocate(left);
+  await key('End', { ctrlKey: true });
+  await relocate({ charOffset: 9000, globalCharOffset: 9000, progress: 1 }, 'goto');
+  expect(backPill()?.textContent).toBe('Back to 12%');
+  await key('ArrowLeft', { altKey: true });
+  expect(mocks.goTo).toHaveBeenLastCalledWith(left);
+  expect(mocks.page).not.toHaveBeenCalled();
+  await relocate(left, 'goto');
+  expect(backPill()).toBeUndefined();
+  await key('ArrowRight', { altKey: true });
+  expect(mocks.goTo).toHaveBeenLastCalledWith(expect.objectContaining({ charOffset: 9000, progress: 1 }));
+});
+it('a link inside the book is a jump too, and closing the book right after it keeps the way back', async () => {
+  await open();
+  await relocate({ sectionIndex: 0, charOffset: 12, globalCharOffset: 12, progress: 0.12 });
+  await relocate({ charOffset: 9000, globalCharOffset: 9000, progress: 0.9 }, 'goto'); // the renderer followed a link by itself
+  expect(backPill()).toBeDefined();
+  await act(async () => root.render(null));
+  await open();
+  expect(backPill()?.textContent).toBe('Back to 12%');
+  await act(async () => backPill()!.click());
+  expect(mocks.goTo).toHaveBeenLastCalledWith(expect.objectContaining({ charOffset: 12, progress: 0.12 }));
+});
+it('the mouse side buttons retrace jumps', async () => {
+  await open();
+  await relocate({ sectionIndex: 0, charOffset: 12, globalCharOffset: 12, progress: 0.12 });
+  await relocate({ charOffset: 9000, globalCharOffset: 9000, progress: 0.9 }, 'goto');
+  const up = new MouseEvent('mouseup', { button: 3, bubbles: true, cancelable: true });
+  await act(async () => void window.dispatchEvent(up));
+  expect(up.defaultPrevented).toBe(true);
+  expect(mocks.goTo).toHaveBeenLastCalledWith(expect.objectContaining({ progress: 0.12 }));
+});
+it('the footer goes to a fraction of the book in the weights the progress uses', async () => {
+  await open();
+  await key('KeyG', { ctrlKey: true });
+  const input = document.querySelector<HTMLInputElement>('#reader-goto')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '20');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await act(async () => input.form!.requestSubmit());
+  // Sections hold 100 and 200 characters: a fifth of the book is in the first.
+  expect(mocks.goTo).toHaveBeenCalledWith(expect.objectContaining({ sectionIndex: 0, progress: 0.2, snippet: '' }));
+});
+
+it('a sidebar over the text closes once it was used, or on a press on the text; beside the text it stays', async () => {
+  await open();
+  await relocate({}, 'mount');
+  const tree = () => container.querySelectorAll<HTMLElement>('[role="treeitem"]');
+  await key('KeyT');
+  expect(document.activeElement).toBe(tree()[1]); // opened by key: the current chapter has the focus
+  await act(async () => tree()[0]!.click());
+  expect(sidebar().getAttribute('data-open')).toBe('false');
+  expect(document.activeElement).toBe(container.querySelector('.reader-mount'));
+  expect(useSettings.getState().settings.ui.tocOpen).toBe(false); // a single use is not remembered
+  const { ReaderChrome } = await import('./ReaderChrome');
+  const pressText = () => vi.mocked(ReaderChrome).mock.calls.at(-1)![0].onSurfacePress!();
+  await key('KeyT');
+  await act(async () => void expect(pressText()).toBe(true));
+  expect(sidebar().getAttribute('data-open')).toBe('false');
+  window.innerWidth = 1280;
+  await key('KeyT');
+  await act(async () => tree()[0]!.click());
+  await act(async () => void expect(pressText()).toBe(false));
+  expect(sidebar().getAttribute('data-open')).toBe('true');
+  expect(useSettings.getState().settings.ui.tocOpen).toBe(true);
+});
+it.each([[700, 'false'], [1280, 'true']])('at %i px a remembered sidebar opens with the book: %s', async (width, expected) => {
+  window.innerWidth = width;
+  disk.ui.tocOpen = true;
+  await open();
+  expect(sidebar().getAttribute('data-open')).toBe(expected);
+});
+
+const withBookmarks = (rows: Bookmark[]) => {
+  const original = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (command: string, args: Record<string, unknown>) =>
+    command === 'bookmarks_list' ? rows : original(command, args as never));
+};
+const mark = (id: string, charOffset: number): Bookmark => ({
+  id, bookId: openExample.result.book.id, locator: { ...mocks.current, charOffset }, progress: 0.4,
+  chapterTitle: 'Chapter', snippet: id, createdAt: 1,
+});
+it('Ctrl+D on a page that shows a bookmark removes it instead of stacking another', async () => {
+  withBookmarks([mark('1', 50), mark('2', 60), mark('3', 9000)]);
+  mocks.rect.mockImplementation((at: Locator) =>
+    at.charOffset < 1000 ? { left: 260, right: 270, top: 200, bottom: 224, marginLeft: 100 } : null);
+  await open();
+  await key('KeyD', { ctrlKey: true });
+  const sent = mocks.invoke.mock.calls.filter(([c]) => String(c).startsWith('bookmark_'));
+  expect(sent).toEqual([['bookmark_remove', { bookmarkId: '1' }], ['bookmark_remove', { bookmarkId: '2' }]]);
+  expect(mocks.toast).toHaveBeenLastCalledWith('2 bookmarks deleted', expect.anything());
+});
+it('deleting bookmarks by key keeps the focus in the list', async () => {
+  withBookmarks([mark('1', 1), mark('2', 2)]);
+  await open();
+  await key('KeyB', { ctrlKey: true });
+  const rows = () => [...container.querySelectorAll<HTMLElement>('ul[aria-label="Bookmarks"] li > button:first-child')];
+  expect(document.activeElement).toBe(rows()[0]);
+  const del = () => act(async () => void document.activeElement!.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Delete', bubbles: true, cancelable: true })));
+  await del();
+  expect(rows()).toHaveLength(1);
+  expect(document.activeElement).toBe(rows()[0]);
+  await del();
+  expect(document.activeElement?.id).toBe('toc-tab-bookmarks');
+});
+
+it('the end panel comes only when more is asked for at the end, and leads back or to the library', async () => {
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  await open();
+  const panel = () => document.querySelector('[role="dialog"]');
+  // The renderer says so, whatever asked for the page: a key, a click or the wheel.
+  const askAt = (t: number) => {
+    now = t;
+    return act(async () => emit('pastEnd', null));
+  };
+  await relocate({ charOffset: 9000, progress: 1 });
+  expect(panel()).toBeNull(); // arriving is not asking
+  await askAt(100);
+  expect(panel()).toBeNull(); // still paging fast
+  await askAt(1000);
+  expect(panel()?.textContent).toContain('The end');
+  const press = (label: string) => act(async () =>
+    [...panel()!.querySelectorAll('button')].find((b) => b.textContent === label)!.click());
+  await press('Read again');
+  expect(mocks.edge).toHaveBeenCalledWith(0, 'start');
+  await askAt(2000);
+  await press('Back to library');
+  expect(back).toHaveBeenCalledOnce();
+});
+it('selecting words on the last page, up to its right edge, is not asking for more', async () => {
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  disk.reader.flow = 'paged';
+  await open();
+  const surface = container.querySelector<HTMLElement>('.reader-mount')!;
+  surface.getBoundingClientRect = () => ({ left: 0, width: 900 }) as DOMRect;
+  const frame = surface.appendChild(document.createElement('iframe'));
+  frame.getBoundingClientRect = () => ({ left: 0, width: 900 }) as DOMRect;
+  await act(async () => void frame.dispatchEvent(new Event('load')));
+  mocks.atEnd = true;
+  await relocate({ charOffset: 9000, progress: 1 });
+  now = 5000;
+  const doc = frame.contentDocument!;
+  doc.body.textContent = 'less a copyright notice';
+  doc.getSelection()!.selectAllChildren(doc.body);
+  await act(async () => void doc.body.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 850 })));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});
+
+it('says what it is opening only when that takes a moment', async () => {
+  vi.useFakeTimers();
+  try {
+    mocks.mount.mockImplementationOnce(() => new Promise<void>(() => undefined));
+    await open();
+    expect(container.textContent).not.toContain('Opening');
+    await act(async () => vi.advanceTimersByTimeAsync(300));
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Opening Fixture…');
+    await act(async () => button('Cancel').click());
+    expect(back).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it('a book that cannot be opened says why, and can be retried or left', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  vi.mocked(epubSource).mockRejectedValueOnce({ code: 'IO_ERROR', message: 'private' });
+  await open();
+  expect(container.querySelector('[role="alert"]')?.textContent).toContain('This book could not be opened');
+  expect(document.activeElement?.textContent).toBe('Back to library');
+  await act(async () => button('Try again').click());
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(mocks.mount).toHaveBeenCalledOnce();
+});
+it('a TXT that cannot be decoded offers another encoding and opens with it', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const original = mocks.invoke.getMockImplementation()!;
+  let encoding = 'auto';
+  mocks.invoke.mockImplementation(async (command: string, args: { patch?: { encoding: string } }) => {
+    if (command === 'txt_prefs_set') return void (encoding = args.patch!.encoding);
+    if (command === 'txt_prepare') {
+      if (encoding === 'auto') throw { code: 'TXT_DECODE_FAILED', message: 'private' };
+      return txtExample.result;
+    }
+    return original(command, args as never);
+  });
+  const book = { ...openExample.result.book, format: 'txt' } as BookRecord;
+  await act(async () => root.render(createElement(ReaderView, { book, onBack: back, onQuit: quit, saveRef })));
+  const alert = container.querySelector('[role="alert"]')!;
+  await act(async () => [...alert.querySelectorAll('button')].find((b) => b.textContent === 'Text encoding…')!.click());
+  await act(async () => button('Pick test encoding').click());
+  expect(container.querySelector('[role="alert"]')).toBeNull();
+  expect(mocks.mount).toHaveBeenCalledOnce();
+});
+
+// ── Reader shell review ──
+it.each([['zh', 290, 1], ['zh', 320, 2], ['en', 1430, 1], ['en', 1100, 2]] as const)(
+  'a page turn of a real book counts as reading (%s, %i characters, %i pages)', async (language, chars, pages) => {
+    const source = await epubSource('fixture');
+    source.metadata.language = language;
+    vi.mocked(epubSource).mockResolvedValueOnce(source);
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    window.innerWidth = 1280;
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1280);
+    mocks.pageChars = chars;
+    mocks.effectivePages = pages;
+    await open();
+    const page = (n: number) => relocate({ charOffset: n * chars, globalCharOffset: n * chars, snippet: '' });
+    await page(0);
+    for (let n = 1; n <= 3; n++) {
+      now += 10_000;
+      await page(n);
+    }
+    await relocate({ charOffset: 90_000, globalCharOffset: 90_000, snippet: '' }); // a flick through the book
+    now += 1000;
+    await act(async () => void (await saveRef.current!()));
+    const saved = mocks.invoke.mock.calls.find(([c]) => c === 'stats_session_save')![1];
+    expect(saved.session.charsRead).toBe(3 * chars);
+  });
+
+const chars = (n: number): Partial<Locator> => ({ sectionIndex: 1, charOffset: n, globalCharOffset: n, progress: n / 100_000 });
+it('a page read after a jump is kept when the reader jumps on, and Home two turns in as well', async () => {
+  await open();
+  mocks.pageChars = 290; // the TXT, one page
+  await relocate(chars(12_000));
+  const contents = async (to: number) => {
+    await key('KeyG', { ctrlKey: true });
+    await act(async () => document.querySelector<HTMLInputElement>('#reader-goto')!.form!.requestSubmit());
+    await relocate(chars(to), 'goto');
+  };
+  await contents(30_000);
+  await relocate(chars(30_290));
+  await contents(60_000);
+  expect(backPill()).toBeUndefined();
+  expect(button('Back to 30%')).toBeDefined();
+  await relocate(chars(60_290));
+  await relocate(chars(60_580));
+  expect(button('Back to 30%')).toBeDefined(); // in the More menu
+  expect(container.querySelector('[aria-label="Return to where you were"]')).toBeNull();
+  await key('Home');
+  await relocate(chars(60_000), 'goto');
+  expect(container.querySelector('[aria-label="Return to where you were"]')?.textContent).toContain('Back to 61%');
+});
+it('Home where nothing moves, then auto-scroll: that is reading, not a jump', async () => {
+  controlledFrames();
+  await open();
+  await relocate(chars(0), 'mount');
+  await key('Home');
+  await key('KeyS');
+  await relocate(chars(3000));
+  expect(container.querySelector('[aria-label="Return to where you were"]')).toBeNull();
+});
+it('going back to a chapter that cannot be loaded says so and keeps the way back', async () => {
+  await open();
+  await relocate(chars(12_000));
+  await relocate(chars(90_000), 'goto');
+  mocks.goTo.mockResolvedValueOnce(undefined); // done, and no arrival was reported
+  await key('ArrowLeft', { altKey: true });
+  expect(mocks.toast.error).toHaveBeenCalledWith('This part of the book could not be opened.', expect.anything());
+  expect(backPill()?.textContent).toBe('Back to 12%');
+  await key('ArrowLeft', { altKey: true });
+  await relocate(chars(12_000), 'goto');
+  expect(mocks.toast.error).toHaveBeenCalledOnce();
+  expect(backPill()).toBeUndefined();
+});
+it('a page turned while a place is loading calls the jump off without a complaint', async () => {
+  await open();
+  await relocate(chars(12_000));
+  let done!: () => void;
+  mocks.goTo.mockImplementationOnce(() => new Promise<void>((resolve) => (done = resolve)));
+  await relocate(chars(90_000), 'goto');
+  await key('ArrowLeft', { altKey: true });
+  await key('PageDown');
+  await act(async () => done());
+  expect(mocks.toast.error).not.toHaveBeenCalled();
+});
+
+it('a place that could not be saved is still the one the book opens at, and is saved then', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  await open();
+  mocks.saved = { ...mocks.current, charOffset: 1, progress: 0.1 };
+  const works = mocks.invoke.getMockImplementation()!;
+  rejecting('position_save');
+  await relocate(chars(60_000));
+  await key('KeyW', { ctrlKey: true });
+  await act(async () => root.render(null));
+  mocks.invoke.mockImplementation(works);
+  const left = { ...mocks.current, ...chars(60_000) };
+  await open();
+  expect(mocks.mount.mock.calls.at(-1)?.[3]).toEqual(left);
+  await key('KeyW', { ctrlKey: true });
+  expect(mocks.saved).toEqual(left);
+  await act(async () => root.render(null));
+  mocks.saved = { ...mocks.current, charOffset: 7 };
+  await open(); // written by now: the stored place counts again
+  expect(mocks.mount.mock.calls.at(-1)?.[3]).toEqual(mocks.saved);
+});
+
+/** A bookmark table behind the mock: ids go up, removing one that is gone fails. */
+const bookmarkStore = (rows: Bookmark[]) => {
+  const original = mocks.invoke.getMockImplementation()!;
+  let id = 100;
+  mocks.invoke.mockImplementation(async (command: string, args: never) => {
+    const a = args as { bookmarkId: string } & Pick<Bookmark, 'locator' | 'snippet' | 'chapterTitle' | 'bookId'>;
+    if (command === 'bookmarks_list') return [...rows];
+    if (command === 'bookmark_remove') return void (rows = rows.filter((b) => b.id !== a.bookmarkId));
+    if (command === 'bookmark_add') {
+      const row: Bookmark = { ...a, id: String(id++), progress: a.locator.progress, createdAt: 2 };
+      rows.push(row);
+      return row;
+    }
+    return original(command, args);
+  });
+  return () => rows.map((b) => b.locator.charOffset).sort((a, b) => a - b);
+};
+type Toast = [string, { id: string; action?: { label: string; onClick: () => void } }];
+const undos = () => (mocks.toast.mock.calls as unknown as Toast[]).filter(([, o]) => o?.action);
+it('every deleted bookmark keeps its own Undo, also after another bookmark is added or the book is closed', async () => {
+  const left = bookmarkStore([mark('1', 10), mark('2', 20)]);
+  await open();
+  await key('KeyB', { ctrlKey: true });
+  for (let i = 0; i < 2; i++)
+    await act(async () => container.querySelector<HTMLElement>('button[aria-label^="Delete bookmark"]')!.click());
+  await key('KeyD', { ctrlKey: true });
+  expect(left()).toEqual([42]);
+  const ids = (mocks.toast.mock.calls as unknown as Toast[]).map(([, o]) => o.id);
+  expect(new Set(ids).size).toBe(3); // no message replaces another
+  await act(async () => undos()[0]![1].action!.onClick());
+  expect(left()).toEqual([10, 42]);
+  expect(container.querySelectorAll('ul[aria-label="Bookmarks"] li')).toHaveLength(2);
+  await act(async () => root.render(null));
+  await act(async () => undos()[1]![1].action!.onClick());
+  expect(left()).toEqual([10, 20, 42]);
+});
+it('when a later removal fails, the ones already removed can still be brought back', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const left = bookmarkStore([mark('1', 50), mark('2', 60)]);
+  const store = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (command: string, args: { bookmarkId?: string }) => {
+    if (command === 'bookmark_remove' && args.bookmarkId === '2') throw { code: 'DB_ERROR', message: 'disk' };
+    return store(command, args as never);
+  });
+  mocks.rect.mockReturnValue({ left: 260, right: 270, top: 200, bottom: 224, marginLeft: 100 });
+  await open();
+  await key('KeyD', { ctrlKey: true });
+  expect(mocks.toast.error).toHaveBeenCalledOnce();
+  expect(undos().map(([text]) => text)).toEqual(['Bookmark deleted']);
+  await act(async () => undos()[0]![1].action!.onClick());
+  expect(left()).toEqual([50, 60]);
+});
+
+it('a TXT bookmark is named by the chapters as they are now, not by its old section number', async () => {
+  const sections = (starts: number[], titles: string[]) => ({
+    ...txtExample.result, totalChars: 9000,
+    sections: starts.map((startChar, index) => ({
+      index, startChar, title: titles[index]!, path: `s${index}.html`, chars: (starts[index + 1] ?? 9000) - startChar,
+    })),
+  });
+  let manifest = sections([0, 1000, 3000, 6000], ['Cover', 'Chapter 1', 'Chapter 2', 'Chapter 3']);
+  const place = { ...mocks.current, sectionIndex: 2, charOffset: 500, globalCharOffset: 3500, progress: 0.39 };
+  bookmarkStore([{ ...mark('1', 500), locator: place, chapterTitle: 'Chapter 2' }]);
+  const store = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (command: string, args: never) =>
+    command === 'txt_prepare' ? manifest : store(command, args));
+  const book = { ...openExample.result.book, format: 'txt' } as BookRecord;
+  await act(async () => root.render(createElement(ReaderView, { book, onBack: back, onQuit: quit, saveRef })));
+  await key('KeyB', { ctrlKey: true });
+  const label = () => container.querySelector('ul[aria-label="Bookmarks"] li')!.textContent;
+  expect(label()).toContain('Chapter 2');
+  manifest = sections([0, 6000, 8000], ['Before', 'Chapter 3', 'Chapter 4']);
+  await act(async () => useSettings.getState().patch({ txt: { fallbackChunkChars: 7500 } }));
+  expect(label()).toContain('Before'); // section 2 is Chapter 4 now
 });
