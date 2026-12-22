@@ -38,7 +38,8 @@ pub struct Library {
     closing: Arc<AtomicBool>,
     startup: Result<(), AppError>,
     pending: Arc<(Mutex<usize>, std::sync::Condvar)>,
-    journal: Option<Arc<Mutex<journal::Journal>>>,
+    /// The only copy while the library runs: startup repairs save the same file as imports.
+    pub(crate) journal: Option<Arc<Mutex<journal::Journal>>>,
 }
 impl Library {
     pub fn start(db: Database, emit: impl Fn(ImportEvent) + Send + 'static) -> Self {

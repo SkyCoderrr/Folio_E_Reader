@@ -322,7 +322,8 @@ mod concurrency_tests {
         let source = source.to_owned();
         let revision = library.access.revision();
         let worker = std::thread::spawn(move || {
-            let mut journal = Journal::load(&library.db).unwrap();
+            let shared = library.journal.clone().unwrap();
+            let mut journal = shared.lock().unwrap();
             item_with_source(
                 &library.db,
                 &mut journal,
@@ -403,7 +404,7 @@ mod concurrency_tests {
         // A subsequent explicit user import has a new acceptance revision.
         let (_, restored) = item_with_control(
             &library.db,
-            &mut Journal::load(&library.db).unwrap(),
+            &mut library.journal.as_ref().unwrap().lock().unwrap(),
             &source,
             &ImportControl {
                 access: &library.access,
