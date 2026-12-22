@@ -77,10 +77,35 @@
 .input[aria-invalid='true'] {
   border-color: var(--danger);
 }
+/* --num-w: wide enough for the longest value on the screen that uses it. */
 .numGroup {
   display: flex;
-  width: 72px;
+  width: var(--num-w, 76px);
   flex: none;
+}
+.numBox {
+  position: relative;
+  width: 100%;
+}
+.numBox > .input {
+  padding-left: var(--space-2);
+  padding-right: var(--space-2);
+  text-align: right;
+}
+.numUnit {
+  position: absolute;
+  top: 0;
+  right: var(--space-2);
+  line-height: var(--control-h);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  pointer-events: none;
+}
+.fieldError {
+  margin: var(--space-1) 0 0;
+  color: var(--danger);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
 }
 
 /* Slider */
@@ -88,10 +113,15 @@
   display: grid;
   gap: var(--space-1);
 }
+.sliderRoot {
+  flex: 1;
+  min-width: 0;
+}
 .sliderControl {
   display: flex;
   align-items: center;
-  flex: 1;
+  /* half a thumb, so it never hangs over a neighbour at either end */
+  padding: 0 var(--space-2);
   height: var(--control-h);
   touch-action: none;
   user-select: none;
@@ -310,6 +340,8 @@
   top: 50%;
   left: 50%;
   width: min(420px, calc(100vw - var(--space-6)));
+  max-height: calc(100vh - var(--space-6));
+  overflow-y: auto;
   padding: var(--space-5);
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
@@ -339,11 +371,14 @@
 }
 .dialogDesc {
   margin: 0 0 var(--space-5);
+  overflow-wrap: anywhere; /* long paths */
+  white-space: pre-line;
   color: var(--text-2);
   line-height: var(--lh-body);
 }
 .dialogActions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: var(--space-2);
 }
@@ -387,8 +422,18 @@
   width: var(--control-h);
   height: var(--control-h);
   flex: none;
+  padding: 0;
+  background: none;
+  overflow: hidden;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
+}
+
+.swatch::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.swatch::-webkit-color-swatch {
+  border: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

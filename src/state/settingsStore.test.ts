@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Settings, SettingsPatch } from '@contract/types';
 import defaults from '../../contract/settings.defaults.json';
 import { createSettingsStore } from './settingsStore';
@@ -123,8 +123,78 @@ it('saves effective style, activates custom presets, updates and reverts', async
   await state().flush();
   expect(disk.presets[0]?.style.font.size).toBe(27);
 });
+it('keeps text size and spacing between built-in themes, and can undo discarded colours', () => {
+  state().patchStyle({ font: { size: 26 } });
+  expect(state().selectPreset('builtin.sepia')).toBeNull(); // nothing was lost
+  expect(state().effectiveStyle.font.size).toBe(26);
+  state().patchStyle({ colors: { background: '#112233' } });
+  const undo = state().selectPreset('builtin.dark')!;
+  expect(state().settings.styleOverrides).toEqual({ font: { size: 26 } });
+  undo();
+  expect(state().settings.activePresetId).toBe('builtin.sepia');
+  expect(state().settings.styleOverrides).toEqual({
+    font: { size: 26 },
+    colors: { background: '#112233' },
+  });
+});
+it('a saved theme replaces the whole look, and can be undone', () => {
+  const id = state().saveAsPreset('Mine');
+  state().selectPreset('builtin.sepia');
+  state().patchStyle({ font: { size: 30 } });
+  const undo = state().selectPreset(id)!;
+  expect(state().settings.styleOverrides).toEqual({});
+  undo();
+  expect(state().settings.activePresetId).toBe('builtin.sepia');
+  expect(state().effectiveStyle.font.size).toBe(30);
+});
+describe('a value the backend refuses', () => {
+  const refuseRegex = () => {
+    const accept = ipc.invoke.getMockImplementation()!;
+    ipc.invoke.mockImplementation(async (command: string, args: { patch: Partial<Settings> }) => {
+      if (command === 'settings_patch' && args.patch.txt?.chapterRegex === '^(')
+        throw {
+          code: 'SETTINGS_INVALID',
+          message: 'Invalid settings',
+          details: { issues: [{ path: 'txt.chapterRegex', message: 'Invalid regular expression' }] },
+        };
+      return accept(command, args);
+    });
+  };
+  it('is dropped and reported; edits sent with it and after it are saved', async () => {
+    refuseRegex();
+    state().patch({ txt: { chapterRegex: '^(', headingMaxChars: 50 } });
+    await state().flush(); // resolves: nothing is left unsaved
+    expect(state().settings.txt.chapterRegex).toBe(defaults.txt.chapterRegex);
+    expect(state().rejected).toEqual({ 'txt.chapterRegex': '^(' });
+    expect(state().error).toMatchObject({ code: 'SETTINGS_INVALID' });
+    expect(disk.txt.headingMaxChars).toBe(50);
+    state().patch({ window: { titleBar: 'native' } });
+    await state().flush();
+    expect(writes().at(-1)?.[1]).toEqual({ patch: { window: { titleBar: 'native' } } });
+    expect(disk.window.titleBar).toBe('native');
+    expect(state().rejected).toEqual({ 'txt.chapterRegex': '^(' });
+    state().patch({ txt: { chapterRegex: null } });
+    expect(state().rejected).toEqual({});
+  });
+  it('does not undo a correction typed while the bad value was in flight', async () => {
+    refuseRegex();
+    state().patch({ txt: { chapterRegex: '^(' } });
+    const flushed = state().flush();
+    state().patch({ txt: { chapterRegex: '^X' } });
+    await flushed;
+    expect(state().settings.txt.chapterRegex).toBe('^X');
+    expect(disk.txt.chapterRegex).toBe('^X');
+  });
+  it('drops the whole write when the backend names no path', async () => {
+    ipc.invoke.mockRejectedValueOnce({ code: 'SETTINGS_INVALID', message: 'x' });
+    state().patch({ scroll: { arrowSpeed: 1000 } });
+    await state().flush();
+    expect(state().settings.scroll.arrowSpeed).toBe(defaults.scroll.arrowSpeed);
+    expect(writes()).toHaveLength(1);
+  });
+});
 it('selects presets and protects built-ins from all mutations', () => {
-  state().patchStyle({ font: { size: 21 } });
+  state().patchStyle({ colors: { text: '#445566' } });
   state().selectPreset('builtin.sepia');
   expect(state().isModified()).toBe(false);
   expect(state().effectiveStyle.colors.background).toBe(

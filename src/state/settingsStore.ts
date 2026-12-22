@@ -7,6 +7,7 @@ import {
   atPath,
   clampPatch,
   effectiveStyle as computeStyle,
+  isObject,
   mergePatch,
   pathPatch,
   presetsList as listPresets,
@@ -19,6 +20,8 @@ export interface SettingsState {
   settings: Settings;
   loaded: boolean;
   error: unknown;
+  /** Values the backend refused, by dotted path, until that setting is changed again (inline errors). */
+  rejected: Readonly<Record<string, unknown>>;
   effectiveStyle: ReadingStyle;
   presetsList: Preset[];
   load(): Promise<void>;
@@ -29,7 +32,8 @@ export interface SettingsState {
   resetStyleKey(path: string): void;
   isOverridden(path: string): boolean;
   isModified(): boolean;
-  selectPreset(id: string): void;
+  /** Returns an undo when unsaved edits were discarded, else null. */
+  selectPreset(id: string): (() => void) | null;
   saveAsPreset(name: string): string;
   updatePreset(): void;
   revertPreset(): void;
@@ -54,6 +58,32 @@ function complete(settings: Settings): Settings {
 function derived(settings: Settings) {
   return { settings, effectiveStyle: computeStyle(settings), presetsList: listPresets(settings) };
 }
+/** The backend refused the content (not the write): sending it again can never work. */
+function refusedPaths(error: unknown): string[] | null {
+  const { code, details } = (error ?? {}) as {
+    code?: string;
+    details?: { issues?: { path?: string }[]; keys?: string[] };
+  };
+  if (code !== 'SETTINGS_INVALID' && code !== 'SETTINGS_MANAGED_KEY') return null;
+  const paths = [...(details?.issues ?? []).map((i) => i.path ?? ''), ...(details?.keys ?? [])];
+  return paths.flatMap((path) => {
+    const root = path.split(/[.[]/)[0]!;
+    // A preset list and the style built on it stand or fall together.
+    if (root === 'presets' || root === 'activePresetId')
+      return ['presets', 'activePresetId', 'styleOverrides'];
+    return root ? [path.replace(/\[.*$/, '')] : [];
+  });
+}
+/** Whether a merge patch sets `path` (itself, or by resetting a group around it). */
+function touches(patch: unknown, path: string): boolean {
+  let node = patch;
+  for (const key of path.split('.')) {
+    if (node === null) return true;
+    if (!isObject(node) || !Object.hasOwn(node, key)) return false;
+    node = node[key];
+  }
+  return true;
+}
 /** Each store instance owns one debouncer and one serialized IPC writer. */
 export function createSettingsStore() {
   let pending: SettingsPatch = {};
@@ -64,6 +94,39 @@ export function createSettingsStore() {
   let inFlightBase: Settings | undefined;
   let acknowledged = structuredClone(defaults) as Settings;
   return create<SettingsState>((set, get) => {
+    /**
+     * Drops what the backend refused from the edits still to send, and shows the last accepted value
+     * again. Without this one bad value would be sent with, and block, every later change.
+     */
+    const rollBack = (error: unknown, sent: SettingsPatch, paths: string[]) => {
+      let next = diff(acknowledged, get().settings);
+      const rejected = { ...get().rejected };
+      const drop = (path: string) => {
+        const value = atPath(sent, path);
+        if (value === undefined || JSON.stringify(value) !== JSON.stringify(atPath(next, path)))
+          return false; // not in this write, or changed again since
+        rejected[path] = value;
+        const keys = path.split('.');
+        const last = keys.pop()!;
+        delete (keys.length ? (atPath(next, keys.join('.')) as Record<string, unknown>) : next)[last];
+        return true;
+      };
+      const dropped = paths.map(drop).some(Boolean);
+      if (!dropped && !paths.some((path) => touches(sent, path)))
+        Object.keys(sent).forEach(drop); // no usable path: the whole write goes
+      next = prune(next);
+      pending = next as SettingsPatch;
+      const settings = complete(mergePatch(acknowledged, pending));
+      settings.styleOverrides = prune((settings.styleOverrides ?? {}) as Record<string, unknown>);
+      set({ ...derived(settings), error, rejected });
+      if (Object.keys(pending).length) schedule();
+    };
+    const schedule = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        void flush(false).catch(() => undefined);
+      }, 300);
+    };
     const flush = (drain = true): Promise<void> => {
       clearTimeout(timer);
       if (writing) return writing.then(() => flush(drain));
@@ -87,9 +150,13 @@ export function createSettingsStore() {
           optimistic.styleOverrides = prune(
             (optimistic.styleOverrides ?? {}) as Record<string, unknown>,
           );
-          set({ ...derived(optimistic), error: null });
+          // A refused value stays reported until the next edit; the rest of that edit saved.
+          const refused = refusedPaths(get().error) !== null;
+          set({ ...derived(optimistic), ...(refused ? {} : { error: null }) });
         })
         .catch((error: unknown) => {
+          const paths = refusedPaths(error);
+          if (paths) return rollBack(error, patch, paths);
           pending = diff(acknowledged, get().settings) as SettingsPatch;
           set({ error });
           throw error;
@@ -105,11 +172,11 @@ export function createSettingsStore() {
       // Overrides reset to an empty object; other actions send complete groups.
       settings.styleOverrides = prune((settings.styleOverrides ?? {}) as Record<string, unknown>);
       pending = diff(inFlightBase ?? acknowledged, settings) as SettingsPatch;
-      set({ ...derived(settings), error: null });
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        void flush(false).catch(() => undefined);
-      }, 300);
+      const rejected = Object.fromEntries(
+        Object.entries(get().rejected).filter(([path]) => !touches(patch, path)),
+      );
+      set({ ...derived(settings), error: null, rejected });
+      schedule();
     };
     const custom = (id: string) => {
       const preset = get().settings.presets.find((p) => p.id === id);
@@ -131,6 +198,7 @@ export function createSettingsStore() {
       ...derived(acknowledged),
       loaded: false,
       error: null,
+      rejected: {},
       flush,
       patch: (patch) => {
         const { keybindings, ...rest } = patch;
@@ -184,8 +252,24 @@ export function createSettingsStore() {
       isOverridden: (path) => atPath(get().settings.styleOverrides, path) !== undefined,
       isModified: () => Object.keys(get().settings.styleOverrides).length > 0,
       selectPreset: (id) => {
-        if (!get().presetsList.some((p) => p.id === id)) throw new Error('Unknown preset');
-        change({ activePresetId: id, styleOverrides: null });
+        const next = get().presetsList.find((p) => p.id === id);
+        if (!next) throw new Error('Unknown preset');
+        const { activePresetId, styleOverrides } = get().settings;
+        // The built-in themes differ only in colour, so text size, font and spacing carry over
+        // from one to the next. A saved theme is a whole look: it replaces everything.
+        const { colors, ...typography } = styleOverrides;
+        const carry = next.builtIn && activePreset(get().settings).builtIn;
+        const lost = carry ? colors : styleOverrides;
+        change({
+          activePresetId: id,
+          styleOverrides: carry && Object.keys(typography).length ? { colors: null } : null,
+        });
+        if (!lost || !Object.keys(lost).length) return null;
+        return () => {
+          if (!get().presetsList.some((p) => p.id === activePresetId)) return;
+          change({ styleOverrides: null });
+          change({ activePresetId, styleOverrides });
+        };
       },
       saveAsPreset: (name) => {
         const id = `custom.${crypto.randomUUID()}`;

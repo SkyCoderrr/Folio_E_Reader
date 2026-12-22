@@ -233,7 +233,8 @@ export class ReaderSession {
     this.#stopMotion();
     this.#capture();
     await Promise.all([
-      flushSettings(),
+      // Settings that cannot be written never hold the reader open; the store keeps them to retry.
+      flushSettings().catch((e: unknown) => console.warn('Settings flush failed', e)),
       this.#tracker.flush(),
       this.#persistence && this.#lastLocator ? this.#persistence.flush(this.#lastLocator) : undefined,
     ]);

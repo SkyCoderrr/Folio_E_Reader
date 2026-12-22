@@ -13,7 +13,7 @@
   --border-strong: rgb(255 255 255 / 0.14);
   --text-1: #eceae6;
   --text-2: #a3a09a;
-  --text-3: #807d77;
+  --text-3: #8e8b85; /* >= 4.5:1 on every surface */
   --toc-read: #a8a59f; /* visited TOC chapters: ~47% of --text-1 luminance (t28u) */
   --accent: #d9a55b;
   --accent-tint: rgb(217 165 91 / 0.18);
@@ -73,7 +73,7 @@
   --icon-button-dense: 28px;
   --caption-w: 46px;
   --titlebar-h: 40px;
-  --panel-width: 360px; /* Appearance panel; the reader shifts the text column by it at >= 1280 px */
+  --panel-width: 360px; /* Appearance panel; the reader shifts the text column by it (panelMode) */
   --sidebar-width: 300px; /* TOC/bookmarks sidebar (NAV-02.1) */
   --focus-ring: 2px;
   --focus-offset: 2px;
