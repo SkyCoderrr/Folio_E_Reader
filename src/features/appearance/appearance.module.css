@@ -124,7 +124,7 @@
 }
 .top {
   flex: none;
-  border-bottom: 1px solid var(--chrome-border, var(--border));
+  border-bottom: 1px solid var(--border);
 }
 .panel .themeBar {
   /* right: in line with the controls below, which leave room for the scrollbar */
@@ -385,7 +385,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--chrome-text-2, var(--text-2));
+  color: var(--text-2);
   white-space: nowrap;
 }
 .barState[data-own]:not(:empty)::before {
@@ -411,7 +411,7 @@
   display: flex;
   gap: var(--space-2);
   margin: var(--space-1) 0 0;
-  color: var(--chrome-text-2, var(--text-2));
+  color: var(--text-2);
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
 }
