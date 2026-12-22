@@ -958,7 +958,7 @@ Example (`examples/stats_session_save.json`):
 
 ### `stats_query` · M8 · stable
 - **Args:** `StatsQueryArgs { fromDay, toDay }`: exact valid local YYYY-MM-DD dates, inclusive, fromDay <= toDay, at most 3660 days.
-- **Result:** `StatsQueryResult { days, books, totals }`. Days ascend and include zeros: `{ day, activeMs, chars }`. Books includes every current library book ordered by bookId, including zeros: `{ bookId, title, activeMs, chars, progress, lastReadAt, charsPerMin, finished }`. Counts and lastReadAt (latest fragment end, null without data) use only local_day rows in the range. Progress is current books.progress; finished means finished_at != null (current status, not limited to the range). charsPerMin is null until 300000 active ms in the range; otherwise use the latest 1800000 active ms in that range, proportionally trimming the oldest fragment. Ties order by endedAt then row id, latest first. The UI converts Latin speed by dividing by 5.5 and derives time-left using totalChars and progress. Totals `{ activeMs, chars }` sums days; unsafe aggregate integers reject with `DB_ERROR`.
+- **Result:** `StatsQueryResult { days, books, totals }`. Days ascend and include zeros: `{ day, activeMs, chars }`. Books includes every current library book ordered by bookId, including zeros: `{ bookId, title, activeMs, chars, progress, lastReadAt, charsPerMin, finished, charsLeft }`. Counts and lastReadAt (latest fragment end, null without data) use only local_day rows in the range. Progress is current books.progress; finished means finished_at != null (current status, not limited to the range). charsPerMin is null until 300000 active ms in the range; otherwise use the latest 1800000 active ms in that range, proportionally trimming the oldest fragment. Ties order by endedAt then row id, latest first. The UI converts Latin speed by dividing by 5.5 and derives time-left using charsLeft: total_chars minus the globalCharOffset of the saved position for an EPUB (progress also counts sections without text, which take no reading time), total_chars × (1 − progress) for a TXT or without that offset, 0 at progress 1, null while total_chars is null. Totals `{ activeMs, chars }` sums days; unsafe aggregate integers reject with `DB_ERROR`.
 - **Errors:** `INVALID_ARGUMENT`, plus the common DB gate. Consistent snapshot, no writes.
 
 Example (`examples/stats_query.json`):
@@ -990,7 +990,8 @@ Example (`examples/stats_query.json`):
         "progress": 0.2,
         "lastReadAt": 1794269100000,
         "charsPerMin": 300,
-        "finished": false
+        "finished": false,
+        "charsLeft": 12000
       }
     ],
     "totals": {

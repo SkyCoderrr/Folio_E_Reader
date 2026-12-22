@@ -205,10 +205,11 @@ impl Database {
                 day: (first + chrono::Duration::days(offset)).format("%Y-%m-%d").to_string(),
                 active_ms: 0, chars: 0,
             }).collect();
-            let mut stmt = tx.prepare("SELECT id,title,progress,finished_at IS NOT NULL FROM books ORDER BY id").map_err(db_error)?;
+            let mut stmt = tx.prepare("SELECT id,title,progress,finished_at IS NOT NULL,total_chars,CASE format WHEN 'epub' THEN (SELECT json_extract(locator_json,'$.globalCharOffset') FROM positions WHERE book_id=id) END FROM books ORDER BY id").map_err(db_error)?;
             let mut books = stmt.query_map([], |r| Ok(StatsBook {
                 book_id: r.get(0)?, title: r.get(1)?, progress: r.get(2)?, finished: r.get(3)?,
                 active_ms: 0, chars: 0, last_read_at: None, chars_per_min: None,
+                chars_left: chars_left(r.get(4)?, r.get(5)?, r.get(2)?),
             })).map_err(db_error)?.collect::<Result<Vec<_>,_>>().map_err(db_error)?;
             let mut stmt = tx.prepare("SELECT book_id,local_day,ended_at,active_ms,chars_advanced FROM sessions WHERE local_day BETWEEN ?1 AND ?2 ORDER BY ended_at DESC,id DESC").map_err(db_error)?;
             let mut rows = stmt.query([from,to]).map_err(db_error)?;
@@ -236,6 +237,17 @@ impl Database {
             Ok(StatsQueryResult { days,books,totals })
         })
     }
+}
+
+/// Text after the saved position. The progress of an EPUB counts a section without text (a picture)
+/// as a page, so there the offset `at` of the position in the whole text says how much was read.
+fn chars_left(total: Option<i64>, at: Option<i64>, progress: f64) -> Option<u64> {
+    let total = u64::try_from(total?).ok()?;
+    Some(match at.and_then(|at| u64::try_from(at).ok()) {
+        _ if progress >= 1.0 => 0,
+        Some(at) => total.saturating_sub(at),
+        None => (total as f64 * (1.0 - progress)).round() as u64,
+    })
 }
 
 #[cfg(test)]
@@ -432,6 +444,37 @@ mod tests {
         assert_eq!(empty.books[0].active_ms, 0);
         assert_eq!(empty.books[0].last_read_at, None);
         assert_eq!(empty.books[0].chars_per_min, None);
+    }
+    #[test]
+    fn chars_left_is_text_only_whatever_the_progress_counts() {
+        let (_tmp, db) = fixture();
+        let left =
+            |db: &Database| db.stats_query("2026-11-10", "2026-11-10").unwrap().books[0].chars_left;
+        let at = |global: Option<u64>, progress: f64| {
+            serde_json::json!({"sectionIndex": 1, "cfi": null, "charOffset": 0,
+                "globalCharOffset": global, "progress": progress, "snippet": ""})
+        };
+        assert_eq!(left(&db), None);
+        db.book_set_total_chars(ID, 60_000).unwrap();
+        assert_eq!(left(&db), Some(60_000));
+        // Two chapters and forty pictures after them: 57,000 characters in is 57% of the book.
+        db.position_save(ID, at(Some(57_000), 0.57)).unwrap();
+        assert_eq!(left(&db), Some(3_000));
+        db.position_save(ID, at(Some(60_000), 0.8)).unwrap();
+        assert_eq!(left(&db), Some(0));
+        db.position_save(ID, at(Some(59_000), 1.0)).unwrap();
+        assert_eq!(left(&db), Some(0));
+        // A position from before the book was measured.
+        db.position_save(ID, at(None, 0.25)).unwrap();
+        assert_eq!(left(&db), Some(45_000));
+        // The offsets of a TXT miss the spaces its pages leave out; its progress does not.
+        db.with(|c| {
+            c.execute("UPDATE books SET format='txt'", [])
+                .map_err(db_error)
+        })
+        .unwrap();
+        db.position_save(ID, at(Some(10_000), 0.25)).unwrap();
+        assert_eq!(left(&db), Some(45_000));
     }
     #[test]
     fn speed_needs_five_active_minutes_and_total_chars_survives_reopen() {
