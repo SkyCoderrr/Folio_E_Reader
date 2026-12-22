@@ -1,0 +1,107 @@
+import { useEffect, useRef, useState } from 'react';
+import { Dialog } from '../../ui/Dialog';
+import { Button } from '../../ui/Button';
+import { copyText } from './clipboard';
+import { parseExternalUrl } from './externalUrl';
+import { useLast } from './useLast';
+import styles from './parts.module.css';
+
+export interface ExternalLinkDialogProps {
+  /** The address as written in the book; null = closed. */
+  url: string | null;
+  /** Opens it outside Folio, e.g. (url) => invoke('open_external_url', { url }). May reject. */
+  onOpen: (url: string) => Promise<unknown> | void;
+  onClose: () => void;
+}
+
+/** Shows where a link in a book leads before anything leaves the app: book content is untrusted. */
+export function ExternalLinkDialog({ url, onOpen, onClose }: ExternalLinkDialogProps) {
+  const shown = useLast(url);
+  return shown === null ? null : (
+    <LinkDialog key={shown} open={url !== null} raw={shown} onOpen={onOpen} onClose={onClose} />
+  );
+}
+
+function LinkDialog({
+  open,
+  raw,
+  onOpen,
+  onClose,
+}: { open: boolean; raw: string } & Pick<ExternalLinkDialogProps, 'onOpen' | 'onClose'>) {
+  const link = parseExternalUrl(raw);
+  const [state, setState] = useState<'idle' | 'opening' | 'failed'>('idle');
+  const [copied, setCopied] = useState<boolean | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
+  // The same link opened again starts fresh.
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setState('idle');
+      setCopied(null);
+    }
+  }
+
+  const go = async () => {
+    setState('opening');
+    try {
+      await onOpen(link.url);
+      if (alive.current) onClose();
+    } catch (error) {
+      console.warn('[reader] open link', error);
+      if (alive.current) setState('failed');
+    }
+  };
+  const copy = async () => {
+    const ok = await copyText(link.url);
+    if (alive.current) setCopied(ok);
+  };
+
+  const mail = link.kind === 'mail';
+  const blocked = link.kind === 'blocked';
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => !next && onClose()}
+      title={blocked ? 'This link cannot be opened' : mail ? 'Write an email?' : 'Open this link in your browser?'}
+      description={
+        blocked
+          ? 'Folio opens only web and email addresses. You can copy this one instead.'
+          : mail
+            ? 'This book links to an email address. Your mail app will open.'
+            : 'This book links to a website outside Folio.'
+      }
+      actions={
+        <>
+          <Button onClick={onClose}>{blocked ? 'Close' : 'Cancel'}</Button>
+          <Button variant={blocked ? 'primary' : 'secondary'} onClick={() => void copy()}>
+            {copied ? 'Copied' : mail ? 'Copy address' : 'Copy link'}
+          </Button>
+          {!blocked && (
+            <Button variant="primary" disabled={state === 'opening'} onClick={() => void go()}>
+              {mail ? 'Open mail app' : 'Open in browser'}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className={styles.link}>
+        {link.destination && <p className={styles.linkHost}>{link.destination}</p>}
+        <p className={styles.linkUrl} tabIndex={0} aria-label="Full address">
+          {link.url}
+        </p>
+      </div>
+      <p className={styles.linkStatus} role="status">
+        {state === 'failed'
+          ? `Windows could not open this ${mail ? 'address' : 'link'}. Copy it and open it yourself.`
+          : copied === false
+            ? 'Could not copy. Select the address above and press Ctrl+C.'
+            : ''}
+      </p>
+    </Dialog>
+  );
+}

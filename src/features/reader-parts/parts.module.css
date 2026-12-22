@@ -1,0 +1,146 @@
+/* External link dialog */
+.link {
+  margin-block-end: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-0);
+}
+.link p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.linkHost {
+  margin-block-end: var(--space-1);
+  font-weight: var(--fw-strong);
+}
+.linkUrl {
+  max-height: 120px;
+  overflow-y: auto;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  user-select: text;
+}
+.linkStatus {
+  min-height: var(--lh-caption);
+  margin: 0 0 var(--space-4);
+  color: var(--text-1);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+
+/* Context menu */
+.menuPositioner {
+  z-index: 60;
+}
+.menu {
+  min-width: 220px;
+  outline: none;
+}
+
+/* Footnote: the colours of the page it belongs to, lifted off it by the border and the shadow. */
+.notePositioner {
+  z-index: 60;
+}
+.note {
+  --fg: var(--note-fg, var(--text-1));
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 220px;
+  max-width: min(440px, var(--available-width));
+  max-height: min(360px, var(--available-height));
+  border: 1px solid color-mix(in srgb, var(--fg) 18%, transparent);
+  border-radius: var(--radius-xl);
+  outline: none;
+  background: var(--note-bg, var(--surface-1));
+  color: var(--fg);
+  box-shadow: var(--popover-shadow);
+  transform-origin: var(--transform-origin);
+  transition:
+    transform var(--dur-popover-in) var(--ease-out),
+    opacity var(--dur-popover-in) var(--ease-out);
+}
+.note[data-starting-style],
+.note[data-ending-style] {
+  opacity: 0;
+  transform: scale(var(--enter-scale));
+}
+.note[data-ending-style] {
+  transition-duration: var(--dur-popover-out);
+}
+.noteHead {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-2) 0 var(--space-4);
+  color: color-mix(in srgb, var(--fg) 70%, transparent);
+  font: var(--fw-strong) var(--fs-caption) / var(--lh-caption) var(--font-ui);
+}
+.noteClose {
+  display: inline-grid;
+  place-items: center;
+  width: var(--icon-button-dense);
+  height: var(--icon-button-dense);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  cursor: default;
+}
+.noteBody {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--space-1) var(--space-4);
+  font-size: var(--fs-body);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  user-select: text;
+  scrollbar-color: color-mix(in srgb, var(--fg) 30%, transparent) transparent;
+}
+.noteBody :is(p, div, ul, ol, dl, blockquote, pre, table) {
+  margin: 0 0 0.6em;
+}
+.noteBody > :last-child {
+  margin-block-end: 0;
+}
+.noteBody :is(ul, ol) {
+  padding-inline-start: 1.4em;
+}
+.noteBody blockquote {
+  padding-inline-start: 1em;
+}
+.noteBody pre {
+  white-space: pre-wrap;
+}
+.noteLink {
+  color: var(--note-accent, var(--accent));
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+  cursor: pointer;
+}
+.noteFoot {
+  flex: none;
+  padding: var(--space-1) var(--space-2) var(--space-2);
+}
+.noteGo {
+  padding-inline: var(--space-2);
+  color: var(--note-accent, var(--accent));
+  font-size: var(--fs-caption);
+}
+@media (hover: hover) and (pointer: fine) {
+  .noteClose:hover,
+  .noteGo:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--fg) 10%, transparent);
+  }
+}
+.noteClose:focus-visible,
+.noteLink:focus-visible,
+.noteGo:focus-visible {
+  outline-color: var(--note-accent, var(--accent));
+}
