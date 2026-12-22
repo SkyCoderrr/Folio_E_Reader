@@ -469,7 +469,7 @@ mod tests {
         assert_eq!(left(&db), Some(45_000));
         // The offsets of a TXT miss the spaces its pages leave out; its progress does not.
         db.with(|c| {
-            c.execute("UPDATE books SET format='txt'", [])
+            c.execute("UPDATE books SET format='txt',file_rel_path=id||'.txt'", [])
                 .map_err(db_error)
         })
         .unwrap();
