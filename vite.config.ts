@@ -12,5 +12,5 @@ export default defineConfig({
     watch: { ignored: ['**/src-tauri/**', '**/tmp/**', '**/.test-profile*/**'] },
   },
   clearScreen: false,
-  test: { include: ['src/**/*.test.{ts,tsx}'], environment: 'node' },
+  test: { include: ['src/**/*.test.{ts,tsx}'], environment: 'node', setupFiles: ['src/dev/testSetup.ts'] },
 });

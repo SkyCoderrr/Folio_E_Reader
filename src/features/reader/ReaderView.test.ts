@@ -227,7 +227,7 @@ beforeEach(() => {
       if (command === 'settings_get') return structuredClone(disk);
       if (command === 'book_open') return openExample.result;
       if (command === 'library_list') return [openExample.result.book];
-      if (command === 'book_open') return openExample.result;
+      if (command === 'app_take_open_files') return [];
       if (command === 'settings_patch') {
         disk = mergePatch(disk, args.patch);
         disk.styleOverrides = prune((disk.styleOverrides ?? {}) as Record<string, unknown>);

@@ -39,13 +39,6 @@ import { useLibrary } from '../state/libraryStore';
 import { overlays } from '../state/overlayStore';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-vi.stubGlobal(
-  'ResizeObserver',
-  class {
-    observe() {}
-    disconnect() {}
-  },
-);
 Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 1200 });
 
 const books = sampleBooks(1_000_000_000_000).slice(0, 5);
