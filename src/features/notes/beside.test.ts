@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { placeBeside, type Box } from './beside';
+import { placeBeside, placeOver, type Box } from './beside';
 
 const area: Box = { left: 8, top: 48, right: 792, bottom: 592 };
 const bar = { width: 220, height: 42 };
@@ -48,5 +48,10 @@ describe('where a bar for a passage goes', () => {
     const lines = [line(40, 560, 380), line(420, 50, 760), line(420, 80, 600)];
     const at = placeBeside(lines, bar, area)!;
     expect(lines.some((l) => covers(at, bar, l))).toBe(false);
+  });
+  it('is at the click, or at the lower edge, when the passage fills the page', () => {
+    expect(placeOver({ x: 400, y: 300 }, bar, area)).toEqual({ side: 'over', left: 290, top: 238 });
+    expect(placeOver({ x: 20, y: 60 }, bar, area)).toEqual({ side: 'over', left: 8, top: 48 });
+    expect(placeOver(null, bar, area)).toEqual({ side: 'over', left: 290, top: 550 });
   });
 });

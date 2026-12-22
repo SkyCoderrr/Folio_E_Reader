@@ -9,12 +9,13 @@ const { store, toast } = vi.hoisted(() => {
       listeners,
       add: vi.fn(),
       update: vi.fn(),
+      join: vi.fn(),
       subscribe: (fn: (change: unknown) => void) => listeners.push(fn),
     },
     toast: { error: vi.fn() },
   };
 });
-vi.mock('./noteStore', () => ({ noteStore: store }));
+vi.mock('./noteStore', () => ({ noteStore: store, tellJoined: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
 const tell = (change: unknown) => store.listeners.forEach((fn) => fn(change));
 const add = addArgs(noteRow('1'));
@@ -104,6 +105,29 @@ describe('writing a note', () => {
     expect(noteEditor.get()).toMatchObject({ row: null, text: 'new' });
     await noteEditor.save();
     expect(store.add).toHaveBeenCalledWith({ ...add, note: 'new' });
+  });
+  it('belongs to its highlight again when Undo brings that back', async () => {
+    const row = noteRow('1', { note: 'old' });
+    await noteEditor.open({ row });
+    noteEditor.edit({ text: 'new', color: 'blue' });
+    tell({ kind: 'gone', row });
+    tell({ kind: 'put', row: noteRow('7') }); // another one
+    expect(noteEditor.get()!.row).toBeNull();
+    tell({ kind: 'put', row: { ...row, id: '9' }, was: '1' });
+    expect(noteEditor.get()).toMatchObject({ row: { id: '9' }, text: 'new', color: 'blue' });
+    await noteEditor.save();
+    expect(store.add).not.toHaveBeenCalled();
+    expect(store.update).toHaveBeenCalledWith('9', { note: 'new', color: 'blue' });
+  });
+  it('takes the place of the highlights that its passage runs over, once it is saved', async () => {
+    store.join.mockResolvedValue({ row: noteRow('9'), gone: [] });
+    const over = [noteRow('1', { note: 'old' })];
+    await noteEditor.open({ add: { ...add, note: 'old' }, over });
+    expect(noteEditor.close()).toBe(true); // nothing was typed
+    await noteEditor.open({ add: { ...add, note: 'old' }, over });
+    noteEditor.edit({ text: 'old and new' });
+    await noteEditor.save();
+    expect(store.join).toHaveBeenCalledWith({ ...add, note: 'old and new' }, over);
   });
   it('closes with its highlight when nothing was changed', async () => {
     await noteEditor.open({ row: noteRow('1') });

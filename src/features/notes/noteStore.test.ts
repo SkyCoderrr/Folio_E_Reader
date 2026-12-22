@@ -77,6 +77,8 @@ describe('writing highlights and notes', () => {
   });
   it('gives everything back with Undo, and says which highlight it was', async () => {
     const row = noteRow('1', { note: 'kept' });
+    ipc.annotationsList.mockResolvedValue({ annotations: [row], books: [] });
+    await noteStore.list(null);
     ipc.annotationRemove.mockResolvedValue(null);
     await removeWithUndo(row);
     const [text, { action }] = toast.mock.calls[0] as [string, { action: { onClick(): void } }];
@@ -86,6 +88,52 @@ describe('writing highlights and notes', () => {
     await noteStore.settled();
     expect(ipc.annotationAdd).toHaveBeenCalledWith({ ...addArgs(row), createdAt: row.createdAt });
     expect(news.at(-1)).toEqual({ kind: 'put', row: { ...row, id: '9' }, was: '1' });
+  });
+  it('gives back what was still being written when it was removed', async () => {
+    const blue = noteRow('1', { color: 'blue', note: 'just typed', updatedAt: 50 });
+    ipc.annotationUpdate.mockResolvedValue(blue);
+    ipc.annotationRemove.mockResolvedValue(null);
+    void noteStore.update('1', { color: 'blue', note: 'just typed' });
+    await removeWithUndo(noteRow('1'));
+    const [text, { action }] = toast.mock.calls[0] as [string, { action: { onClick(): void } }];
+    expect(text).toBe('Highlight and note removed');
+    ipc.annotationAdd.mockResolvedValue({ ...blue, id: '9' });
+    action.onClick();
+    await noteStore.settled();
+    expect(ipc.annotationAdd).toHaveBeenCalledWith({ ...addArgs(blue), createdAt: 1 });
+  });
+  it('makes no second highlight on a passage: neither by adding it twice nor with Undo', async () => {
+    const args = addArgs(noteRow('5'));
+    ipc.annotationAdd.mockResolvedValue(noteRow('5'));
+    ipc.annotationUpdate.mockResolvedValue(noteRow('5', { note: 'x' }));
+    await Promise.all([noteStore.add(args), noteStore.add({ ...args, note: 'x' })]);
+    expect(ipc.annotationAdd).toHaveBeenCalledOnce();
+    expect(ipc.annotationUpdate).toHaveBeenCalledWith(noteRow('5'), { note: 'x' });
+    expect(await noteStore.restore(noteRow('5', { id: '4' }))).toMatchObject({ id: '5' });
+    expect(ipc.annotationAdd).toHaveBeenCalledOnce();
+  });
+  it('forgets the highlights of a book that was removed and added again', async () => {
+    ipc.annotationsList.mockResolvedValue({ annotations: [], books: [] });
+    await noteStore.list(noteRow('1').bookId);
+    ipc.annotationAdd.mockResolvedValue(noteRow('7'));
+    expect(await noteStore.add(addArgs(noteRow('1')))).toMatchObject({ id: '7' });
+  });
+  it('writes nothing when that is not wanted any more by the time its turn comes', async () => {
+    ipc.annotationUpdate.mockResolvedValue(noteRow('1', { color: 'rose' }));
+    void noteStore.update('1', { color: 'rose' });
+    await noteStore.update('1', { color: 'blue' }, (row) => row.color === 'amber');
+    expect(ipc.annotationUpdate).toHaveBeenCalledOnce();
+  });
+  it('does not take joined highlights apart when their note was changed since', async () => {
+    const row = noteRow('8', { note: 'both' });
+    ipc.annotationAdd.mockResolvedValue(row);
+    ipc.annotationRemove.mockResolvedValue(null);
+    const joined = await noteStore.join(addArgs(row), [noteRow('1'), noteRow('2')]);
+    expect(joined.gone.map((r) => r.id)).toEqual(['1', '2']);
+    ipc.annotationUpdate.mockResolvedValue({ ...row, note: 'more' });
+    await noteStore.update('8', { note: 'more' });
+    expect(await noteStore.part(joined)).toBe(false);
+    expect(ipc.annotationAdd).toHaveBeenCalledOnce();
   });
   it('says when it could not be removed, and leaves it', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
