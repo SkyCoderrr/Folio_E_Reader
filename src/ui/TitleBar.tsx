@@ -38,9 +38,12 @@ const warn = (e: unknown) => console.warn('window command failed', e);
 
 /** Focusable only until focus moves on: a click on the bar must not focus it, or the reader's stays up. */
 function focusOnce(el: HTMLElement) {
+  const release = () => el.removeAttribute('tabindex');
   el.tabIndex = -1;
-  el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true });
   el.focus({ preventScroll: true });
+  // The reader's bar is inert under Settings: it cannot take focus, so it would never lose it either.
+  if (document.activeElement === el) el.addEventListener('blur', release, { once: true });
+  else release();
 }
 
 /** Frameless title bar: drag region, slots, caption buttons (PRD 6.8). */

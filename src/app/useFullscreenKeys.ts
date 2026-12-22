@@ -31,9 +31,12 @@ export function useFullscreenKeys(): void {
   useEffect(() => {
     let held: string | null = null; // the book forwards its key events, so one press can come twice
     let covered = false;
-    // Before anyone handles the key: a dialog closed by this very Escape still counts as open.
-    const before = () => {
+    let filled = false;
+    // Before anyone handles the key: a dialog closed by this very Escape still counts as open, and a
+    // search field cleared by it still counts as filled.
+    const before = (e: KeyboardEvent) => {
       covered = overlays.any();
+      filled = isEditing(e.target) && !!(e.target as HTMLInputElement).value;
     };
     const down = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.isComposing || e.metaKey || e.repeat || held === e.code) return;
@@ -45,8 +48,6 @@ export function useFullscreenKeys(): void {
         if (editing && types(chord)) return;
         setFullscreen(!fullscreen);
       } else if (map.dismiss?.includes(chord)) {
-        // In a search field with text, Escape clears the text first.
-        const filled = editing && !!(e.target as HTMLInputElement).value;
         if (!fullscreen || covered || filled || readerOwnsEscape()) return;
         setFullscreen(false);
       } else return;

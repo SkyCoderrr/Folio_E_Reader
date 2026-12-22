@@ -869,7 +869,7 @@ Example (`examples/boss_set_shortcut.json`):
 
 For both boss setters, publish settings only after registration/unregistration and persistence succeed. On IO/unregister failure attempt compensating rollback of registration and persisted settings. Failed rollback rejects `INTERNAL`, exposes actual `BossKeyStatus` via `boss_get_status`, and may emit `boss://register-failed {shortcut,error}` with `error.code = "INTERNAL"`. Toggle only on `ShortcutState::Pressed` (settings.md §10).
 
-Tray (M7.2, no commands): the icon is always present (even while hidden). Left-click toggles hide/show (`boss://hidden` / `boss://shown` with `source: "tray"`). The menu has **Show/Hide**, **Library** (`tray://open-library`), **Settings** (`tray://open-settings`) and **Quit** (`app://close-requested` flow).
+Tray (M7.2, no commands): the icon is always present (even while hidden). Left-click toggles hide/show (`boss://hidden` / `boss://shown` with `source: "tray"`). A tray click on a minimized window restores and focuses it instead of hiding it, without a `boss://shown` event. The menu has **Show/Hide**, **Library** (`tray://open-library`), **Settings** (`tray://open-settings`) and **Quit** (`app://close-requested` flow).
 
 Example (`examples/boss_set_enabled.json`):
 ```json

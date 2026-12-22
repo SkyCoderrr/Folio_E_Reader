@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AppInfo, BookRecord } from '@contract/types';
@@ -30,6 +31,23 @@ import { WindowShell } from './WindowShell';
 const state = () => ({
   maximized: false, minimized: false, fullscreen: ipc.fullscreen, focused: true, visible: true, scaleFactor: 1,
 });
+/**
+ * Clears itself on Escape, like the library's search field. A browser renders that before the key
+ * reaches the window; act() would hold it back, hence flushSync.
+ */
+function Search() {
+  const [query, setQuery] = useState('');
+  return (
+    <input
+      aria-label="Search"
+      value={query}
+      onChange={(e) => setQuery(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') flushSync(() => setQuery(''));
+      }}
+    />
+  );
+}
 let root: Root;
 let host: HTMLElement;
 async function mount(mode: AppInfo['titleBarMode'] = 'custom') {
@@ -38,7 +56,7 @@ async function mount(mode: AppInfo['titleBarMode'] = 'custom') {
     root.render(
       <WindowShell>
         <TitleBar title="Folio" />
-        <input aria-label="Search" />
+        <Search />
         <p>Page</p>
       </WindowShell>,
     ),
@@ -93,10 +111,14 @@ it('works from a text field; Escape clears a filled one first', async () => {
   await mount();
   await key('F11', field());
   expect(ipc.fullscreen).toBe(true);
-  field().value = 'alice';
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), 'alice');
+    field().dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(field().value).toBe('alice');
   await key('Escape', field());
+  expect(field().value).toBe('');
   expect(ipc.fullscreen).toBe(true);
-  field().value = '';
   await key('Escape', field());
   expect(ipc.fullscreen).toBe(false);
 });
@@ -170,6 +192,31 @@ it('never drops focus when full screen swaps the window buttons', async () => {
   field().focus();
   await key('F11', field());
   expect(document.activeElement).toBe(field());
+});
+
+it('leaves the title bar under Settings unfocusable', async () => {
+  // jsdom ignores inert; a browser refuses focus inside it.
+  const focus = HTMLElement.prototype.focus;
+  const spy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
+    if (!this.closest('[inert]')) focus.call(this, options);
+  });
+  await act(async () =>
+    root.render(
+      <WindowShell>
+        <div inert>
+          <TitleBar title="Book" />
+        </div>
+        <TitleBar title="Settings" />
+      </WindowShell>,
+    ),
+  );
+  await key('F11');
+  const [reader, settings] = host.querySelectorAll('header');
+  expect(document.activeElement).toBe(settings);
+  expect(reader.hasAttribute('tabindex')).toBe(false);
+  settings.blur();
+  expect(settings.hasAttribute('tabindex')).toBe(false);
+  spy.mockRestore();
 });
 
 it('never shows the browser page menu, except on text fields', async () => {
