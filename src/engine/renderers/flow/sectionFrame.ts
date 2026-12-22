@@ -5,6 +5,8 @@
  * without `allow-scripts` (foliate-js needs allow-scripts only for a WebKit bug, ADR-001).
  */
 import { consumePress } from '../../input/pressArbiter';
+import { markBookArt } from '../../style/bookArt';
+import { MARK, markBookStyle } from '../../style/bookMarks';
 import { buildSectionText, type SectionText } from './sectionText';
 
 const XHTML_NS = 'http://www.w3.org/1999/xhtml';
@@ -19,6 +21,8 @@ export interface FrameHooks {
   onWheel(e: WheelEvent): void;
   /** A link was clicked; navigation inside the iframe has already been prevented. */
   onLink(frame: SectionFrame, rawHref: string): void;
+  /** Primary button pressed inside the document, before the press selects anything. */
+  onPress?(frame: SectionFrame): void;
 }
 
 export class SectionFrame {
@@ -34,6 +38,7 @@ export class SectionFrame {
   #styleEl: HTMLStyleElement | null = null;
   #abort: ((e: Error) => void) | null = null;
   #resizeTimes: number[] = [];
+  #artMarked = false;
   #destroyed = false;
 
   constructor(index: number, hooks: FrameHooks) {
@@ -101,6 +106,7 @@ export class SectionFrame {
 
   #setup(doc: Document, baseCss: string, styleCss: string): void {
     this.doc = doc;
+    markBookStyle(doc, this.text()?.nodes ?? []); // reads the publisher's style, so before ours
     const root = doc.documentElement;
     let found = doc.head ?? root.querySelector('head');
     if (!found) {
@@ -149,7 +155,9 @@ export class SectionFrame {
           detail: { consumed: false },
         });
         this.iframe.dispatchEvent(press);
-        if (press.detail.consumed && doc.defaultView) consumePress(doc.defaultView);
+        if (press.detail.consumed) {
+          if (doc.defaultView) consumePress(doc.defaultView);
+        } else this.#hooks.onPress?.(this);
       },
       { passive: true, capture: true },
     );
@@ -194,6 +202,11 @@ export class SectionFrame {
   applyCss(baseCss: string, styleCss: string): void {
     if (this.#baseEl) this.#baseEl.textContent = baseCss;
     if (this.#styleEl) this.#styleEl.textContent = styleCss;
+    // Only a dark page has rules for transparent pictures.
+    if (this.doc && !this.#artMarked && styleCss.includes(`${MARK.art}="ink"`)) {
+      this.#artMarked = true;
+      void markBookArt(this.doc, () => !this.#destroyed);
+    }
   }
 
   setWidth(px: number): void {

@@ -2,7 +2,7 @@ import { locatorViewportRect } from './locatorRect';
 /**
  * FlowRenderer (PRD FR-LM-1, §10.4 step 4; ADR-001): scroll flow, one page.
  * All sections stacked in one vertical scroll container as auto-height sandboxed iframes, with at most
- * 5 mounted at a time; the rest are spacers of measured or estimated height. One centred text column
+ * 5 mounted at a time (more only while more are on screen); the rest are spacers of measured or estimated height. One centred text column
  * at any width. Framework-agnostic: ReaderView mounts it into any element with a definite height.
  */
 import type { Locator } from '@contract/types';
@@ -24,10 +24,12 @@ import {
   type LocatorBridge,
   type Placement,
 } from './flow/flowAnchor';
-import { clamp, pageStep, ScrollVelocity } from './flow/flowMath';
+import { clamp, pageStep, ScrollVelocity, startInset } from './flow/flowMath';
 import { FlowSlots, type AnchorStats } from './flow/flowSlots';
 import type { SectionFrame } from './flow/sectionFrame';
-import { selectWindow } from './flow/slotWindow';
+import { rangeTop } from './flow/sectionText';
+import { mountBudget, selectWindow } from './flow/slotWindow';
+import { resolveLink } from './rendererParts';
 import type {
   GoToTarget,
   RelocateReason,
@@ -62,7 +64,18 @@ type Listeners = { [K in RendererEventName]: Set<(e: RendererEventMap[K]) => voi
 
 /** Above this speed (viewports per second) the mount radius grows from 1 to 2. */
 const FAST_VIEWPORTS_PER_SEC = 3;
-const EXTERNAL = /^(?!blob:)[a-z][a-z0-9+.-]*:/i;
+
+/** The reading position, valid while the view stays at `top`: only the reader moves it. */
+interface Held {
+  anchor: Anchor;
+  /** scrollTop as last set or corrected by the renderer itself. */
+  top: number;
+  /** The saved position in a section that cannot be displayed. */
+  locator?: Locator;
+}
+
+/** Same scroll position (read back from the DOM, so equal but for float noise). */
+const at = (a: number, b: number): boolean => Math.abs(a - b) < 0.1;
 
 export class FlowRenderer implements Renderer {
   #opts: Opts;
@@ -83,7 +96,8 @@ export class FlowRenderer implements Renderer {
   #section = -1;
   #lastKey = '';
   #settlePending = false;
-  #resizeAnchor: Anchor | null = null;
+  #held: Held | null = null;
+  #budget = 0;
   #lastSize = { w: 0, h: 0 };
   #ro: ResizeObserver | null = null;
   #sizes: number[] = [];
@@ -102,7 +116,7 @@ export class FlowRenderer implements Renderer {
 
   // ───────────── Renderer ─────────────
 
-  async mount(el: HTMLElement, book: BookSource, css: CompiledStyle, at?: Locator): Promise<void> {
+  async mount(el: HTMLElement, book: BookSource, css: CompiledStyle, start?: Locator): Promise<void> {
     if (this.#slots) throw new Error('FlowRenderer already mounted');
     this.#book = book;
     this.#style = css;
@@ -113,19 +127,24 @@ export class FlowRenderer implements Renderer {
         onKey: (e) => forwardKey(e, target()),
         onWheel: (e) => forwardCtrlWheel(e, target()),
         onLink: (f, href) => this.#onLink(f, href),
+        onPress: (f) => slots.clearSelections(f),
       },
       onSectionReady: (f) => this.#onSectionReady(f),
       onLayoutChanged: () => this.#scheduleUpdate(),
+      onAnchored: (from, to) => {
+        if (this.#held && at(from, this.#held.top)) this.#held.top = to;
+      },
+      onRetry: (i) => this.#retry(i),
       nativeAnchoring: this.#opts.nativeAnchoring,
     });
     this.#slots = slots;
     slots.scroller.addEventListener('scroll', this.#onScroll, { passive: true });
     slots.scroller.addEventListener('wheel', this.cancelScrollAnimation, { passive: true });
-    slots.scroller.addEventListener('pointerdown', this.cancelScrollAnimation, { passive: true });
+    slots.scroller.addEventListener('pointerdown', this.#onPointerDown, { passive: true });
     this.#lastSize = { w: slots.scroller.clientWidth, h: slots.scroller.clientHeight };
     this.#ro = new ResizeObserver(() => this.resize());
     this.#ro.observe(slots.scroller);
-    if (!(at && (await this.#goToLocator(at, 'mount')))) {
+    if (!(start && (await this.#goToLocator(start, 'mount')))) {
       await this.#navigate(0, () => ({ y: 0, range: null }), 'mount');
     }
   }
@@ -135,7 +154,7 @@ export class FlowRenderer implements Renderer {
     this.#style = css;
     const slots = this.#slots;
     if (!slots) return;
-    const a = this.#resizeAnchor ?? captureAnchor(slots, css);
+    const a = this.#anchor(slots, css);
     slots.applyStyle(css);
     this.#restore(a);
     this.#emitRelocate('style');
@@ -164,7 +183,7 @@ export class FlowRenderer implements Renderer {
     );
   }
   isAtEnd(): boolean {
-    return this.getScrollTop() >= this.getMaxScroll() - END_TOLERANCE_PX;
+    return this.getScrollTop() >= this.#endTop() - END_TOLERANCE_PX;
   }
 
   getLocator(): Locator {
@@ -180,14 +199,14 @@ export class FlowRenderer implements Renderer {
         snippet: '',
       };
     }
-    return locatorOf(slots, captureAnchor(slots, style), this.#sizes, this.#opts.locatorBridge, this.isAtEnd());
+    return this.#locator(slots, this.#anchor(slots, style));
   }
 
   /** Immediate scroll; sub-pixel remainders are accumulated so slow auto-scroll still moves. */
   scrollBy(px: number): void {
     const sc = this.#slots?.scroller;
     if (!sc || !Number.isFinite(px)) return;
-    this.#position.by(sc, px);
+    this.#position.by(sc, px, undefined, this.getMaxScroll());
   }
 
   /** PgDn/PgUp/Space (LM-06): 200ms ease-out, viewport minus overlap lines. */
@@ -213,7 +232,15 @@ export class FlowRenderer implements Renderer {
     return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
-  /** Coalesced to one relayout per frame; the anchor captured at the start of a resize burst is reused. */
+  #onPointerDown = (e: PointerEvent): void => {
+    this.cancelScrollAnimation();
+    // A press beside the text clears a selection, as in any document; one on the scrollbar does not.
+    const sc = this.#slots?.scroller;
+    if (sc && e.button === 0 && e.clientX < sc.getBoundingClientRect().left + sc.clientWidth)
+      this.#slots?.clearSelections();
+  };
+
+  /** Coalesced to one relayout per frame. */
   resize(): void {
     if (this.#resizeRaf || !this.#slots) return;
     this.#resizeRaf = requestAnimationFrame(() => {
@@ -226,12 +253,15 @@ export class FlowRenderer implements Renderer {
       if (w === this.#lastSize.w && h === this.#lastSize.h) return;
       this.cancelScrollAnimation();
       this.#lastSize = { w, h };
-      const a = (this.#resizeAnchor ??= captureAnchor(slots, style));
+      // A taller window at the end of the book has already made the browser scroll up.
+      const st = slots.scroller.scrollTop;
+      const max = slots.scroller.scrollHeight - h;
+      if (this.#held && this.#held.top > st && st >= max - END_TOLERANCE_PX) this.#held.top = st;
+      const a = this.#anchor(slots, style);
       slots.applyStyle(style);
       this.#restore(a);
       window.clearTimeout(this.#resizeEnd);
       this.#resizeEnd = window.setTimeout(() => {
-        this.#resizeAnchor = null;
         this.#emitRelocate('resize');
       }, 200);
     });
@@ -253,7 +283,7 @@ export class FlowRenderer implements Renderer {
     this.#ro?.disconnect();
     this.#slots?.scroller.removeEventListener('scroll', this.#onScroll);
     this.#slots?.scroller.removeEventListener('wheel', this.cancelScrollAnimation);
-    this.#slots?.scroller.removeEventListener('pointerdown', this.cancelScrollAnimation);
+    this.#slots?.scroller.removeEventListener('pointerdown', this.#onPointerDown);
     this.#slots?.destroy();
     this.#slots = null;
     for (const set of Object.values(this.#ls)) set.clear();
@@ -276,9 +306,14 @@ export class FlowRenderer implements Renderer {
     this.#position.reset();
     sc.scrollTop = clamp(px, 0, this.getMaxScroll());
   }
+  /** How far reading goes down: to the end of the text, or not at all when the view is past it. */
   getMaxScroll(): number {
-    const sc = this.#slots?.scroller;
-    return sc ? Math.max(0, sc.scrollHeight - sc.clientHeight) : 0;
+    return Math.max(this.#endTop(), this.getScrollTop());
+  }
+  /** scrollTop that shows the last line of the book at the bottom. */
+  #endTop(): number {
+    const slots = this.#slots;
+    return slots ? Math.max(0, slots.layout.textEnd - slots.scroller.clientHeight) : 0;
   }
   getViewportHeight(): number {
     return this.#slots?.scroller.clientHeight ?? 0;
@@ -322,31 +357,26 @@ export class FlowRenderer implements Renderer {
     const slots = this.#slots;
     if (slots?.frameAt(i)) {
       const top = slots.layout.contentTop(i);
-      const y = clamp(
+      const y =
         edge === 'start'
-          ? i === 0
-            ? 0
-            : top
+          ? this.#startY(i)
           : bookEnd
-            ? this.getMaxScroll()
-            : top + slots.layout.contentHeight(i) - slots.scroller.clientHeight,
-        0,
-        this.getMaxScroll(),
-      );
-      if (Math.abs(y - this.getScrollTop()) <= 2 * this.getViewportHeight()) {
+            ? this.#endTop()
+            : Math.max(0, top + slots.layout.contentHeight(i) - slots.scroller.clientHeight);
+      // The start of a last short section lies beyond the reach of a scroll animation.
+      if (y <= this.#endTop() && Math.abs(y - this.getScrollTop()) <= 2 * this.getViewportHeight()) {
         this.#nav++;
         this.#motion.to(y, this.#reducedMotion());
         return;
       }
     }
-    await this.#navigate(i, (f, top) => {
-      if (edge === 'start') return { y: i === 0 ? 0 : top, range: null };
-      if (bookEnd) return { y: this.getMaxScroll(), range: null };
-      const slots = this.#slots!;
-      return {
-        y: top + slots.layout.contentHeight(f.index) - slots.scroller.clientHeight,
-        range: null,
-      };
+    await this.#navigate(i, () => {
+      const { layout, scroller } = this.#slots!;
+      const y =
+        edge === 'start' ? this.#startY(i)
+        : bookEnd ? this.#endTop()
+        : layout.contentTop(i) + layout.contentHeight(i) - scroller.clientHeight;
+      return { y, range: null };
     }, reason);
   }
   /** Dev perf overlay and spike measurements (ADR-001). */
@@ -381,15 +411,18 @@ export class FlowRenderer implements Renderer {
     const st = slots.scroller.scrollTop;
     const vh = slots.scroller.clientHeight;
     const v = this.#velocity.sample(st, performance.now());
+    const firstVisible = slots.layout.indexAt(st);
+    const lastVisible = slots.layout.indexAt(st + Math.max(0, vh - 1));
+    this.#budget = mountBudget(firstVisible, lastVisible, this.#opts.maxMounted);
     const win = selectWindow({
-      firstVisible: slots.layout.indexAt(st),
-      lastVisible: slots.layout.indexAt(st + Math.max(0, vh - 1)),
+      firstVisible,
+      lastVisible,
       count: slots.layout.count,
       radius: Math.abs(v) > FAST_VIEWPORTS_PER_SEC * vh ? 2 : 1,
       maxMounted: this.#opts.maxMounted,
       direction: v > 1 ? 1 : v < -1 ? -1 : 0,
     });
-    slots.reconcile(win, this.#pinned, this.#opts.maxMounted);
+    slots.reconcile(win, this.#pinned, this.#budget);
     const cur = slots.layout.indexAt(st + 0.5 * style.lineHeightPx);
     if (cur !== this.#section) {
       this.#section = cur;
@@ -401,7 +434,7 @@ export class FlowRenderer implements Renderer {
     const slots = this.#slots;
     const style = this.#style;
     if (!slots || !style) return;
-    const a = captureAnchor(slots, style);
+    const a = this.#anchor(slots, style);
     // Section not loaded yet: emit the approximate locator now, the exact one once it is ready.
     this.#settlePending = !a.range;
     if (a.range) slots.textAnchor = textAnchorOf(a);
@@ -409,8 +442,37 @@ export class FlowRenderer implements Renderer {
   }
 
   #onSectionReady(f: SectionFrame): void {
+    // Until now the position was only an estimate.
+    if (this.#held?.anchor.index === f.index && !this.#held.anchor.range) this.#held = null;
     if (f.doc) this.#emit('load', { index: f.index, doc: f.doc });
     if (this.#settlePending) this.#onSettle();
+  }
+
+  /**
+   * The reading position. It is the place the reader last scrolled or jumped to, and stays exactly
+   * that through resizes and style changes: taking a new one from each new layout would pick the
+   * start of the new top line, and so creep back through the book.
+   */
+  #anchor(slots: FlowSlots, style: CompiledStyle): Anchor {
+    const top = slots.scroller.scrollTop;
+    if (!this.#held || !at(top, this.#held.top)) this.#held = { anchor: captureAnchor(slots, style), top };
+    return this.#held.anchor;
+  }
+
+  #locator(slots: FlowSlots, a: Anchor): Locator {
+    const saved = this.#held?.anchor === a ? this.#held.locator : undefined;
+    return saved ?? locatorOf(slots, a, this.#sizes, this.#opts.locatorBridge, this.isAtEnd());
+  }
+
+  #startY(i: number): number {
+    return this.#slots!.layout.startY(i, startInset(this.#style?.marginYPx ?? 0));
+  }
+
+  /** The chapter the reader is in is placed again from the saved position; others just fill in. */
+  #retry(i: number): void {
+    const h = this.#held;
+    if (h?.locator && h.anchor.index === i && at(this.getScrollTop(), h.top)) void this.#goToLocator(h.locator, 'goto');
+    else void this.#slots?.ensureMounted(i, Math.max(this.#budget, this.#opts.maxMounted));
   }
 
   #restore(a: Anchor): void {
@@ -419,6 +481,7 @@ export class FlowRenderer implements Renderer {
     const t = restoreTarget(slots, a);
     this.#position.reset();
     slots.scroller.scrollTop = t.scrollTop;
+    this.#held = { ...this.#held, anchor: a, top: slots.scroller.scrollTop };
     if (t.exact) slots.textAnchor = textAnchorOf(a);
   }
 
@@ -426,8 +489,8 @@ export class FlowRenderer implements Renderer {
     const slots = this.#slots;
     const style = this.#style;
     if (!slots || !style) return;
-    const a = anchor ?? captureAnchor(slots, style);
-    const locator = locatorOf(slots, a, this.#sizes, this.#opts.locatorBridge, this.isAtEnd());
+    const a = anchor ?? this.#anchor(slots, style);
+    const locator = this.#locator(slots, a);
     // The end of the book is a position of its own (N1): reaching it changes the progress to 1
     // even when the first character on screen stays the same.
     const key = `${locator.sectionIndex}:${locator.charOffset}:${a.range ? 1 : 0}:${locator.progress === 1}`;
@@ -439,12 +502,14 @@ export class FlowRenderer implements Renderer {
   async #goToLocator(loc: Locator, reason: RelocateReason): Promise<boolean> {
     if (isBookEnd(loc) && this.sectionCount > 0) {
       await this.#goToEdge(this.sectionCount - 1, 'end', reason);
-      return true;
+      // A last short section that was scrolled to its start shows the end of the book as well.
+      if (!(loc.sectionIndex < this.sectionCount && this.#slots && this.#startY(loc.sectionIndex) > this.#endTop() + END_TOLERANCE_PX))
+        return true;
     }
     for (const attempt of locatorAttempts(loc, this.#sizes, this.#opts.locatorBridge)) {
       const a = attempt();
       if (!a || !(a[0] >= 0 && a[0] < this.sectionCount)) continue;
-      const r = await this.#navigate(a[0], a[1], reason);
+      const r = await this.#navigate(a[0], a[1], reason, loc);
       if (r !== false) return true; // done, or superseded by a newer navigation: stop either way
     }
     return false;
@@ -454,12 +519,14 @@ export class FlowRenderer implements Renderer {
    * Mount `index`, then jump so the placement's line is at the viewport top. Only the target is
    * mounted first, so the old view stays on screen until the jump (no blank flash); neighbours mount
    * afterwards via #update and their measured heights are absorbed by anchoring.
-   * Returns false if the placement failed, 'stale' if a newer navigation superseded this one.
+   * A section that cannot be displayed is shown as such: its notice comes into view, and `loc` stays
+   * the reading position. Returns false if the placement failed, 'stale' if a newer navigation superseded this one.
    */
   async #navigate(
     index: number,
     place: Placement,
     reason: RelocateReason = 'goto',
+    loc?: Locator,
   ): Promise<boolean | 'stale'> {
     const slots = this.#slots;
     if (!slots) return false;
@@ -467,15 +534,27 @@ export class FlowRenderer implements Renderer {
     const token = ++this.#nav;
     this.#pin(index, 1);
     try {
-      const f = await slots.ensureMounted(index, this.#opts.maxMounted);
+      const f = await slots.ensureMounted(index, Math.max(this.#budget, this.#opts.maxMounted));
       if (token !== this.#nav || this.#slots !== slots) return 'stale';
-      if (!f || !this.#style) return false;
-      const p = place(f, slots.layout.contentTop(index));
+      const style = this.#style;
+      const failed = !f && slots.hasFailed(index);
+      if ((!f && !failed) || !style) return false;
+      const contentTop = slots.layout.contentTop(index);
+      const startY = this.#startY(index);
+      const lead = reason === 'goto' ? startInset(style.marginYPx) : 0;
+      const p = f ? place(f, { contentTop, startY, lead }) : { y: startY, range: null };
       if (!p) return false;
       this.#position.reset();
-      slots.scroller.scrollTop = clamp(p.y, 0, this.getMaxScroll());
-      const a = captureAnchor(slots, this.#style);
-      slots.textAnchor = textAnchorOf(p.range ? { ...a, index, range: p.range } : a);
+      slots.scroller.scrollTop = Math.max(0, p.y);
+      const top = slots.scroller.scrollTop;
+      // The position is the target, even where the view shows a little more above it.
+      const y = p.range ? rangeTop(p.range) : null;
+      let a: Anchor;
+      if (y !== null) a = { index, range: p.range, viewportY: contentTop + y - top, fraction: 0 };
+      else if (failed) a = { index, range: null, viewportY: 0, fraction: 0 };
+      else a = captureAnchor(slots, style);
+      this.#held = { anchor: a, top, locator: failed ? loc : undefined };
+      slots.textAnchor = textAnchorOf(a);
       this.#update();
       this.#emitRelocate(reason, a);
       return true;
@@ -497,16 +576,10 @@ export class FlowRenderer implements Renderer {
   }
 
   #onLink(f: SectionFrame, raw: string): void {
-    if (!raw) return;
-    if (EXTERNAL.test(raw)) {
-      this.#opts.onExternalLink?.(raw);
-      return;
-    }
-    const section = this.#book?.sections[f.index];
-    const href = raw.startsWith('#')
-      ? `${section?.id ?? ''}${raw}`
-      : (section?.resolveHref?.(raw) ?? raw);
-    void this.goTo({ href });
+    const link = resolveLink(this.#book, f.index, raw);
+    if (!link) return;
+    if ('external' in link) this.#opts.onExternalLink?.(link.external);
+    else void this.goTo({ href: link.href });
   }
 
   #emit<K extends RendererEventName>(ev: K, payload: RendererEventMap[K]): void {

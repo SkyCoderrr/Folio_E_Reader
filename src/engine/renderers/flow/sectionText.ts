@@ -44,6 +44,37 @@ export function sectionString(t: SectionText): string {
   return (t.joined ??= t.nodes.map((n) => n.data).join(''));
 }
 
+/** Offset of the first visible character at or after `offset` (or `offset` when only space follows). */
+export function inkOffset(t: SectionText, offset: number): number {
+  const rest = /\S/g;
+  rest.lastIndex = Math.max(0, offset);
+  return rest.exec(sectionString(t))?.index ?? offset;
+}
+
+/** Elements that show a picture instead of text. */
+const MEDIA = 'img, svg, video, canvas, object, embed';
+
+/** Pictures with a box, outermost ones only (an <image> or nested <svg> belongs to its <svg>). */
+export function mediaOf(doc: Document): Element[] {
+  return [...doc.querySelectorAll(MEDIA)].filter(
+    (el) => !el.parentElement?.closest('svg, object') && el.getBoundingClientRect().height > 0,
+  );
+}
+
+/** Collapsed range just before an element: a CFI made from it points at the element. */
+export function rangeBefore(el: Element): Range {
+  const r = el.ownerDocument.createRange();
+  r.setStartBefore(el);
+  r.collapse(true);
+  return r;
+}
+
+/** The picture a `rangeBefore` range points at. */
+export function mediaAt(range: Range): Element | null {
+  const node = range.startContainer.nodeType === ELEMENT_NODE ? range.startContainer.childNodes[range.startOffset] : null;
+  return node && node.nodeType === ELEMENT_NODE && (node as Element).matches(MEDIA) ? (node as Element) : null;
+}
+
 export function snippetAt(t: SectionText, offset: number): string {
   return makeSnippet(sectionString(t).slice(offset, offset + SNIPPET_CHARS * 2));
 }
@@ -142,23 +173,42 @@ export function caretAt(doc: Document, x: number, y: number): { node: Node; offs
 
 /**
  * First visible character of a section whose document top is `topY` px above the viewport top
- * (topY in document coordinates). PRD §9.4: caret at (content left + 1 em, top + 0.5 line);
+ * (topY in document coordinates). PRD §9.4: caret at the start of the line half a line below the top;
  * if the caret lands outside the band around the viewport top (margins, images, gaps), fall back
  * to a binary search over text nodes and then characters.
  */
-export function firstVisibleRange(doc: Document, t: SectionText, topY: number, lineH: number, emPx: number): Range {
+export function firstVisibleRange(doc: Document, t: SectionText, topY: number, lineH: number): Range {
   const body = doc.body ?? doc.documentElement;
-  const x = (body ? body.getBoundingClientRect().left : 0) + emPx;
+  // At the very edge: further in, the caret lands behind the first letters of the line.
+  const x = (body ? body.getBoundingClientRect().left : 0) + 1;
   const probeY = topY + 0.5 * lineH;
   const caret = caretAt(doc, x, probeY);
   if (caret && caret.node.nodeType === TEXT_NODE) {
     const r = doc.createRange();
-    r.setStart(caret.node, Math.min(caret.offset, (caret.node as Text).data.length));
+    r.setStart(caret.node, lineStart(caret.node as Text, caret.offset));
     r.collapse(true);
     const top = rangeTop(r);
     if (top !== null && top >= topY - 1.2 * lineH && top <= probeY + 3 * lineH) return r;
   }
   return bisectFirstVisible(doc, t, topY + 1);
+}
+
+/** Chromium puts a caret taken from the space above a line after its first letter: step back to it. */
+function lineStart(node: Text, offset: number): number {
+  const r = node.ownerDocument.createRange();
+  const box = (k: number): DOMRect | undefined => {
+    r.setStart(node, k);
+    r.setEnd(node, k + 1);
+    return r.getClientRects()[0];
+  };
+  let o = Math.min(offset, node.data.length);
+  for (let i = 0; i < 3 && o > 0; i++) {
+    const prev = box(o - 1);
+    const here = o < node.data.length ? box(o) : prev;
+    if (!prev || !here || prev.bottom <= here.top || prev.left > here.left) break;
+    o--;
+  }
+  return o;
 }
 
 function bisectFirstVisible(doc: Document, t: SectionText, y: number): Range {
