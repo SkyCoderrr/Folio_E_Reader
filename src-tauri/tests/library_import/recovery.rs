@@ -53,6 +53,31 @@ fn unowned_hash_named_files_are_set_aside_never_overwritten_or_deleted() {
         assert_eq!(fs::read(db.library_dir().join(name)).unwrap(), b"unowned");
     }
 }
+#[cfg(windows)]
+#[test]
+fn importing_again_replaces_a_copy_that_cannot_be_opened_and_keeps_it_aside() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (temp, db) = database();
+    let source = temp.path().join("source.txt");
+    fs::write(&source, "source").unwrap();
+    let book = add(&db, &source);
+    // Others may rename the file meanwhile, but not read it.
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(4)
+        .open(&book.file_path)
+        .unwrap();
+    assert!(db.get(&book.id).unwrap().file_missing);
+    let (outcome, again) =
+        import::pipeline::item(&db, &mut Journal::load(&db).unwrap(), &source).unwrap();
+    assert_eq!(outcome, ImportOutcome::Duplicate);
+    assert!(!again.unwrap().file_missing);
+    assert_eq!(fs::read(&book.file_path).unwrap(), b"source");
+    drop(held);
+    let names = names(&db.library_dir());
+    let aside = names.iter().find(|n| n.contains(".bak-")).unwrap();
+    assert_eq!(fs::read(db.library_dir().join(aside)).unwrap(), b"source");
+}
 #[test]
 fn books_left_by_a_lost_profile_can_be_imported_again() {
     let (temp, db) = database();
