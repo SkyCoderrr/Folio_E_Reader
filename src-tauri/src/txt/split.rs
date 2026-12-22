@@ -12,9 +12,22 @@ pub struct Section {
     /// A further piece of the chapter before it, which was too long for one document.
     pub continued: bool,
     /// Where the lines of a contents list start in this section. They are never joined.
-    entries: Vec<usize>,
+    pub(super) entries: Vec<usize>,
 }
 impl Section {
+    /// Some lines of the text, without a heading.
+    pub(super) fn untitled(start: usize, end: usize) -> Self {
+        Self {
+            title: String::new(),
+            start,
+            end,
+            start_char: 0,
+            chars: 0,
+            heading_end: start,
+            continued: false,
+            entries: Vec::new(),
+        }
+    }
     /// The paragraphs under the heading. `book` is the shape of the whole text.
     pub fn paragraphs(&self, text: &str, mode: TxtParagraphMode, book: Shape) -> Vec<String> {
         let entries: Vec<usize> = self

@@ -2,24 +2,34 @@
 //! generator). A locator counts characters as the page shows them, which is not quite the source:
 //! indents and line ends are gone. So a place is first found in the source, then in the new pages.
 use super::{
-    paragraphs::{Shape, source_lines},
+    old_pages::{OldPages, Rules},
+    paragraphs::Shape,
     split::Section,
 };
-use crate::contract::{Locator, TxtParagraphMode};
+use crate::contract::Locator;
 
+/// How a place is carried over.
+#[derive(Clone, Copy)]
+pub enum By<'a> {
+    /// By the page it was made on.
+    Page(&'a OldPages<'a>),
+    /// By how far into the text it is. Nothing else means anything when the text itself was read in
+    /// another encoding.
+    Share(f64),
+}
 /// The newly prepared text.
 pub struct Prepared<'a> {
     pub text: &'a str,
     pub sections: &'a [Section],
     pub shape: Shape,
-    pub mode: TxtParagraphMode,
+    pub rules: Rules,
     pub total: u64,
 }
-fn units(text: &str) -> u64 {
+pub(super) fn units(text: &str) -> u64 {
     text.encode_utf16().count() as u64
 }
 /// The byte offset `count` UTF-16 units into `text`.
-fn advance(text: &str, count: u64) -> usize {
+pub(super) fn advance(text: &str, count: u64) -> usize {
     let mut seen = 0;
     text.char_indices()
         .find(|(_, c)| {
@@ -35,7 +45,7 @@ impl Prepared<'_> {
             .partition_point(|s| s.start <= byte)
             .saturating_sub(1)
     }
-    fn byte_at(&self, source: u64) -> usize {
+    pub(super) fn byte_at(&self, source: u64) -> usize {
         let i = self.sections.partition_point(|s| s.start_char <= source);
         let Some(section) = self.sections.get(i.saturating_sub(1)) else {
             return 0;
@@ -54,22 +64,6 @@ impl Prepared<'_> {
             .iter()
             .rfind(|s| !s.continued)
             .map(|s| s.start_char)
-    }
-    /// Walks `shown` characters of a page that started at byte `from`.
-    fn walk(&self, from: usize, mut shown: u64) -> usize {
-        let blank = [' ', '\u{3000}', '\t'];
-        for (offset, line, _) in source_lines(&self.text[from..]) {
-            let body = line.trim_matches(blank);
-            let indent = line.len() - line.trim_start_matches(blank).len();
-            let length = units(body);
-            if shown < length {
-                return from + offset + indent + advance(body, shown);
-            }
-            // Wrapped lines of Latin text are joined with a space.
-            let joint = u64::from(self.shape.join && !self.shape.cjk && !body.is_empty());
-            shown = shown.saturating_sub(length + joint);
-        }
-        self.text.len()
     }
     /// The place nearest to `near` where the text reads like `snippet`, spacing aside.
     fn find(&self, snippet: &str, near: usize) -> Option<usize> {
@@ -92,16 +86,16 @@ impl Prepared<'_> {
             .map(|w| from + w[0].0)
             .min_by_key(|at| at.abs_diff(near))
     }
-    /// Moves a locator to these pages. `share` is set when the text itself was read in another
-    /// encoding: then only how far into the text the place is means anything.
-    pub fn relocate(&self, old: &Locator, share: Option<f64>) -> Option<Locator> {
-        let global = old.global_char_offset?;
-        let byte = if let Some(share) = share {
-            self.byte_at((share * self.total as f64) as u64)
-        } else {
-            let start = self.byte_at(global.saturating_sub(old.char_offset));
-            let near = self.walk(start, old.char_offset);
-            self.find(&old.snippet, near).unwrap_or(near)
+    /// Moves a locator to these pages.
+    pub fn relocate(&self, old: &Locator, by: By) -> Option<Locator> {
+        old.global_char_offset?;
+        let (byte, at_title) = match by {
+            By::Share(share) => (self.byte_at((share * self.total as f64) as u64), false),
+            By::Page(pages) => {
+                let near = pages.source_of(old)?;
+                let byte = self.find(&old.snippet, near).unwrap_or(near);
+                (byte, old.char_offset == 0)
+            }
         };
         let index = self.section_at(byte);
         let section = self.sections.get(index)?;
@@ -110,7 +104,7 @@ impl Prepared<'_> {
             page.push_str(&section.title);
         }
         let title = page.len();
-        page.extend(section.paragraphs(self.text, self.mode, self.shape));
+        page.extend(section.paragraphs(self.text, self.rules.mode, self.shape));
         // Pages keep every character that is not a space, so counting those finds the place.
         let at = if byte < section.heading_end {
             0
@@ -120,11 +114,15 @@ impl Prepared<'_> {
                 .chars()
                 .filter(ink)
                 .count();
-            page[title..]
-                .char_indices()
-                .filter(|(_, c)| ink(c))
-                .nth(before)
-                .map_or(page.len(), |(i, _)| title + i)
+            if at_title && before == 0 {
+                0
+            } else {
+                page[title..]
+                    .char_indices()
+                    .filter(|(_, c)| ink(c))
+                    .nth(before)
+                    .map_or(page.len(), |(i, _)| title + i)
+            }
         };
         let char_offset = units(&page[..at]);
         let within = char_offset as f64 / units(&page).max(1) as f64;
