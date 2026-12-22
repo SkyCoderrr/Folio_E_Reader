@@ -250,6 +250,14 @@ export function createLibraryStore(settings = useSettings) {
                 .catch((e: unknown) => toast.error(errorMessage(e)));
             }),
           );
+          // Rust changed listed books by itself; the list is all there is to redo.
+          stops.push(
+            await listen('library://changed', () => {
+              void get()
+                .refresh()
+                .catch((e: unknown) => toast.error(errorMessage(e)));
+            }),
+          );
           return () => stops.forEach((stop) => stop());
         } catch (e) {
           stops.forEach((stop) => stop());

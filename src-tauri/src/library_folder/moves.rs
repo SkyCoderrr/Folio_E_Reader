@@ -63,7 +63,13 @@ impl Pending {
 
 /// Finishes the move of an earlier run. Books stay usable meanwhile: each one is locked only
 /// while its own file moves, and a folder change in between makes the rest obsolete.
-pub fn resume(db: &Database, access: &FileAccess, closing: &AtomicBool) -> Result<(), AppError> {
+/// Sets `changed` when a book arrived in the library folder, also if a later one fails.
+pub fn resume(
+    db: &Database,
+    access: &FileAccess,
+    closing: &AtomicBool,
+    changed: &mut bool,
+) -> Result<(), AppError> {
     let Some(record) = Pending::load(&db.profile) else {
         return Ok(());
     };
@@ -84,9 +90,11 @@ pub fn resume(db: &Database, access: &FileAccess, closing: &AtomicBool) -> Resul
                 Err(e) if e.code == ErrorCode::BookNotFound => return Ok(true),
                 other => other?,
             };
+            let waiting = !target.exists();
             if let Err(e) = settle(db, &pending.from, &target, &book.id, false, closing) {
                 log::warn!("resumed move of {}: {e}", book.id);
             }
+            *changed |= waiting && target.exists();
             unfinished |= remains(&pending.from, &target);
             Ok(true)
         })?;
@@ -393,7 +401,13 @@ mod tests {
         Pending { from, to }.save(&db.profile).unwrap();
     }
     fn run(db: &Database) {
-        resume(db, &FileAccess::default(), &AtomicBool::new(false)).unwrap();
+        resume(
+            db,
+            &FileAccess::default(),
+            &AtomicBool::new(false),
+            &mut false,
+        )
+        .unwrap();
     }
 
     #[test]

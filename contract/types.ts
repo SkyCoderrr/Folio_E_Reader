@@ -894,6 +894,7 @@ export interface Events {
   // M3
   'import://item': ImportItemPayload;
   'import://done': ImportDonePayload;
+  'library://changed': null;
   // M7
   'boss://hidden': BossHiddenPayload;
   'boss://shown': BossShownPayload;

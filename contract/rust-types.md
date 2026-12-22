@@ -823,6 +823,7 @@ pub mod event {
     pub const SETTINGS_CHANGED: &str = "settings://changed";
     pub const IMPORT_ITEM: &str = "import://item";
     pub const IMPORT_DONE: &str = "import://done";
+    pub const LIBRARY_CHANGED: &str = "library://changed";
     pub const BOSS_HIDDEN: &str = "boss://hidden";
     pub const BOSS_SHOWN: &str = "boss://shown";
     pub const BOSS_REGISTER_FAILED: &str = "boss://register-failed";

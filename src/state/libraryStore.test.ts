@@ -22,6 +22,7 @@ const ipc = vi.hoisted(() => ({
   dismiss: vi.fn(),
   item: undefined as ((p: ImportItemPayload) => void) | undefined,
   done: undefined as ((p: ImportDonePayload) => void) | undefined,
+  changed: undefined as ((p: null) => void) | undefined,
   stop: vi.fn(),
 }));
 vi.mock('../ipc/commands', () => ({ invoke: ipc.invoke }));
@@ -29,6 +30,7 @@ vi.mock('../ipc/events', () => ({
   listen: async (name: string, cb: never) => {
     if (name === 'import://item') ipc.item = cb;
     if (name === 'import://done') ipc.done = cb;
+    if (name === 'library://changed') ipc.changed = cb;
     return ipc.stop;
   },
 }));
@@ -277,6 +279,26 @@ it('redraws a large import a few times a second, not once per file', () => {
   expect(store.getState().books).toHaveLength(500);
   expect(store.getState().importing).toEqual({ done: 500, total: 500 });
   unsubscribe();
+});
+
+it('reads the list again when the library changed by itself, and keeps the place in it', async () => {
+  books = [book];
+  await store.getState().refresh();
+  store.setState({ selection: [book.id], query: 'a', formatFilter: 'txt', scrollTop: 640 });
+  const { filter, reveal } = store.getState();
+  books = [{ ...book, coverPath: 'C:\\cover.jpg' }];
+  ipc.changed!(null);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(store.getState().books).toEqual(books);
+  expect(store.getState()).toMatchObject({
+    status: 'ready',
+    selection: [book.id],
+    query: 'a',
+    filter,
+    formatFilter: 'txt',
+    scrollTop: 640,
+    reveal,
+  });
 });
 
 it('tells a restored file from a duplicate', () => {

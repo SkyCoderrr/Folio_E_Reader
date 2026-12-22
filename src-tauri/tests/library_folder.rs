@@ -495,6 +495,7 @@ fn a_first_folder_on_an_unplugged_drive_is_remembered_across_a_second_move() {
         &db,
         &Default::default(),
         &std::sync::atomic::AtomicBool::new(false),
+        &mut false,
     )
     .unwrap();
     assert_eq!(fs::read(third.join(&name)).unwrap(), b"book");
@@ -518,6 +519,7 @@ fn importing_a_book_that_waits_in_an_old_folder_restores_it_at_once() {
         &db,
         &Default::default(),
         &std::sync::atomic::AtomicBool::new(false),
+        &mut false,
     )
     .unwrap();
     assert!(!Path::new(&old).exists() && Path::new(&again.file_path).exists());
