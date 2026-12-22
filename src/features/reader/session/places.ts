@@ -53,8 +53,11 @@ export function locatorAt(weights: readonly number[], progress: number): Locator
 }
 
 /** The progress of a remembered place in the current weights; the end of the book stays the end. */
-export function progressOf(weights: readonly number[], at: Locator): number {
-  if (isBookEnd(at)) return 1;
+export function progressOf(
+  weights: readonly number[],
+  at: Pick<Locator, 'sectionIndex' | 'charOffset' | 'progress'> & Partial<Pick<Locator, 'cfi' | 'snippet'>>,
+): number {
+  if (isBookEnd({ progress: at.progress, cfi: at.cfi ?? null, snippet: at.snippet ?? '' })) return 1;
   const own = weights[at.sectionIndex] ?? 0;
   return beforeEnd(bookProgress(weights, at.sectionIndex, own > 0 ? at.charOffset / own : 0));
 }

@@ -1,19 +1,13 @@
-import {
-  createElement,
-  Fragment,
-  useId,
-  useRef,
-  type CSSProperties,
-  type KeyboardEvent,
-  type ReactNode,
-} from 'react';
+import { useId, useRef, type CSSProperties, type KeyboardEvent } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { X } from 'lucide-react';
 import { useOverlay } from '../../state/overlayStore';
 import { Button } from '../../ui/Button';
 import { focusHomeOnClose } from '../../ui/closeFocus';
 import { useBookPress } from './bookPress';
-import type { Footnote, NoteNode } from './footnotes';
+import type { Footnote } from './footnotes';
+import { NoteContent } from './NoteContent';
+import { noteFontSize } from './noteType';
 import type { AnchorRect } from './place';
 import { useLast } from './useLast';
 import styles from './parts.module.css';
@@ -38,6 +32,8 @@ export interface FootnotePopoverProps {
   onClose: () => void;
   /** Leave the popover and show the note in the book: renderer.goTo({ href: note.href }). */
   onGoToNote: (note: Footnote) => void;
+  /** Keep the note in view beside the page. */
+  onKeep?: (note: Footnote) => void;
   /** A link inside the note; `href` is raw, relative to section `note.sectionIndex`. */
   onLink?: (href: string, note: Footnote) => void;
   /** Where focus goes on close: the reading surface. */
@@ -57,6 +53,7 @@ export function FootnotePopover({
   theme,
   onClose,
   onGoToNote,
+  onKeep,
   onLink,
   focusHome,
 }: FootnotePopoverProps) {
@@ -144,14 +141,12 @@ export function FootnotePopover({
                   className={styles.noteBody}
                   style={{
                     fontFamily: theme?.fontFamily,
-                    fontSize:
-                      theme?.fontSizePx &&
-                      Math.min(22, Math.max(14, Math.round(theme.fontSizePx * 0.88))),
+                    fontSize: noteFontSize(theme?.fontSizePx),
                     lineHeight: theme?.lineHeight,
                   }}
                 >
                   {note.content ? (
-                    render(note.content, (href) => onLink?.(href, note))
+                    <NoteContent nodes={note.content} follow={(href) => onLink?.(href, note)} />
                   ) : (
                     <p role="status">Loading note…</p>
                   )}
@@ -165,6 +160,15 @@ export function FootnotePopover({
                     >
                       Go to note
                     </Button>
+                    {onKeep && (
+                      <Button
+                        variant="ghost"
+                        className={styles.noteGo}
+                        onClick={() => onKeep(note)}
+                      >
+                        Keep beside the page
+                      </Button>
+                    )}
                   </div>
                 )}
               </>
@@ -174,33 +178,4 @@ export function FootnotePopover({
       </Popover.Portal>
     </Popover.Root>
   );
-}
-
-/** NoteNode tree to elements. Tags come from the allow-list in readNote; no attribute is copied. */
-function render(nodes: readonly NoteNode[], follow: (href: string) => void): ReactNode {
-  return nodes.map((n, i) => {
-    if (typeof n === 'string') return <Fragment key={i}>{n}</Fragment>;
-    const { tag, href, lang, dir } = n;
-    const children = n.children.length ? render(n.children, follow) : undefined;
-    if (tag === 'a') {
-      // No real href: the app window must never navigate to something a book says.
-      return (
-        <span
-          key={i}
-          role="link"
-          tabIndex={0}
-          className={styles.noteLink}
-          onClick={() => follow(href ?? '')}
-          onKeyDown={(e) => {
-            if (e.key !== 'Enter') return;
-            e.preventDefault();
-            follow(href ?? '');
-          }}
-        >
-          {children}
-        </span>
-      );
-    }
-    return createElement(tag, { key: i, lang, dir }, children);
-  });
 }

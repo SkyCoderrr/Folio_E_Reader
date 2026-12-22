@@ -1,12 +1,15 @@
-import type { SearchHit } from '../../engine/search';
+import type { Locator } from '@contract/types';
 import type { ScrollRenderer } from '../../engine/renderers/createRenderer';
+
+/** A match, or any other place in the text. */
+type Target = { locator: Locator };
 
 /** Bars that can cover the text: the reader's title bar and footer, with a line of air. */
 const TOP_PX = 64;
 const BOTTOM_PX = 56;
 
 /** The match can be read where it is: there is nothing to go to. */
-export function hitInView(renderer: ScrollRenderer, hit: SearchHit, surface: Element): boolean {
+export function hitInView(renderer: ScrollRenderer, hit: Target, surface: Element): boolean {
   const rect = renderer.getLocatorRect(hit.locator);
   if (!rect) return false;
   if (renderer.kind !== 'continuous') return true;
@@ -20,7 +23,7 @@ export function hitInView(renderer: ScrollRenderer, hit: SearchHit, surface: Ele
  */
 export async function showHit(
   renderer: ScrollRenderer,
-  hit: SearchHit,
+  hit: Target,
   surface: Element,
 ): Promise<void> {
   if (hitInView(renderer, hit, surface)) return;

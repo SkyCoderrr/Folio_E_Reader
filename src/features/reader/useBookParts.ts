@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
-import { toast } from 'sonner';
 import { fontStack } from '../../engine/style/compileStyle';
 import { invoke } from '../../ipc/commands';
 import { useSettings } from '../../state/settingsStore';
 import { useShortcuts } from '../../ui/useShortcut';
+import { copyFailed, passageActions } from '../passages/passageActions';
 import { useReaderParts, type ReaderParts } from '../reader-parts/useReaderParts';
 import type { ReaderSession } from './session/ReaderSession';
 
@@ -27,7 +27,9 @@ export function useBookParts(
     }),
     [text, accent, fontFamily, style.font.size, style.text.lineHeight],
   );
+  const passages = useMemo(() => passageActions(session), [session]);
   return useReaderParts({
+    ...passages,
     theme,
     bookmarked,
     shortcuts: {
@@ -42,7 +44,7 @@ export function useBookParts(
     onToggleBookmark: () => session?.toggleBookmark(),
     onContents: () => session?.showSidebar('contents', false, true),
     onAppearance: () => session?.toggleAppearance(false),
-    onCopyFailed: () => toast.error('The text could not be copied.', { id: 'copy' }),
+    onCopyFailed: copyFailed,
     focusHome,
   });
 }

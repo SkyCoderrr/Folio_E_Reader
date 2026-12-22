@@ -2516,6 +2516,38 @@ it('Contents replaces the search in the sidebar and closes when asked for again;
   expect(shown()).toBeNull();
 });
 
+it('before this page: nothing after the page is listed once the reader is back from a look ahead', async () => {
+  bookWithText();
+  await open();
+  const hits = () => [...container.querySelectorAll('[data-hit]')].map((h) => h.getAttribute('data-hit'));
+  const status = () => sidebar().querySelector('[role="status"]')?.textContent;
+  const scope = () => [...sidebar().querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent);
+  await relocate({ sectionIndex: 1, charOffset: 12, progress: 0.97 }, 'goto');
+  await key('KeyF', { ctrlKey: true });
+  await typeQuery('fox');
+  const before = [...sidebar().querySelectorAll('button')].find((b) => b.textContent === 'Before this page')!;
+  await act(async () => before.click());
+  await typeQuery('foxes');
+  await typeQuery('fox');
+  expect(hits()).toEqual(['0:2', '1:4']);
+  await inField('Escape');
+  await relocate({ sectionIndex: 0, charOffset: 5, progress: 0.1 }, 'goto');
+  await key('KeyF', { ctrlKey: true });
+  expect(container.innerHTML).not.toMatch(/data-hit="1:/); // at once, before any search has run
+  await typeQuery('one');
+  expect(hits()).toEqual([]);
+  expect(sidebar().textContent).toContain('It does not appear before this page.');
+  await typeQuery('fox');
+  expect(hits()).toEqual(['0:2']);
+  // On a visit to a match the place stays, and the panel names it.
+  await inField('Enter');
+  await relocate({ sectionIndex: 0, charOffset: 0, progress: 0 }, 'goto');
+  mocks.rect.mockReturnValue(null);
+  await relocate({ sectionIndex: 0, charOffset: 1, progress: 0.01 });
+  expect(status()).toMatch(/^1 of 1/);
+  expect(scope()).not.toContain('Before this page');
+});
+
 // ── notes, links and the context menu in the book ──
 /** A section document in the reading surface, reported as loaded. */
 async function loadSection(body: string): Promise<Document> {
@@ -2559,6 +2591,41 @@ it('the context menu of the text marks the page and opens Contents and Appearanc
   expect(tabNow()).toBe('Contents');
   await choose('Appearance');
   expect(overlays.snapshot().some((o) => o.id === 'reader.appearance')).toBe(true);
+});
+
+it('a kept passage that lies open over the text makes way for the sidebar and Appearance, and they for it', async () => {
+  window.innerWidth = 480;
+  const box = { left: 0, right: 480, top: 0, bottom: 700, width: 480, height: 700, x: 0, y: 0 };
+  const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(box as DOMRect);
+  try {
+    bookWithText();
+    await open();
+    const doc = await loadSection('<p>some text</p>');
+    doc.getSelection()!.selectAllChildren(doc.querySelector('p')!);
+    await act(async () =>
+      void doc.querySelector('p')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })));
+    await act(async () => popup('[role="menuitem"]', 'Keep beside the page').click());
+    const card = () => container.querySelector('aside[data-floating]');
+    const show = () => act(async () => popup('aside button', 'Reference').click());
+    expect(card()).toBeNull();
+    const text = () => act(async () => surface().focus());
+    for (const [code, init] of [['KeyF', { ctrlKey: true }], ['KeyT', {}], ['KeyA', {}]] as const) {
+      await show();
+      expect(card()).not.toBeNull();
+      await text();
+      await key(code, init);
+      expect(card()).toBeNull();
+      await text();
+      await key('Escape'); // one is enough
+      expect(overlays.snapshot()).toEqual([]);
+    }
+    await key('KeyT');
+    await show();
+    expect(card()).not.toBeNull();
+    expect(sidebar().getAttribute('data-open')).toBe('false');
+  } finally {
+    rects.mockRestore();
+  }
 });
 
 // ── The keyboard belongs to the text (DESIGN.md: focus is never on the page body) ──
