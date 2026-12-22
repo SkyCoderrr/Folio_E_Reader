@@ -31,6 +31,7 @@ export interface MarkColors {
 }
 
 const CURRENT_TINT = 45;
+const FAINTEST = 4;
 /** How much of the text's own contrast a mark may cost, where that contrast is low already. */
 const KEEP = 0.75;
 
@@ -43,10 +44,14 @@ export function searchMarks(theme: { background: string; text: string; accent: s
   if (!page || !text || !chosen) throw new Error('A reading theme has #RRGGBB colours');
   const accent = readable(chosen, [page], 3, farthest(page));
   const enough = Math.min(4.5, contrast(text, page) * KEEP);
-  let tint = CURRENT_TINT;
-  while (tint > 10 && contrast(text, mix(page, accent, tint / 100)) < enough) tint--;
+  // Each on its own: a fainter tint can lie closer to the text than a strong one that is past it.
+  const clear = (tint: number) => {
+    while (tint > FAINTEST && contrast(text, mix(page, accent, tint / 100)) < enough) tint--;
+    return tint;
+  };
+  const current = clear(CURRENT_TINT);
   const at = (percent: number) => `color-mix(in srgb, ${toHex(accent)} ${percent}%, transparent)`;
-  return { current: at(tint), others: at(Math.round(tint / 2)), underline: toHex(accent) };
+  return { current: at(current), others: at(clear(Math.round(current / 2))), underline: toHex(accent) };
 }
 
 interface HighlightWindow {

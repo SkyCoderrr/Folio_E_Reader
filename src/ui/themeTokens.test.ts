@@ -31,7 +31,7 @@ const SURFACES = over('0 1 2', '');
 /** Every foreground the stylesheets use, and what it lies on there. */
 const PAIRS: [fg: string, min: number, on: string[]][] = [
   // Body text: fields, buttons, menus, panels, notices, selected and hovered rows.
-  ['text-1', TEXT_CONTRAST, [...over('0 1 2', '', 'hover', 'active', 'accent', 'danger'), 'surface-1 accent-tint active-tint']],
+  ['text-1', TEXT_CONTRAST, [...over('0 1 2', '', 'hover', 'active', 'accent', 'danger'), 'surface-1 accent-tint active-tint', 'surface-1 hover-tint accent-tint']],
   // Labels, hints; the shortcut of a highlighted menu item; authors in a selected or hovered row.
   ['text-2', TEXT_CONTRAST, [...SURFACES, ...over('0 1', 'hover', 'active', 'accent')]],
   ['text-3', TEXT_CONTRAST, [...SURFACES, ...over('0 1', 'hover')]],

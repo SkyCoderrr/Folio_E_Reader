@@ -6,9 +6,9 @@ export const WHITE: Rgb = [255, 255, 255];
 
 /** #RGB, #RRGGBB or #RRGGBBAA (the opacity is dropped); null for anything else. */
 export function parseHex(input: string): Rgb | null {
-  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})([0-9a-f]{2})?$/i.exec(input.trim());
+  const m = /^#?(?:([0-9a-f]{3})|([0-9a-f]{6})(?:[0-9a-f]{2})?)$/i.exec(input.trim());
   if (!m) return null;
-  let h = m[1]!;
+  let h = (m[1] ?? m[2])!;
   if (h.length === 3) h = [...h].map((c) => c + c).join('');
   const n = parseInt(h, 16);
   return [n >> 16, (n >> 8) & 255, n & 255];
