@@ -680,6 +680,9 @@ fn track_system_menu(hwnd: HWND) -> Result<(), AppError> {
     unsafe {
         let mut point = POINT::default();
         GetCursorPos(&mut point).map_err(menu_error)?;
+        // The caption children do not activate the window, and a menu of a background window stays
+        // open when the user clicks elsewhere.
+        let _ = SetForegroundWindow(hwnd);
         let command = TrackPopupMenuEx(
             menu,
             (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
@@ -1345,6 +1348,68 @@ mod tests {
                 assert_eq!(enabled(), [false, true, true, true, true, true]);
             });
             DestroyWindow(hwnd).unwrap();
+            if let Err(panic) = result {
+                std::panic::resume_unwind(panic);
+            }
+        }
+    }
+
+    thread_local! {
+        static MENU_FOREGROUND: Cell<Option<HWND>> = const { Cell::new(None) };
+    }
+    unsafe extern "system" fn menu_probe_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        unsafe {
+            match msg {
+                WM_INITMENUPOPUP => {
+                    MENU_FOREGROUND.set(Some(GetForegroundWindow()));
+                    SetTimer(Some(hwnd), 1, 20, None);
+                }
+                WM_TIMER => {
+                    let _ = EndMenu();
+                }
+                _ => {}
+            }
+            DefSubclassProc(hwnd, msg, wparam, lparam)
+        }
+    }
+
+    #[test]
+    fn system_menu_of_a_background_window_opens_in_the_foreground() {
+        unsafe {
+            let create = || {
+                CreateWindowExW(
+                    WS_EX_TOOLWINDOW,
+                    w!("STATIC"),
+                    w!("EReader background menu"),
+                    WS_SYSMENU | WS_THICKFRAME | WS_VISIBLE,
+                    80,
+                    80,
+                    320,
+                    240,
+                    None,
+                    None,
+                    None,
+                    None,
+                )
+                .unwrap()
+            };
+            let (hwnd, other) = (create(), create());
+            let result = std::panic::catch_unwind(|| {
+                assert!(SetWindowSubclass(hwnd, Some(menu_probe_proc), 1, 0).as_bool());
+                let _ = SetForegroundWindow(other);
+                assert_eq!(GetForegroundWindow(), other);
+                track_system_menu(hwnd).unwrap();
+                assert_eq!(MENU_FOREGROUND.get(), Some(hwnd));
+            });
+            DestroyWindow(hwnd).unwrap();
+            DestroyWindow(other).unwrap();
             if let Err(panic) = result {
                 std::panic::resume_unwind(panic);
             }
