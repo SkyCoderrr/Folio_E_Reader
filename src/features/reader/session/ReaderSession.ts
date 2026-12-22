@@ -54,7 +54,7 @@ import { TWO_PAGES_TURN } from '../../settings/layoutCopy';
 import { ChapterMemory, type ChapterReadApi } from '../../toc/chapterMemory';
 import { sidebarModeFor } from '../../toc/sidebarMode';
 import { sectionChapterLabels } from '../ReaderFooter.labels';
-import { bookmarksInView } from './bookmarksInView';
+import { bookmarksInView, samePlace } from './bookmarksInView';
 import { EndOfBook } from './endOfBook';
 import { watchFrames } from './frameWatch';
 import { closedHistories, JumpHistory, type JumpHistoryView } from './jumpHistory';
@@ -190,6 +190,10 @@ export class ReaderSession {
   #bossHidden = false;
   #focused = true;
   #bookmarkWrites = Promise.resolve();
+  /** Where Ctrl+D was pressed and the bookmark is still to be written. */
+  #marking = new Set<Locator>();
+  /** A TXT is getting new pages: places on the old ones are not saved, they mean nothing on the new. */
+  #repaging = false;
   #txtRevision = 0;
   #txtApplied = 0;
   #styleDirty = false;
@@ -316,7 +320,8 @@ export class ReaderSession {
   }
 
   #savePosition = async (): Promise<void> => {
-    if (this.#persistence && this.#lastLocator) await this.#persistence.flush(this.#lastLocator);
+    if (this.#repaging) await this.#persistence?.flush(); // written before the new pages are asked for
+    else if (this.#persistence && this.#lastLocator) await this.#persistence.flush(this.#lastLocator);
   };
 
   /** Stop motion, then flush settings, stats and the last position. */
@@ -397,6 +402,8 @@ export class ReaderSession {
     if (this.#disposed) return;
     let measurement: { source: BookSource; cached: EpubSectionChars } | undefined;
     if (this.book.format === 'txt') {
+      // A place that could not be saved before is moved with the pages only once it is stored.
+      await this.#persistence.flush().catch(() => undefined);
       const manifest = await invoke('txt_prepare', { bookId: this.book.id });
       // Preparing moves the saved position when the pages are new.
       at = await this.#persistence.restore();
@@ -547,9 +554,10 @@ export class ReaderSession {
     const layout = layoutOf(useSettings.getState().settings);
     if (!this.#renderer || chooseRenderer(layout) === chooseRenderer(this.#layout)) return;
     this.#stopMotion();
-    const at = this.#capture();
-    if (at) await this.#persistence?.flush(at).catch(this.#notify);
+    const saved = this.#capture();
+    if (saved) await this.#persistence?.flush(saved).catch(this.#notify);
     if (this.#disposed) return;
+    const at = this.#capture(); // the reader may have read on while it was written
     this.#teardownRenderer();
     await this.#mount(at);
   }
@@ -557,26 +565,35 @@ export class ReaderSession {
   /** TXT re-split (encoding / chapter rules), from the book's dialog or a global TXT setting. */
   async #resplit(patch?: TxtPrefsPatch): Promise<boolean> {
     if (!this.#renderer) return false;
-    await this.save();
-    const saved = this.#capture();
-    const manifest = patch
-      ? (await prepareTxtPreferences(this.book.id, patch)).manifest
-      : await invoke('txt_prepare', { bookId: this.book.id });
-    if (this.#disposed) return false;
-    // Reading may have continued while the text was prepared: take the latest position. If it did
-    // not, the saved one is better, because txt_prepare moved it exactly to the new pages.
-    let at = this.#capture();
-    if (at && at.globalCharOffset === saved?.globalCharOffset)
-      at = (await this.#persistence?.restore().catch(() => null)) ?? at;
-    if (this.#disposed) return false;
+    await this.#bookmarkWrites; // txt_prepare moves what is stored by now
+    if (this.#disposed || !this.#renderer) return false;
+    let manifest: TxtManifest;
+    let at: Locator | null;
+    try {
+      const saved = this.#capture();
+      const written = this.save();
+      this.#repaging = true;
+      await written;
+      manifest = patch
+        ? (await prepareTxtPreferences(this.book.id, patch)).manifest
+        : await invoke('txt_prepare', { bookId: this.book.id });
+      if (this.#disposed) return false;
+      // Reading may have continued while the text was prepared: take the latest position. If it did
+      // not, the saved one is better, because txt_prepare moved it exactly to the new pages. So it
+      // is in another encoding, where the offsets of the old pages lead elsewhere.
+      at = this.#capture();
+      if (at && (at.globalCharOffset === saved?.globalCharOffset || manifest.encoding !== this.#manifest?.encoding))
+        at = (await this.#persistence?.restore().catch(() => null)) ?? at;
+      // The bookmarks moved with the position.
+      this.#enqueueBookmark(async () => this.#setBookmarks((await invoke('bookmarks_list', { bookId: this.book.id })) ?? []));
+      await this.#bookmarkWrites;
+      if (this.#disposed) return false;
+      this.#lastLocator = at; // what leaving the book before the new pages are up must save
+    } finally {
+      this.#repaging = false;
+    }
     this.#teardownRenderer();
     this.#useSource(txtSource(manifest, { title: this.book.title }), manifest);
-    // The bookmarks moved with the position.
-    void invoke('bookmarks_list', { bookId: this.book.id })
-      .then((list) => {
-        if (!this.#disposed) this.#setBookmarks(list ?? []);
-      })
-      .catch(this.#notify);
     await this.#mount(at);
     return !this.#disposed && this.#ready;
   }
@@ -634,7 +651,7 @@ export class ReaderSession {
     this.#end.relocated(locator.progress >= 1);
     this.#scheduleMarks();
     this.#setPosition(locator);
-    if (this.#ready) this.#persistence?.schedule(locator);
+    if (this.#ready && !this.#repaging) this.#persistence?.schedule(locator);
   }
 
   /** An estimate, for the reading stats only: what counts as one page read. */
@@ -797,6 +814,7 @@ export class ReaderSession {
     // The session so far belongs to the time shown; a slow write must not hold the panel up.
     void settleWithin(300, [this.#tracker.flush()]).then(() => {
       this.#endAsked = false;
+      if ((this.#state.position?.progress ?? 0) < 1) return; // gone back meanwhile
       this.#set({ end: { readMs: useSettings.getState().settings.stats.enabled ? this.#readMs : null } });
     });
   };
@@ -851,15 +869,16 @@ export class ReaderSession {
   }
 
   /** Undo. It stays on screen after the book is closed and works there too. */
-  async #restoreBookmarks(rows: readonly Bookmark[]): Promise<void> {
-    await this.#bookmarkWrites;
-    try {
-      for (const { locator, chapterTitle, snippet } of rows)
-        await this.#addBookmark({ locator, chapterTitle, snippet });
-    } catch (e) {
-      console.warn('[reader] bookmark undo', e);
-      toast.error('The bookmark could not be restored.', { id: 'bookmark-undo' });
-    }
+  #restoreBookmarks(rows: readonly Bookmark[]): Promise<void> {
+    return (this.#bookmarkWrites = this.#bookmarkWrites.then(async () => {
+      try {
+        for (const { locator, chapterTitle, snippet } of rows)
+          await this.#addBookmark({ locator, chapterTitle, snippet });
+      } catch (e) {
+        console.warn('[reader] bookmark undo', e);
+        toast.error('The bookmark could not be restored.', { id: 'bookmark-undo' });
+      }
+    }));
   }
 
   deleteBookmark = (id: string): void =>
@@ -868,19 +887,31 @@ export class ReaderSession {
       if (row) await this.#removeBookmarks([row]);
     });
 
-  /** Removes what is bookmarked on this page, else bookmarks its first line. */
+  /**
+   * Removes what is bookmarked on this page, else bookmarks its first line. The page is the one on
+   * screen now: an earlier write can take long, and by then another one is shown.
+   */
   toggleBookmark = (): void => {
-    if (!this.#ready || !this.#renderer) return;
-    const locator = this.#renderer.getLocator();
+    const renderer = this.#renderer;
+    if (!this.#ready || !renderer) return;
+    // New pages are on their way, and so is this place.
+    if (this.#repaging) return void this.#queue.run(async () => this.toggleBookmark());
+    const locator = renderer.getLocator();
+    const shown = [...this.#state.bookmarks.map((row) => row.locator), ...this.#marking].filter((at) => renderer.getLocatorRect(at));
+    this.#marking.add(locator);
     this.#enqueueBookmark(async () => {
-      const here = bookmarksInView(this.#state.bookmarks, locator, (at) => !!this.#renderer?.getLocatorRect(at));
-      if (here.length) return this.#removeBookmarks(here);
-      await this.#addBookmark({
-        locator,
-        chapterTitle: chapterAt(this.#state, locator),
-        snippet: Array.from(locator.snippet).slice(0, 60).join(''),
-      });
-      if (!this.#disposed) toast('Bookmark added', { id: 'bookmark-added', duration: 2000 });
+      try {
+        const here = bookmarksInView(this.#state.bookmarks, locator, (at) => shown.some((place) => samePlace(place, at)));
+        if (here.length) return await this.#removeBookmarks(here);
+        await this.#addBookmark({
+          locator,
+          chapterTitle: chapterAt(this.#state, locator),
+          snippet: Array.from(locator.snippet).slice(0, 60).join(''),
+        });
+        if (!this.#disposed) toast('Bookmark added', { id: 'bookmark-added', duration: 2000 });
+      } finally {
+        this.#marking.delete(locator);
+      }
     });
   };
 

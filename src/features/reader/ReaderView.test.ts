@@ -2632,3 +2632,147 @@ it('a picture that an older version saved at 100% opens as that picture, not as 
   expect(container.querySelector('ul[aria-label="Bookmarks"]')!.textContent).toContain('99%');
   expect(container.textContent).not.toContain('100%');
 });
+
+/** The next answer to `command` waits for the function returned; `before`: the work itself waits, too. */
+const holding = (command: string, before = false) => {
+  const original = mocks.invoke.getMockImplementation()!;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  mocks.invoke.mockImplementation(async (name: string, args: never) => {
+    if (name !== command) return original(name, args);
+    if (before) await gate;
+    const result = await original(name, args);
+    await gate;
+    return result;
+  });
+  return () => act(async () => release());
+};
+const inSight = { left: 260, right: 270, top: 200, bottom: 224, marginLeft: 100 };
+/** Bookmarks within a screen of the reader's place are visible. */
+const followView = () => mocks.rect.mockImplementation((at: Locator) => {
+  const here = mocks.getLocator() as Locator;
+  return at.charOffset >= here.charOffset && at.charOffset < here.charOffset + 500 ? inSight : null;
+});
+
+it('Ctrl+D belongs to the page it was pressed on, however long an earlier write takes', async () => {
+  const left = bookmarkStore([mark('1', 100), mark('2', 9000), mark('3', 9100)]);
+  followView();
+  await open();
+  await relocate(chars(100));
+  const release = holding('bookmark_remove', true);
+  await key('KeyD', { ctrlKey: true }); // removes the first one, slowly
+  await relocate(chars(5000));
+  await key('KeyD', { ctrlKey: true });
+  await relocate(chars(9000)); // a page with two bookmarks
+  await release();
+  expect(left()).toEqual([5000, 9000, 9100]);
+});
+it('Ctrl+D twice on one page adds and removes, also while the first write is under way and the page moved a line', async () => {
+  const left = bookmarkStore([]);
+  followView();
+  await open();
+  await relocate(chars(5000));
+  const release = holding('bookmark_add', true);
+  await key('KeyD', { ctrlKey: true });
+  await relocate(chars(4900));
+  await key('KeyD', { ctrlKey: true });
+  await release();
+  expect(left()).toEqual([]);
+});
+
+/** A backend that moves the place and the bookmarks 100 characters on whenever a TXT gets new pages. */
+const movingTxt = async (encoding = 'gb18030') => {
+  const original = mocks.invoke.getMockImplementation()!;
+  let prepared = 0;
+  mocks.saved = { ...mocks.current, ...chars(1000) };
+  mocks.invoke.mockImplementation(async (command: string, args: never) => {
+    if (command === 'txt_prefs_set') return { encoding };
+    if (command !== 'txt_prepare') return original(command, args);
+    if (prepared++) mocks.saved = { ...mocks.saved!, ...chars(mocks.saved!.charOffset + 100) };
+    return prepared > 1 ? { ...txtExample.result, encoding } : txtExample.result;
+  });
+  mocks.getLocator.mockReturnValue({ ...mocks.current, ...chars(1000) });
+  await act(async () =>
+    root.render(createElement(ReaderView, {
+      book: { ...openExample.result.book, format: 'txt' } as BookRecord, onBack: back, onQuit: quit, saveRef,
+    })));
+};
+const pickEncoding = async () => {
+  await act(async () => button('Text encoding…').click());
+  await act(async () => button('Pick test encoding').click());
+};
+it('leaving while a TXT gets its new pages keeps the place that moved with them', async () => {
+  await movingTxt();
+  mocks.mount.mockImplementationOnce(() => new Promise(() => undefined));
+  await pickEncoding();
+  expect(mocks.mount).toHaveBeenCalledTimes(2); // the new pages are not up yet
+  await act(async () => saveRef.current!());
+  expect(mocks.saved!.charOffset).toBe(1100);
+});
+it('leaving after the backend made the new pages, but before it answered, keeps it as well', async () => {
+  await movingTxt();
+  const release = holding('txt_prepare');
+  await pickEncoding();
+  await relocate(chars(1000), 'resize');
+  await act(async () => saveRef.current!());
+  expect(mocks.saved!.charOffset).toBe(1100);
+  await release();
+  expect((mocks.mount.mock.calls.at(-1)![3] as Locator).charOffset).toBe(1100);
+});
+it('reading on while a TXT is decoded anew: the offsets of the old text are not used in the new one', async () => {
+  await movingTxt();
+  const release = holding('txt_prepare');
+  await pickEncoding();
+  await relocate(chars(1040));
+  await release();
+  expect((mocks.mount.mock.calls.at(-1)![3] as Locator).charOffset).toBe(1100);
+});
+it('Ctrl+D while a TXT gets new pages marks the place on the new ones', async () => {
+  const left = bookmarkStore([]);
+  await movingTxt();
+  const release = holding('txt_prepare');
+  await pickEncoding();
+  await key('KeyD', { ctrlKey: true });
+  expect(left()).toEqual([]);
+  mocks.getLocator.mockReturnValue({ ...mocks.current, ...chars(1100) });
+  await release();
+  expect(left()).toEqual([1100]);
+});
+it('a place that is stored late is moved with the new pages of its TXT, not written over them', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  await movingTxt();
+  const works = mocks.invoke.getMockImplementation()!;
+  rejecting('position_save');
+  await relocate(chars(2000));
+  await act(async () => saveRef.current!());
+  await act(async () => root.render(null));
+  mocks.invoke.mockImplementation(works);
+  await act(async () =>
+    root.render(createElement(ReaderView, {
+      book: { ...openExample.result.book, format: 'txt' } as BookRecord, onBack: back, onQuit: quit, saveRef,
+    })));
+  expect((mocks.mount.mock.calls.at(-1)![3] as Locator).charOffset).toBe(2100);
+});
+it('a layout switch keeps the page the reader went on to while the place was being saved', async () => {
+  await open();
+  await relocate(chars(1000));
+  const release = holding('position_save', true);
+  await key('KeyM');
+  await relocate(chars(3000));
+  await release();
+  expect(mocks.mount).toHaveBeenCalledTimes(2);
+  expect((mocks.mount.mock.calls[1]![3] as Locator).charOffset).toBe(3000);
+});
+it('the end panel stays away when the reader goes back before it is up', async () => {
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  await open();
+  await relocate({ charOffset: 9000, progress: 1 });
+  now = 1000;
+  await act(async () => {
+    emit('pastEnd', null);
+    emit('relocate', { locator: { ...mocks.current, charOffset: 8000, progress: 0.8 }, reason: 'scroll' });
+  });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});

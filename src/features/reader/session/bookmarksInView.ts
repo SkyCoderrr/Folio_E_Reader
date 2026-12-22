@@ -5,7 +5,7 @@ import type { Bookmark, Locator } from '@contract/types';
  * picture. Only the CFI tells them apart, where there is one (never in a TXT, nor at the end of a
  * book that closes with pictures: that is a place of its own).
  */
-const samePlace = (a: Locator, b: Locator): boolean =>
+export const samePlace = (a: Locator, b: Locator): boolean =>
   (a.globalCharOffset !== null && b.globalCharOffset !== null
     ? a.globalCharOffset === b.globalCharOffset
     : a.sectionIndex === b.sectionIndex && a.charOffset === b.charOffset) &&
