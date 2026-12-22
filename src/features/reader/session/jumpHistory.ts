@@ -82,6 +82,11 @@ export class JumpHistory {
     };
   }
 
+  /** Where one step back leads. */
+  backTo(): Locator | null {
+    return this.#back.at(-1) ?? null;
+  }
+
   snapshot(): JumpSnapshot {
     return { back: [...this.#back], landed: this.#landed, read: this.#read, offer: this.#offer };
   }

@@ -23,11 +23,13 @@ import { ReaderTitle } from './ReaderChrome.title';
 import { ReaderFooter } from './ReaderFooter';
 import { bookmarkRows } from './bookmarkRows';
 import { footerReadout } from './footerReadout';
+import { ArrivalTick } from './ArrivalTick';
 import { EndOfBook } from './EndOfBook';
 import { JumpPill } from './JumpPill';
 import { FailedStatus, OpeningStatus } from './ReaderStatus';
 import { SearchTab } from './SearchTab';
 import { useBookParts } from './useBookParts';
+import { useGoToPlaces } from './goto/useGoToPlaces';
 import { useSlow } from './useSlow';
 import chromeStyles from './ReaderChrome.module.css';
 import { chapterTicks } from './session/places';
@@ -204,7 +206,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
             { label: 'Bookmarks', shortcut: sc('bookmarks.show'), onSelect: () => session.showSidebar('bookmarks', false) },
             { label: 'Search in book', shortcut: sc('search.open'), onSelect: () => session.openSearch(false) },
             { label: bookmarked ? 'Remove bookmark' : 'Add bookmark', shortcut: sc('bookmark.toggle'), onSelect: session.toggleBookmark },
-            { label: 'Go to position…', shortcut: sc('position.goto'), onSelect: () => session.setGoto(true) },
+            { label: 'Go to…', shortcut: sc('position.goto'), onSelect: () => session.setGoto(true) },
             ...(canGoBack !== null
               ? [{ label: `Back to ${bookPercent(canGoBack)}`, shortcut: sc('history.back'), onSelect: () => session.stepHistory('back') }]
               : []),
@@ -325,9 +327,10 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   const progress = position?.progress;
   const ticks = useMemo(() => (spans ? chapterTicks(spans, TICK_ROOM_PX / winW) : NO_TICKS), [spans, winW]);
   const gotoOpen = state?.goto ?? false;
+  const places = useGoToPlaces(session, state, bookmarkList);
   const footer = useMemo(
     () =>
-      session && ready && progress !== undefined ? (
+      session && places && ready && progress !== undefined ? (
         <ReaderFooter
           chapter={chapter ?? null}
           progress={progress}
@@ -335,12 +338,12 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
           timeLeft={estimates ?? NO_TIME_LEFT}
           chapterAt={session.chapterAtProgress}
           onSeek={session.goToProgress}
-          goto={{ open: gotoOpen, onOpenChange: session.setGoto }}
+          goto={{ open: gotoOpen, onOpenChange: session.setGoto, places }}
           focusHome={focusHome}
           onEnd={session.showEnd}
         />
       ) : undefined,
-    [session, ready, estimates, chapter, progress, ticks, gotoOpen, focusHome],
+    [session, ready, estimates, chapter, progress, ticks, gotoOpen, places, focusHome],
   );
   const failed = state?.fatal ?? null;
   const opening = useSlow(!ready && !failed);
@@ -352,6 +355,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   const jumpPill = session && state?.history.offer && state.history.back !== null && (
     <JumpPill
       to={state.history.back}
+      chapter={session.backChapter()}
       onBack={() => session.stepHistory('back')}
       onDismiss={session.dismissBackOffer}
       focusHome={focusHome}
@@ -392,6 +396,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
             </div>
           ))}
         </div>}
+      {state?.cue && !suspended && <ArrivalTick cue={state.cue} shift={mountShift} />}
       {session && state && ready && (
         <div className={chromeStyles.dock} style={mountShift}>
           {!turning && jumpPill}

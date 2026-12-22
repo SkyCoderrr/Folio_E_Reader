@@ -22,6 +22,7 @@ import { locatorRange, locatorViewportRect } from './locatorRect';
  * says so (paged/placeholderFrame.ts), never a wall.
  */
 import type { Locator } from '@contract/types';
+import { edgeTarget, firstOf, lastBefore, type ChapterEdge } from './chapterEdge';
 import type { BookSource } from '../book/BookSource';
 import type { FrameClock } from '../input/scrollAnimation';
 import type { CompiledStyle } from '../style/types';
@@ -406,6 +407,24 @@ export class PaginatorRenderer implements Renderer {
       },
       reason,
     );
+  }
+  /**
+   * The end of a chapter: its last page, on the right of a spread. `end` is where the next one
+   * starts. A chapter that fits the view is shown from its start.
+   */
+  async goToChapterEnd(start: ChapterEdge, end: ChapterEdge): Promise<void> {
+    const index = end.href ? end.index : end.index - 1;
+    if (index < 0 || index >= this.sectionCount) return;
+    await this.#navigate(index, (f) => {
+      const columnOf = (at: Range | Element): number => columnOfTarget(at, this.#g()) ?? 0;
+      const next = edgeTarget(this.#book, end, f);
+      const last = next ? Math.max(0, ...lastBefore(f, next).map(columnOf)) : (this.#frames?.columns(f.index) ?? 1) - 1;
+      const column = Math.max(0, last - this.#cols() + 1);
+      if (start.index !== index) return { column, range: null };
+      const own = edgeTarget(this.#book, start, f);
+      const first = own ? columnOf(own) : 0;
+      return column > first ? { column, range: null } : { column: first, range: firstOf(f, own) };
+    });
   }
   /** Pages per view actually shown: the request, or 1 below layout.minSpreadWidthPx. */
   getEffectivePagesPerView(): 1 | 2 {

@@ -207,6 +207,7 @@ export function SearchPanel({
           <div className={styles.empty}>
             <p className={styles.emptyTitle}>Find a word or phrase</p>
             <p>Capital letters and accents make no difference.</p>
+            <p className={styles.keys}>Enter or F3 goes to the next match, with Shift to the one before.</p>
           </div>
         )}
         {empty && (

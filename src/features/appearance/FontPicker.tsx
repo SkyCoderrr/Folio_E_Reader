@@ -124,6 +124,7 @@ function FontList({
       onPick(list[active].family);
     }
   };
+  const sample = cjk ? list[active] : undefined;
   const first = Math.max(0, Math.floor(top / ROW) - OVERSCAN);
   const last = Math.min(list.length, Math.ceil((top + VIEW) / ROW) + OVERSCAN);
   return (
@@ -209,6 +210,12 @@ function FontList({
           })}
         </div>
       </div>
+      {/* Most Chinese fonts are listed by a Latin name, which says nothing of their characters. */}
+      {cjk ? (
+        <p className={styles.fontSample} aria-hidden style={{ fontFamily: `"${sample?.family ?? value}", serif` }}>
+          {sample && !sample.cjk ? '' : '山水之间，风起云涌。永'}
+        </p>
+      ) : null}
     </div>
   );
 }

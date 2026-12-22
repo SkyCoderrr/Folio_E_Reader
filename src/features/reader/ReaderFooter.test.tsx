@@ -3,6 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parsePercent } from './parsePercent';
+import { buildTocSpans } from '../toc/tocModel';
+import type { GoToPlaces } from './goto/GoToForm';
 import { ReaderFooter } from './ReaderFooter';
 import { NO_TIME_LEFT, type TimeLeft } from './session/timeLeft';
 
@@ -11,6 +13,22 @@ const seek = vi.fn();
 const end = vi.fn();
 const setGoto = vi.fn();
 const home = () => text;
+const toc = Array.from({ length: 9 }, (_, i) => ({ label: `Chapter ${i + 1}`, href: `c${i + 1}` }));
+const places: GoToPlaces = {
+  toc,
+  spans: buildTocSpans(toc, {
+    resolve: (href) => Number(href.slice(1)),
+    weights: Array.from({ length: 10 }, () => 100),
+    chapterKey: (start) => `s:${start}`,
+  }),
+  current: '2',
+  entryAt: (p) => (p < 0.1 ? null : String(Math.floor(p * 10) - 1)),
+  measured: true,
+  bookmarks: [],
+  onEntry: vi.fn(),
+  onBookmark: vi.fn(),
+  onSearch: vi.fn(),
+};
 const chapterAt = (p: number) => (p < 0.1 ? null : `Chapter ${Math.floor(p * 10)}`);
 const render = (progress: number, extra: { timeLeft?: TimeLeft; open?: boolean } = {}) =>
   act(async () =>
@@ -22,7 +40,7 @@ const render = (progress: number, extra: { timeLeft?: TimeLeft; open?: boolean }
         timeLeft={extra.timeLeft ?? NO_TIME_LEFT}
         chapterAt={chapterAt}
         onSeek={seek}
-        goto={{ open: extra.open ?? false, onOpenChange: setGoto }}
+        goto={{ open: extra.open ?? false, onOpenChange: setGoto, places }}
         focusHome={home}
         onEnd={end}
       />,
@@ -157,14 +175,17 @@ describe('ReaderFooter', () => {
         );
         input.dispatchEvent(new Event('input', { bubbles: true }));
       });
-    const submit = () => act(async () => input.form!.requestSubmit());
-    expect(input.value).toBe('31');
-    await type('130');
+    const submit = () =>
+      act(async () => void input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
+    const chosen = () => document.getElementById(input.getAttribute('aria-activedescendant') ?? '')?.textContent;
+    expect(input.value).toBe('31%');
+    await type('130%');
     expect(document.body.textContent).toContain('Enter a number from 0 to 100.');
     await submit();
     expect(seek).not.toHaveBeenCalled();
     await type('72');
     expect(document.body.textContent).toContain('Chapter 7');
+    expect(chosen()).toBe('72%of the book');
     await submit();
     expect(seek).toHaveBeenCalledExactlyOnceWith(0.72);
     expect(setGoto).toHaveBeenCalledWith(false);
@@ -175,5 +196,8 @@ it('reads percentages the way people type them', () => {
   expect(parsePercent('37')).toBe(0.37);
   expect(parsePercent(' 37,5 % ')).toBe(0.375);
   expect(parsePercent('100％')).toBe(1);
-  for (const bad of ['', 'abc', '-1', '101', '1e2']) expect(parsePercent(bad)).toBeNull();
+  expect(parsePercent('３７．５％')).toBe(0.375);
+  expect(parsePercent('３７。５')).toBe(0.375);
+  expect(parsePercent('37.')).toBe(0.37); // on the way to 37.5
+  for (const bad of ['', 'abc', '-1', '101', '1e2', '１２８％', '3 7']) expect(parsePercent(bad)).toBeNull();
 });

@@ -73,6 +73,11 @@ export function bookmarkDate(iso: string, now: number = Date.now(), locale?: str
   return d.toLocaleDateString(locale, { year: 'numeric', month: 'short', day: 'numeric' });
 }
 
+const exactDate = (iso: string): string | undefined => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? undefined : d.toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' });
+};
+
 /** Memoised; its tab content is rendered only while open (N3). Escape: the overlay store (#13). */
 export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
   const { open, tab, focusStamp = 0 } = p;
@@ -403,7 +408,9 @@ function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarPr
               <span className={styles.bmPct}>{bookPercent(b.progress)}</span>
             </span>
             {b.excerpt ? <span className={styles.bmExcerpt}>{b.excerpt}</span> : null}
-            <span className={styles.bmDate}>{bookmarkDate(b.createdAt)}</span>
+            <time className={styles.bmDate} dateTime={b.createdAt} title={exactDate(b.createdAt)}>
+              {bookmarkDate(b.createdAt)}
+            </time>
           </button>
           <button
             type="button"

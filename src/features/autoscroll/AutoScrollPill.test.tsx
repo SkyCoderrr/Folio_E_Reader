@@ -37,7 +37,7 @@ it('shows the state and does everything the keys do; the text gets the focus whe
     'autoscroll.toggle',
   ]);
   await render(true);
-  expect(container.querySelector('[role="status"]')?.textContent).toBe('Auto-scroll Paused');
+  expect(container.querySelector('[role="status"]')?.textContent).toBe('Paused 40 px/s');
   await act(async () => container.querySelector<HTMLElement>('[aria-label="Resume"]')!.focus());
   expect(onHold).toHaveBeenLastCalledWith(true);
   await act(async () => root.render(null));

@@ -538,8 +538,8 @@ export function LibraryView(props: LibraryViewProps) {
                 ref={searchRef}
                 type="search"
                 className={styles.searchInput}
-                placeholder="Search title or author"
-                aria-label="Search title or author"
+                placeholder="Title, author or file name"
+                aria-label="Search title, author or file name"
                 aria-keyshortcuts={searchKey}
                 value={query}
                 onChange={(e) => onQueryChange(e.target.value)}

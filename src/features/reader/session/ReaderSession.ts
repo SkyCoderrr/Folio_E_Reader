@@ -6,8 +6,9 @@
  * memory, the reader's keys and the reader panels. ReaderView subscribes to its state and draws it.
  *
  * Rules that need no session live beside it: jumpHistory (the way back), places (naming and finding
- * a place), readerSearch (search in the book), bookmarksInView, timeLeft, screens (how much a screen holds), endOfBook, openFailure,
- * settle, frameWatch.
+ * a place), readerSearch (search in the book), bookmarksInView, chapterBounds (Home and End),
+ * arrivalCue (the tick beside the line of a jump), timeLeft, screens (how much a screen holds),
+ * endOfBook, openFailure, settle, frameWatch.
  */
 import { convertFileSrc } from '@tauri-apps/api/core';
 import type { ActionId, Bookmark, BookOpenResult, BookRecord, EpubSectionChars, ErrorCode, Locator, Settings, TxtManifest, TxtPrefsPatch } from '@contract/types';
@@ -53,6 +54,7 @@ import { TWO_PAGES_TURN } from '../../settings/layoutCopy';
 import { ChapterMemory, type ChapterReadApi } from '../../toc/chapterMemory';
 import { sidebarModeFor } from '../../toc/sidebarMode';
 import { sectionChapterLabels } from '../ReaderFooter.labels';
+import { ArrivalCue, sameCue, type Cue } from './arrivalCue';
 import { bookmarksInView } from './bookmarksInView';
 import { EndOfBook } from './endOfBook';
 import { watchFrames } from './frameWatch';
@@ -61,6 +63,7 @@ import { openFailureCopy } from './openFailure';
 import { chapterAt, locatorAt, positionAt, progressOf } from './places';
 import { ReaderSearch } from './readerSearch';
 import { isCjk, screenChars } from './screens';
+import { chapterBounds } from './chapterBounds';
 import { settleWithin } from './settle';
 import { NO_TIME_LEFT, timeLeft, type TimeLeft } from './timeLeft';
 import { TransitionQueue } from './transitionQueue';
@@ -91,6 +94,8 @@ export interface ReaderState {
   readKeys: ReadonlySet<string>;
   bookmarks: readonly Bookmark[];
   marks: readonly Mark[];
+  /** The tick beside the line of the last jump, for a moment. */
+  cue: Cue | null;
   /** A bookmark is on the page shown: the bookmark button is filled and removes it. */
   bookmarked: boolean;
   /** Chapter label per section (places.ts); empty until the book is read. */
@@ -109,7 +114,7 @@ export interface ReaderState {
   search: SearchController | null;
   appearance: { open: boolean; byKey: boolean };
   pinned: boolean;
-  /** The go-to-position popover (Ctrl+G, or a click on the percentage). */
+  /** The Go to popover (Ctrl+G, or a click on the percentage). */
   goto: boolean;
   /** The end-of-book panel, with the time spent in this book (null: not tracked). */
   end: { readMs: number | null } | null;
@@ -179,7 +184,8 @@ export class ReaderSession {
   #history: JumpHistory;
   #search: ReaderSearch;
   /** The last place the renderer was sent to: whether it got there, and whether the reader moved on. */
-  #trip: { arrived: boolean; left: boolean } | null = null;
+  #trip: { arrived: boolean; left: boolean; quiet: boolean } | null = null;
+  #cue = new ArrivalCue(() => this.#scheduleMarks());
   #end = new EndOfBook();
   #endAsked = false;
   /** Active reading time in this book, for the end panel. */
@@ -242,6 +248,7 @@ export class ReaderSession {
       readKeys: this.#memory.getSnapshot(),
       bookmarks: [],
       marks: [],
+      cue: null,
       bookmarked: false,
       labels: [],
       history: this.#history.view(),
@@ -305,6 +312,7 @@ export class ReaderSession {
     this.#memory.dispose();
     this.#auto?.stop();
     clearTimeout(this.#pillTimer);
+    this.#cue.clear();
     cancelAnimationFrame(this.#marksFrame);
     this.#stops.forEach((stop) => stop());
     this.#stops = [];
@@ -623,7 +631,11 @@ export class ReaderSession {
       this.#jump || reason !== 'scroll' || !this.#ready || this.#state.measuring);
     this.#jump = false;
     if (reason === 'goto') {
+      const quiet = this.#trip && !this.#trip.arrived && this.#trip.quiet;
       if (this.#trip) this.#trip.arrived = true;
+      const far = !!before && (this.#renderer?.pagesAway(before) ?? 0) >= this.#state.effectivePages;
+      if (far && !quiet && locator.progress < 1) this.#cue.show(locator);
+      else this.#cue.clear();
       this.#history.arrived(locator, before);
     } else if (reason === 'scroll') {
       this.#history.scrolled(locator);
@@ -678,10 +690,10 @@ export class ReaderSession {
   /**
    * On the way to a place. The renderer reports the arrival before `move` is over; only the edge of
    * a section close by is glided to (scroll flow), and that arrives as scrolling. No arrival at all
-   * means that the place cannot be shown.
+   * means that the place cannot be shown. `quiet`: the target needs no tick beside it (ArrivalCue).
    */
-  #travel(move: Promise<void>, toEdge: boolean): void {
-    const trip = { arrived: false, left: false };
+  #travel(move: Promise<void>, toEdge: boolean, quiet = toEdge): void {
+    const trip = { arrived: false, left: false, quiet };
     this.#trip = trip;
     this.#jump = true;
     void move
@@ -707,6 +719,7 @@ export class ReaderSession {
     this.#search.cancelStep();
     this.#history.cancel();
     if (this.#trip) this.#trip.left = true;
+    if (this.#renderer?.kind === 'paged') this.#cue.clear(); // the page slides away under it
   }
 
   /** Start or end of a section (Home/End, Ctrl+Home/End). */
@@ -717,6 +730,20 @@ export class ReaderSession {
     this.#search.cancelStep();
     this.#history.begin(renderer.getLocator());
     this.#travel(renderer.goToSectionEdge(index, at), true);
+  }
+
+  /** Home and End: the chapter of the contents the reader is in, not the file (chapterBounds). */
+  #goToChapterEdge(edge: 'start' | 'end'): void {
+    const renderer = this.#renderer;
+    if (!this.#ready || !renderer) return;
+    const { start, end } = chapterBounds(this.#state.spans, renderer.getLocator(), renderer.sectionCount);
+    if (edge === 'end' ? !end : !start.href)
+      return this.#goToEdge(edge === 'end' ? renderer.sectionCount - 1 : start.index, edge);
+    this.#scroller?.stop();
+    this.#search.cancelStep();
+    this.#history.begin(renderer.getLocator());
+    if (edge === 'end') this.#travel(renderer.goToChapterEnd(start, end!), true);
+    else this.#travel(renderer.goTo({ href: start.href! }), false, true);
   }
 
   /** Contents and bookmark rows: a panel that floats over the text has done its job once used. */
@@ -739,7 +766,7 @@ export class ReaderSession {
     this.#stopMotion();
     if (hitInView(renderer, hit, this.#host)) return;
     this.#history.begin(renderer.getLocator(), true);
-    this.#travel(showHit(renderer, hit, this.#host), false);
+    this.#travel(showHit(renderer, hit, this.#host), false, true);
   };
   /** A row of the results: a panel that lies over the text makes way for the match. */
   openHit = (hit: SearchHit): void => {
@@ -762,6 +789,12 @@ export class ReaderSession {
   chapterAtProgress = (progress: number): string | null =>
     this.#source ? chapterAt(this.#state, positionAt(this.#weights(), progress)) : null;
 
+  /** The contents entry there; null before the first, undefined while the entries are being located. */
+  entryAtProgress = (progress: number): string | null | undefined => {
+    const { currentKey, unsure } = classifyToc(this.#state.spans, positionAt(this.#weights(), progress));
+    return unsure ? undefined : currentKey;
+  };
+
   /** One step through the jump history (the Back pill, Alt+Left / Alt+Right, mouse back/forward). */
   stepHistory = (direction: 'back' | 'forward'): void => {
     if (!this.#ready || !this.#renderer) return;
@@ -769,6 +802,11 @@ export class ReaderSession {
     this.#search.cancelStep();
     const to = this.#history.step(direction, this.#renderer.getLocator());
     if (to) this.#travel(this.#renderer.goTo(to), isBookEnd(to));
+  };
+  /** The chapter the Back pill leads to. */
+  backChapter = (): string | null => {
+    const to = this.#history.backTo();
+    return to && this.chapterOf(to);
   };
   dismissBackOffer = (): void => {
     this.#history.dismiss();
@@ -896,6 +934,8 @@ export class ReaderSession {
             top: Math.max(bounds.top, rect.top) - bounds.top,
           });
       }
+      const cue = this.#cue.place((at) => this.#renderer?.getLocatorRect(at) ?? null, bounds);
+      if (!sameCue(cue, this.#state.cue)) this.#set({ cue });
       const bookmarked = marks.length > 0 || here.length > 0;
       if (bookmarked !== this.#state.bookmarked || !sameMarks(marks, this.#state.marks)) this.#set({ marks, bookmarked });
     });
@@ -1184,7 +1224,7 @@ export class ReaderSession {
         break;
       case 'chapter.start':
       case 'chapter.end':
-        this.#goToEdge(renderer.getSectionIndex(), action === 'chapter.start' ? 'start' : 'end');
+        this.#goToChapterEdge(action === 'chapter.start' ? 'start' : 'end');
         break;
       case 'book.start':
         this.#goToEdge(0, 'start');

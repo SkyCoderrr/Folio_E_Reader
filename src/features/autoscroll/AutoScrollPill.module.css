@@ -21,6 +21,16 @@
   color: var(--text-2);
   white-space: nowrap;
 }
+/* As wide as the longer of the two words: pausing moves no button from under the pointer. */
+.state {
+  display: inline-block;
+}
+.state::after {
+  content: 'Auto-scroll';
+  display: block;
+  height: 0;
+  visibility: hidden;
+}
 .speed {
   display: inline-block;
   min-width: 48px; /* the buttons stay put while the number changes */
