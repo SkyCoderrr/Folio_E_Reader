@@ -21,7 +21,8 @@ const over = (below: string, color: string) =>
   mix(rgb(below), rgb(color), color.length > 7 ? parseInt(color.slice(7), 16) / 255 : 1);
 const selected = (t: Theme & { selection?: string }) => {
   const colors = { ...DEFAULT_READING_STYLE.colors, ...t, selection: t.selection ?? `${t.accent}52` };
-  return /::selection \{ background-color: (#[0-9a-f]+)/.exec(compileStyle({ ...DEFAULT_READING_STYLE, colors }).css)![1]!;
+  const [, on, ink] = /::selection \{ background-color: (#\w+) !important; color: (#\w+)/.exec(compileStyle({ ...DEFAULT_READING_STYLE, colors }).css)!;
+  return { on: on!, ink: ink! };
 };
 
 describe('search marks', () => {
@@ -36,13 +37,22 @@ describe('search marks', () => {
     expect(bad.map(name)).toEqual([]);
   });
 
-  it('and the selection cost the text no more in a highlight than on the page', () => {
+  it('and the selection have readable text, on the page and in a highlight of every colour', () => {
+    const bad: string[] = [];
     for (const t of THEMES) {
-      const { current, others } = searchMarks(t);
-      const on = (below: string, color: string) => contrast(rgb(t.text), over(below, color));
-      for (const { fill } of Object.values(noteMarks(t)))
-        for (const [what, color] of Object.entries({ current, others, selection: selected(t) }))
-          expect(Math.abs(on(fill, color) - on(t.background, color)), `${what} on ${fill}, ${name(t)}`).toBeLessThan(0.1);
+      const { current, others, ink, othersInk } = searchMarks(t);
+      const marks = { current: { on: current, ink }, others: { on: others, ink: othersInk }, selection: selected(t) };
+      for (const below of [t.background, ...Object.values(noteMarks(t)).map((m) => m.fill)])
+        for (const [what, mark] of Object.entries(marks))
+          if (contrast(rgb(mark.ink), over(below, mark.on)) < 4.45) bad.push(`${what} on ${below}, ${name(t)}`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it('leave the text its own colour where that is readable', () => {
+    for (const { text, background, accent, selection } of BUILTIN_PRESETS.map((p) => p.style.colors).slice(0, 2)) {
+      const { ink, othersInk } = searchMarks({ text, background, accent });
+      expect([ink, othersInk]).toEqual([text.toLowerCase(), text.toLowerCase()]);
+      expect(selected({ text, background, accent, selection }).ink).toBe(text.toLowerCase());
     }
   });
 

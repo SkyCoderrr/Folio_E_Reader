@@ -28,8 +28,9 @@ export interface MarkColors {
   current: string;
   others: string;
   underline: string;
-  /** The text on them. */
+  /** The text on the current match, and on the others. */
   ink: string;
+  othersInk: string;
 }
 
 const CURRENT_TINT = 45;
@@ -54,13 +55,15 @@ export function searchMarks(theme: { background: string; text: string; accent: s
     while (tint > FAINTEST && contrast(text, parseHex(at(tint))!) < enough) tint--;
     return tint;
   };
-  const current = clear(CURRENT_TINT);
-  return {
-    current: at(current),
-    others: at(clear(Math.round(current / 2))),
-    underline: toHex(accent),
-    ink: toHex(text),
+  const tint = clear(CURRENT_TINT);
+  const current = at(tint);
+  const others = at(clear(Math.round(tint / 2)));
+  // The rest of the way is the text's: a dim theme (Night) has none to spare for a mark.
+  const inkOn = (mark: string) => {
+    const under = parseHex(mark)!;
+    return toHex(readable(text, [under], 4.5, farthest(under)));
   };
+  return { current, others, underline: toHex(accent), ink: inkOn(current), othersInk: inkOn(others) };
 }
 
 interface HighlightWindow {
@@ -110,9 +113,9 @@ export function paintSearchHits(
   style.id = STYLE_ID;
   // The colour of the text, also for links: it is the one the tints were made for. The underline
   // marks the current match without relying on colour alone.
-  const { others: faint, current: clear, underline, ink } = paint.colors;
+  const { others: faint, current: clear, underline, ink, othersInk } = paint.colors;
   style.textContent =
-    `::highlight(${OTHERS}) { background-color: ${faint}; color: ${ink}; }\n` +
+    `::highlight(${OTHERS}) { background-color: ${faint}; color: ${othersInk}; }\n` +
     `::highlight(${CURRENT}) { background-color: ${clear}; color: ${ink}; ` +
     `text-decoration: underline 2px ${underline}; }`;
   // First in <head>: the renderers keep their own style elements last.

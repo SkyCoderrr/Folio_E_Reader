@@ -85,7 +85,7 @@ export function compileStyle(
     `body [${MARK.fill}]${WIN} { fill: currentColor !important; }`,
     `body [${MARK.stroke}]${WIN} { stroke: currentColor !important; }`,
     ...(brightness(colors.background) < 0.4 ? darkPageArt(colors.text) : []),
-    `::selection { background-color: ${overPage(colors.background, colors.selection)} !important; color: ${colors.text} !important; }`,
+    `::selection { ${selectedText(colors)} }`,
     // A picture is seen through it.
     `:is(img, svg, video, canvas, object, embed)::selection { background-color: ${colors.selection} !important; }`,
     // All descendants, including publisher wrappers and pseudo-elements, stay single column.
@@ -137,12 +137,15 @@ export function compileStyle(
 }
 
 /**
- * A tint (#RRGGBBAA) as it looks on the page, without what else is behind it: selected text can lie
- * in a highlight. Just short of opaque, because Chromium lightens a selection that is.
+ * The tint (#RRGGBBAA) as it looks on the page, without what else is behind it: selected text can lie
+ * in a highlight. The text is its own colour, or as far from it as reading on the tint takes. Just short of opaque, because Chromium lightens a selection that is.
  */
-function overPage(page: string, tint: string): string {
+function selectedText(colors: ReadingStyle['colors']): string {
+  const tint = colors.selection;
   const alpha = tint.length === 9 ? Number.parseInt(tint.slice(7), 16) / 255 : 1;
-  return `${toHex(mix(parseHex(page)!, parseHex(tint)!, alpha))}fe`;
+  const under = mix(parseHex(colors.background)!, parseHex(tint)!, alpha);
+  const ink = toHex(readable(parseHex(colors.text)!, [under], 4.5, farthest(under)));
+  return `background-color: ${toHex(under)}fe !important; color: ${ink} !important;`;
 }
 
 /** The reading colours with enough contrast for a message (4.5:1) or an icon (3:1). */

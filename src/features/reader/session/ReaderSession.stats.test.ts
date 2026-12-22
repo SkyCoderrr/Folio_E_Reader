@@ -100,7 +100,7 @@ it('counts neither pages flipped through nor several pages at once', async () =>
 });
 it('goes to a highlight only once its place is known, and not when the reader went elsewhere', async () => {
   const found = { ...at(0), sectionIndex: 1, charOffset: 40 };
-  let tell = (_: Locator | null) => {};
+  let tell: (at: Locator | null) => void = () => undefined;
   vi.spyOn(session.notes, 'locatorOf').mockReturnValue(null);
   vi.spyOn(session.notes, 'whenPlaced').mockImplementation(() => new Promise((done) => (tell = done)));
   mocks.goTo.mockClear();
