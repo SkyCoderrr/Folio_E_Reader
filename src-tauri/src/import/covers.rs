@@ -47,7 +47,7 @@ pub fn refresh(
             let lock = access.book(&id)?;
             let _guard = lock.lock().map_err(db_error)?;
             match db.get(&id) {
-                Ok(book) if !book.file_missing => {
+                Ok(book) if !book.file_missing && downloaded(Path::new(&book.file_path)) => {
                     refresh_one(db, &mut journal, &id, Path::new(&book.file_path))
                 }
                 // Try again at a start when the file is there.
@@ -58,6 +58,20 @@ pub fn refresh(
         })?;
     }
     Ok(())
+}
+/// OneDrive fetches an online-only file as soon as it is read. A thumbnail is not worth
+/// downloading the library for.
+fn downloaded(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const OFFLINE_OR_RECALL: u32 = 0x1000 | 0x4_0000 | 0x40_0000;
+        std::fs::symlink_metadata(path).is_ok_and(|m| m.file_attributes() & OFFLINE_OR_RECALL == 0)
+    }
+    #[cfg(not(windows))]
+    {
+        path.exists()
+    }
 }
 fn refresh_one(
     db: &Database,
