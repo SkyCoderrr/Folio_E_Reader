@@ -36,6 +36,8 @@ export function Dialog({
 }: DialogProps) {
   const [inner, setInner] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
+  /** The popup that has had its first focus. */
+  const placed = useRef<HTMLDivElement>(null);
   useOverlay(useId(), 'modal', open ?? inner); // #13: dialogs own the keyboard and Escape
   return (
     <BaseDialog.Root
@@ -52,6 +54,12 @@ export function Dialog({
           ref={popup}
           className={styles.dialog}
           initialFocus={initialFocus && (() => initialFocus() ?? popup.current)}
+          onFocus={(e) => {
+            // Base UI chooses the element a frame before it focuses it: the content may be there by now.
+            if (e.target !== e.currentTarget || placed.current === e.currentTarget) return;
+            placed.current = e.currentTarget;
+            initialFocus?.()?.focus();
+          }}
           finalFocus={focusHome && (() => focusHomeOnClose(popup.current, focusHome))}
         >
           <BaseDialog.Title className={styles.dialogTitle}>{title}</BaseDialog.Title>

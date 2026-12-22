@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { toast } from 'sonner';
 import type { TxtBookPrefs } from '@contract/types';
 import { invoke } from '../../ipc/commands';
+import { Dialog } from '../../ui/kit';
 import { ChapterDetectionDialog, type ChapterDetectionDialogProps } from './ChapterDetectionDialog';
 import { TxtSettingsDialogs } from './TxtSettingsDialogs';
 
@@ -287,6 +288,24 @@ it.each(['encoding', 'chapters'] as const)(
     }
   },
 );
+
+it('a field that comes just as the dialog takes the focus gets it', async () => {
+  let there = false; // asked once before the content is there; the focus follows a frame later
+  const initialFocus = () => {
+    const field = there ? document.querySelector<HTMLElement>('input') : null;
+    there = true;
+    return field;
+  };
+  await act(async () =>
+    root.render(
+      <Dialog open title="T" initialFocus={initialFocus} actions={<button>Cancel</button>}>
+        <input />
+      </Dialog>,
+    ),
+  );
+  await settle();
+  expect(document.activeElement).toBe(document.querySelector('input'));
+});
 
 it('leaves the focus alone when the user has moved on before the preferences come', async () => {
   let answer!: (prefs: TxtBookPrefs) => void;

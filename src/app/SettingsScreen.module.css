@@ -1,6 +1,8 @@
 .problem {
   margin: 0 0 var(--space-5);
   color: var(--text-1);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
 }
 .problem::before {
   content: '';
