@@ -5,7 +5,8 @@
  * pagedCss.ts):
  *  - tables: first drop fixed widths and nowrap, then scale the table down with its words intact,
  *    and only break inside words when it would become too small to read. No cell is ever cut off;
- *  - formulas: scaled down (they are measured by their content: a wide one runs out of its box);
+ *  - formulas: scaled down (measured by their content: a wide one runs out of its own box), and
+ *    broken into lines between their terms when they would become too small to read;
  *  - boxes and unwrapped lines wider than the page: limited to the column, and wrapped.
  * Only attributes and inline `zoom` are written, so text offsets and CFIs do not change.
  */
@@ -14,8 +15,14 @@ import { columnOfBox, type PagedGeometry } from './pagedMath';
 export const FIT_ATTR = 'data-er-fit';
 export const SOLO_ATTR = 'data-er-solo';
 
-/** Tables are not scaled below this while their words are whole. */
-const MIN_WORD_SCALE = 0.6;
+/** Rows of a formula from its root down (not those inside a fraction, a root or a matrix)... */
+const ROWS = ['math', 'math > semantics', 'math > mstyle'].flatMap((p) => [`${p} > mrow`, `${p} > mrow > mrow`]);
+export const MATH_ROWS = [...ROWS, 'math > semantics', 'math > mstyle'].join(', ');
+/** ...and what stands in them: a formula that is too long is broken into lines between these. */
+export const MATH_TERMS = `:is(math, ${MATH_ROWS}) > :not(${MATH_ROWS}, annotation, annotation-xml)`;
+
+/** Tables and formulas are not scaled below this while their words and lines are whole. */
+const MIN_WHOLE_SCALE = 0.6;
 const MIN_SCALE = 0.05;
 const SLACK_PX = 1;
 const ELEMENT_NODE = 1;
@@ -76,9 +83,12 @@ function hasLongLine(el: Element, g: Geometry, range: Range): boolean {
   return false;
 }
 
-function scale(el: Element, ratio: number): void {
+/** Returns the scale that was set. */
+function scale(el: Element, ratio: number): number {
   // Rounded down: borders and cell padding do not shrink exactly in proportion.
-  (el as HTMLElement).style.setProperty('zoom', String(Math.floor(ratio * 100) / 100), 'important');
+  const zoom = Math.max(MIN_SCALE, Math.floor(ratio * 100) / 100);
+  (el as HTMLElement).style.setProperty('zoom', String(zoom), 'important');
+  return zoom;
 }
 
 function fitTable(table: Element, g: Geometry): void {
@@ -88,25 +98,35 @@ function fitTable(table: Element, g: Geometry): void {
   if (ratio === 1) return;
   if (Array.from(table.getClientRects()).every((r) => r.width <= g.textW + SLACK_PX)) {
     // Not a wide table, only pushed aside by a margin: never made small for that.
-    scale(table, Math.max(MIN_WORD_SCALE, ratio));
+    scale(table, Math.max(MIN_WHOLE_SCALE, ratio));
     return;
   }
-  scale(table, Math.max(MIN_WORD_SCALE, ratio));
-  if (ratio >= MIN_WORD_SCALE && fitRatio(table, g) === 1) return;
+  scale(table, Math.max(MIN_WHOLE_SCALE, ratio));
+  if (ratio >= MIN_WHOLE_SCALE && fitRatio(table, g) === 1) return;
   table.setAttribute(FIT_ATTR, 'break');
   ratio = fitRatio(table, g);
-  if (ratio < 1) scale(table, MIN_WORD_SCALE * ratio);
+  if (ratio < 1) scale(table, MIN_WHOLE_SCALE * ratio);
+}
+
+/** Lines of a broken formula fit by themselves; one of its terms may still be too wide. */
+function brokenMathRatio(math: Element, g: Geometry): number {
+  return Math.min(1, ...Array.from(math.querySelectorAll(MATH_TERMS), (term) => fitRatio(term, g)));
 }
 
 function fitMath(math: Element, g: Geometry): void {
-  let ratio = 1;
-  // Twice: at another size the parts of a formula do not shrink exactly in proportion.
-  for (let i = 0; i < 2; i++) {
-    const r = mathRatio(math, g);
-    if (r === 1) break;
-    ratio *= r;
-    math.setAttribute(FIT_ATTR, 'math');
-    scale(math, ratio);
+  let measure = mathRatio;
+  let ratio = measure(math, g);
+  if (ratio === 1) return;
+  math.setAttribute(FIT_ATTR, 'wrap');
+  if (ratio < MIN_WHOLE_SCALE) {
+    math.setAttribute(FIT_ATTR, 'break');
+    measure = brokenMathRatio;
+    ratio = measure(math, g);
+  }
+  // More than once: at another size the parts of a formula do not shrink exactly in proportion.
+  for (let i = 0, zoom = 1; i < 3 && ratio < 1; i++) {
+    zoom = scale(math, zoom * ratio);
+    ratio = measure(math, g);
   }
 }
 
@@ -130,12 +150,14 @@ export function fitContent(doc: Document, g: Geometry, reset: boolean): void {
   const wide = Array.from(body.getElementsByTagName('*')).filter(
     (el) => !el.hasAttribute(FIT_ATTR) && (el.namespaceURI !== SVG_NS || el.localName === 'svg') && tooWide(el),
   );
+  // Formulas first: a table is only as wide as the formula in it.
+  wide.sort((a, b) => Number(b.localName === 'math') - Number(a.localName === 'math'));
   for (const el of wide) {
     if (el.parentElement?.closest(`table[${FIT_ATTR}], math`)) continue; // fitted with its parent
     const name = el.localName;
     if (name === 'table') fitTable(el, g);
-    else if (el.closest('table')) continue; // the table grew with it and is in the list itself
     else if (name === 'math') fitMath(el, g);
+    else if (el.closest('table')) continue; // the table grew with it and is in the list itself
     else if (tooWide(el)) el.setAttribute(FIT_ATTR, 'box');
   }
 }

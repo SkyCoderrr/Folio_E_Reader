@@ -162,7 +162,7 @@ describe('fitContent: nothing is painted over the next page (renderer-paged-2)',
       return this === math ? r : rect(r.left, r.width * zoom);
     });
     document.body.innerHTML =
-      '<i id="a" data-rects="1 0 600"><b data-rects="1 0 2400"></b></i><i id="b" data-rects="0 0 300"><b data-rects="0 0 300"></b></i>';
+      '<i id="a" data-rects="1 0 600"><b data-rects="1 0 800"></b></i><i id="b" data-rects="0 0 300"><b data-rects="0 0 300"></b></i>';
     // jsdom gives MathML elements no `style`.
     for (const i of [...document.querySelectorAll('i')]) {
       const math = document.createElement('math');
@@ -172,9 +172,17 @@ describe('fitContent: nothing is painted over the next page (renderer-paged-2)',
     }
     fitContent(document, g, true);
     const [a, b] = [...document.querySelectorAll<HTMLElement>('math')];
-    expect(a!.getAttribute(FIT_ATTR)).toBe('math');
-    expect(Number(a!.style.getPropertyValue('zoom'))).toBe(0.25);
+    expect(a!.getAttribute(FIT_ATTR)).toBe('wrap');
+    expect(Number(a!.style.getPropertyValue('zoom'))).toBe(0.75);
     expect(b!.hasAttribute(FIT_ATTR)).toBe(false);
+    // Much too long: its terms go on several lines at full size.
+    a!.firstElementChild!.setAttribute('data-rects', '1 0 2400');
+    vi.mocked(Element.prototype.getClientRects).mockImplementation(function (this: Element) {
+      return list([rect(700, a!.getAttribute(FIT_ATTR) === 'break' ? 590 : 2400)]);
+    });
+    fitContent(document, g, true);
+    expect(a!.getAttribute(FIT_ATTR)).toBe('break');
+    expect(a!.style.getPropertyValue('zoom')).toBe('');
     spy.mockRestore();
   });
   it('starts over when the page or the style changed', () => {

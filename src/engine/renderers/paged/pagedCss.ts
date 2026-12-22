@@ -11,7 +11,7 @@
  * window width (LM-03, verified at 3440 px in PaginatorRenderer.test.ts).
  */
 import { frameBaseCss } from '../flow/frameCss';
-import { FIT_ATTR, SOLO_ATTR } from './fitContent';
+import { FIT_ATTR, MATH_ROWS, MATH_TERMS, SOLO_ATTR } from './fitContent';
 import type { PagedGeometry } from './pagedMath';
 
 export function pagedFrameCss(g: PagedGeometry): string {
@@ -58,6 +58,14 @@ export function pagedFrameCss(g: PagedGeometry): string {
   width: auto !important; min-width: 0 !important; white-space: normal !important;
 }
 :root table[${FIT_ATTR}="break"] :is(td, th, td *, th *) { overflow-wrap: anywhere !important; }
+/* A formula too long for the column becomes a run of terms, with line breaks between them. */
+:root math[${FIT_ATTR}="break"] {
+  display: inline !important; white-space: normal !important; text-align: center !important;
+}
+:root math[${FIT_ATTR}="break"][display="block"] { display: block !important; }
+:root math[${FIT_ATTR}="break"] :is(${MATH_ROWS}) { display: inline !important; }
+:root math[${FIT_ATTR}="break"] :is(${MATH_TERMS}) { display: inline math !important; }
+:root math[${FIT_ATTR}="break"] mo:is(${MATH_TERMS}) { margin: 0 0.22em !important; }
 /* An image alone in its block sits on the text baseline, so the line box is taller than the image:
    a full-height image then spills an empty line onto the next page. */
 :root [${SOLO_ATTR}] { vertical-align: bottom !important; }
