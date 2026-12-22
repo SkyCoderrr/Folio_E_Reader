@@ -73,7 +73,7 @@ export function compileStyle(
     ...(text.align === 'justify' ? [`body { hyphens: auto${important}; }`] : []),
     // Colours win in all levels, including text inside links or coloured spans.
     `html, body { background-image: none !important; }`,
-    `body *${WIN}, body *${WIN}::before, body *${WIN}::after, body *${WIN}::first-letter { color: ${colors.text} !important; background-color: transparent !important; text-shadow: none !important; }`,
+    `body *${WIN}, body *${WIN}::before, body *${WIN}::after { color: ${colors.text} !important; background-color: transparent !important; text-shadow: none !important; }`,
     `body a:any-link${WIN}, body a:any-link *${WIN} { color: ${colors.accent} !important; }`,
     // Rules and frames were drawn for white paper: keep them, in a quiet shade of the text colour.
     `body *:not(svg *)${WIN} { border-color: color-mix(in srgb, currentColor 40%, transparent) !important; }`,
@@ -130,9 +130,8 @@ export function compileStyle(
 
 /** Transparent pictures on a dark page (bookArt.ts, bookMarks.ts): see MARK.art. */
 function darkPageArt(text: string): string[] {
-  const plate = `color-mix(in srgb, ${text} 80%, white)`;
   return [
     `body [${MARK.art}="ink"]${WIN} { filter: invert(${brightness(text).toFixed(2)}); }`,
-    `body [${MARK.art}="plate"]${WIN} { background-color: ${plate} !important; border-radius: 2px; box-shadow: 0 0 0 6px ${plate}; }`,
+    `body [${MARK.art}="plate"]${WIN} { background-color: color-mix(in srgb, ${text} 80%, white) !important; border-radius: 2px; }`,
   ];
 }
