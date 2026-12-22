@@ -277,6 +277,23 @@ describe('highlights in a text that changes', () => {
     expect(notes.getState().lost.size).toBe(0);
     expect(notes.locatorOf('1')).toMatchObject({ sectionIndex: 0 });
   });
+  it('are not judged by a text that is gone while it was being looked through', async () => {
+    await open(marked('1', 0, WHOLE, 'He laughed.'));
+    const old = source('txt', TWO, ONE);
+    let gone!: (error: Error) => void;
+    old.sections[0]!.createDocument = () => new Promise((_, no) => (gone = no));
+    notes.useSource(old);
+    notes.mounted();
+    await vi.advanceTimersByTimeAsync(700);
+    notes.useSource(source('txt', WHOLE));
+    gone(new Error('TXT source destroyed'));
+    await vi.advanceTimersByTimeAsync(10);
+    expect(notes.getState().unread.size).toBe(0);
+    notes.mounted();
+    const at = notes.whenPlaced('1');
+    await checked();
+    expect(await at).toMatchObject({ sectionIndex: 0 });
+  });
   it('are not called lost because a section cannot be read', async () => {
     await open(marked('1', 0, ONE, 'He laughed.'));
     notes.useSource(source('txt', 'broken', TWO));

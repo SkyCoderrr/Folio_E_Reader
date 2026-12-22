@@ -224,6 +224,7 @@ export async function findPlaces(
       inked[i] = text.chars.length;
       wants.forEach((want, k) => found[k]!.push(...placesIn(text, want, i)));
     } catch (error) {
+      if (signal.aborted) break;
       console.warn(`[notes] section ${i}`, error);
       unread.push(i);
     }

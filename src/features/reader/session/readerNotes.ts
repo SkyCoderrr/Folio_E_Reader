@@ -428,6 +428,7 @@ export class ReaderNotes {
         try {
           read = readText(await readSection(source, index));
         } catch (error) {
+          if (signal.aborted) return; // the text itself is gone
           console.warn(`[notes] section ${index}`, error);
           failing.add(index);
           own.forEach((row) => unread.add(row.id));
