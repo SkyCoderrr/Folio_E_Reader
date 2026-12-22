@@ -115,6 +115,7 @@ export const ReaderScrubber = memo(function ReaderScrubber({
       ref={track}
       className={styles.scrubber}
       data-dragging={dragging || undefined}
+      data-previewing={preview !== null || undefined}
       role="slider"
       tabIndex={0}
       aria-label="Position in book"

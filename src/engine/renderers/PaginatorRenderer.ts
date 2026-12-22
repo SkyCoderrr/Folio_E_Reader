@@ -1,4 +1,4 @@
-import { locatorViewportRect } from './locatorRect';
+import { locatorRange, locatorViewportRect } from './locatorRect';
 /**
  * PaginatorRenderer (PRD FR-LM-3, §10.4 step 6; ADR-004, ADR-005): every page-based layout.
  *   paged + 1 page          → one page per view; a turn slides the strip by one page (~180 ms).
@@ -217,6 +217,16 @@ export class PaginatorRenderer implements Renderer {
     );
   }
 
+  pagesAway(locator: Locator): number {
+    const frames = this.#frames;
+    const b = this.#bounds();
+    const place = frames && locatorRange(locator, (i) => frames.frameAt(i), this.#opts.locatorBridge);
+    const start = place ? b?.block.starts.get(place.frame.index) : undefined;
+    if (!place || !b || start === undefined) return Infinity;
+    const column = place.range ? (columnOfTarget(place.range, this.#g()) ?? 0) : 0;
+    return Math.abs(start + column - this.#restColumn(b));
+  }
+
   isAtEnd(): boolean {
     const b = this.#bounds();
     return !!b && b.atBookEnd && this.#restColumn(b) >= b.max;
@@ -401,6 +411,7 @@ export class PaginatorRenderer implements Renderer {
     this.#sticky = null;
     if (to > b.max) {
       if (!b.atBookEnd) void this.#navigate(b.block.last + 1, () => ({ column: 0, range: null }), 'scroll');
+      else this.#events.emit('pastEnd', null);
       return;
     }
     if (to < b.min) {

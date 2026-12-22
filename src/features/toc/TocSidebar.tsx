@@ -47,7 +47,7 @@ export function bookmarkDate(iso: string, now: number = Date.now(), locale?: str
   const age = now - d.getTime();
   if (age <= 7 * DAY_MS) {
     const f = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
-    if (age < 60_000) return f.format(0, 'second');
+    if (age < 60_000) return 'Just now';
     if (age < 3_600_000) return f.format(-Math.floor(age / 60_000), 'minute');
     if (age < DAY_MS) return f.format(-Math.floor(age / 3_600_000), 'hour');
     return f.format(-Math.floor(age / DAY_MS), 'day');

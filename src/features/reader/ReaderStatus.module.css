@@ -11,6 +11,10 @@
   overflow: auto;
   font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
 }
+/* The book is laid out underneath while it opens; the half-finished page must not show through. */
+.page {
+  background: var(--reader-bg);
+}
 .center > :global(button) {
   color: inherit;
 }

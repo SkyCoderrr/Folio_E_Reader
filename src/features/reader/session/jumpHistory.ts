@@ -12,43 +12,58 @@ export interface JumpHistoryView {
 export interface JumpSnapshot {
   back: readonly Locator[];
   landed: Locator | null;
+  read: boolean;
   offer: boolean;
 }
 
+/** Asked about the view as it is now; the session answers from the laid-out text. */
+export interface JumpView {
+  /** How many page turns away a place is; Infinity when it is not even loaded. */
+  pagesAway(at: Locator): number;
+  /** Part of the view that starts at this place is still on screen. */
+  inSight(at: Locator): boolean;
+}
+
 const LIMIT = 50;
-/** A jump shorter than this many screens is just scrolling: the old place is still in sight. */
-const NEAR_SCREENS = 1;
-/** Reading this many screens on from where a jump landed settles it: the pill goes. */
-const READ_ON_SCREENS = 2;
+/** A page turn, in pagesAway: a turn at the end of the book or a wheel can fall a little short. */
+const A_PAGE = 0.75;
+/** Turning this many pages on from where a jump landed settles it: the pill goes. */
+const PILL_PAGES = 1.75;
 
 /**
  * Where the reader jumped from (Contents, bookmarks, links in the text, Home/End, the scrubber, go
  * to position), so that a jump never costs them their place.
  *
- * A jump has two halves: `begin(from)` when it starts, and `relocated(...)` when the renderer
- * reports where it arrived. A link inside the book has only the second half, because the renderer
- * follows it by itself: a 'goto' relocation nobody announced is such a link.
+ * A jump has two halves: `begin(from)` when it starts, and `arrived(...)` when the renderer reports
+ * where it went. A link inside the book has only the second half, because the renderer follows it by
+ * itself: an arrival nobody announced is such a link. A step of the history itself also counts only
+ * once it has arrived: a chapter that cannot be loaded must not use up the way back.
  *
  * Hopping from place to place without reading in between (looking for a chapter in Contents) keeps
- * one entry, the page the reader left, so one step back always returns to it.
+ * one entry, the page the reader left, so one step back always returns to it. Reading is turning a
+ * page away from where the jump landed.
  */
 export class JumpHistory {
   #back: Locator[] = [];
   #forward: Locator[] = [];
   #pending: Locator | null = null;
-  /** true while a step of the history itself is on its way; its arrival is not a new jump. */
-  #stepping = false;
-  /** Where the last jump arrived; null once the reader has read on from there. */
+  /** The jump under way is a glide: it arrives as ordinary scrolling. */
+  #gliding = false;
+  /** A step of the history on its way, `count` entries far. */
+  #step: { direction: 'back' | 'forward'; from: Locator; count: number } | null = null;
+  /** Where the last jump arrived, until the reader is well past it. */
   #landed: Locator | null = null;
+  /** They turned a page there: it is a place to come back to, not one passed through. */
+  #read = false;
   #offer = false;
-  #screens: (a: Locator, b: Locator) => number;
+  #view: JumpView;
 
-  /** `screens`: roughly how many screens of text lie between two places. */
-  constructor(screens: (a: Locator, b: Locator) => number, restored?: JumpSnapshot) {
-    this.#screens = screens;
+  constructor(view: JumpView, restored?: JumpSnapshot) {
+    this.#view = view;
     if (!restored) return;
     this.#back = [...restored.back];
     this.#landed = restored.landed;
+    this.#read = restored.read;
     this.#offer = restored.offer && this.#back.length > 0;
   }
 
@@ -61,12 +76,14 @@ export class JumpHistory {
   }
 
   snapshot(): JumpSnapshot {
-    return { back: [...this.#back], landed: this.#landed, offer: this.#offer };
+    return { back: [...this.#back], landed: this.#landed, read: this.#read, offer: this.#offer };
   }
 
   /** A jump starts here. A second one before the first arrives still leaves from the first place. */
   begin(from: Locator): void {
-    this.#stepping = false;
+    this.#readOn(); // a page turned just now may not have been reported yet
+    this.#step = null;
+    this.#gliding = false;
     this.#pending ??= from;
   }
 
@@ -75,38 +92,47 @@ export class JumpHistory {
     this.#pending = null;
   }
 
-  /** One step back or forward from `from`: the place to go to, or null when there is none. */
-  step(direction: 'back' | 'forward', from: Locator): Locator | null {
-    const [take, give] = direction === 'back' ? [this.#back, this.#forward] : [this.#forward, this.#back];
-    const to = take.pop();
-    if (!to) return null;
-    give.push(from);
+  /** The place cannot be shown: nothing has changed, and the way back is still there. */
+  failed(): void {
     this.#pending = null;
-    this.#stepping = true;
-    this.#landed = null;
-    this.#offer = false;
-    return to;
+    this.#step = null;
   }
 
-  /** The renderer reports a position; `before` is the last one it reported. */
-  relocated(at: Locator, arrived: boolean, before: Locator | null): void {
-    if (arrived) {
-      const from = this.#pending ?? before;
-      const stepping = this.#stepping;
-      this.#pending = null;
-      this.#stepping = false;
-      if (!stepping && from) this.#commit(from, at);
-      return;
-    }
-    // Home/End glide there when the target is close: they arrive as ordinary scrolling.
-    if (this.#pending && this.#screens(this.#pending, at) >= NEAR_SCREENS) {
-      const from = this.#pending;
-      this.#pending = null;
-      this.#commit(from, at);
-    } else if (this.#landed && this.#screens(this.#landed, at) >= READ_ON_SCREENS) {
-      this.#landed = null;
-      this.#offer = false;
-    }
+  /** The place is close, and the view glides there instead of being put there. */
+  glides(at: Locator): void {
+    if (this.#step) this.arrived(at, null);
+    else this.#gliding = this.#pending !== null;
+  }
+
+  /**
+   * One step back or forward from `from`: the place to go to, or null when there is none. Pressed
+   * again before the first step arrives, it goes one further.
+   */
+  step(direction: 'back' | 'forward', from: Locator): Locator | null {
+    const entries = direction === 'back' ? this.#back : this.#forward;
+    const under = this.#step?.direction === direction ? this.#step : null;
+    const count = Math.min(entries.length, (under?.count ?? 0) + 1);
+    if (!count) return null;
+    this.#pending = null;
+    this.#step = { direction, from: under?.from ?? from, count };
+    return entries.at(-count)!;
+  }
+
+  /** The renderer put the view at a place it was sent to; `before` is the last one it reported. */
+  arrived(at: Locator, before: Locator | null): void {
+    const from = this.#pending ?? before;
+    this.#pending = null;
+    if (this.#step) this.#stepped();
+    else if (from) this.#commit(from, at);
+  }
+
+  /** The view moved by scrolling or turning pages. */
+  scrolled(at: Locator): void {
+    if (!this.#pending) return this.#readOn();
+    if (!this.#gliding) return; // the place is still loading; this is the rest of earlier scrolling
+    const from = this.#pending;
+    this.#pending = null;
+    this.#commit(from, at);
   }
 
   /** The reader put the pill away; Alt+Left still works. */
@@ -120,24 +146,47 @@ export class JumpHistory {
     this.#back = this.#back.map(fix);
     this.#forward = this.#forward.map(fix);
     this.#pending = this.#pending && fix(this.#pending);
+    this.#step = this.#step && { ...this.#step, from: fix(this.#step.from) };
     this.#landed = this.#landed && fix(this.#landed);
   }
 
+  #stepped(): void {
+    const { direction, from, count } = this.#step!;
+    const [take, give] = direction === 'back' ? [this.#back, this.#forward] : [this.#forward, this.#back];
+    let place = from;
+    for (let i = 0; i < count; i++) {
+      give.push(place);
+      place = take.pop()!;
+    }
+    this.#step = null;
+    this.#settle();
+  }
+
+  #readOn(): void {
+    if (!this.#landed) return;
+    const pages = this.#view.pagesAway(this.#landed);
+    if (pages >= A_PAGE) this.#read = true;
+    if (pages >= PILL_PAGES) this.#settle();
+  }
+
+  #settle(): void {
+    this.#landed = null;
+    this.#offer = false;
+  }
+
   #commit(from: Locator, at: Locator): void {
-    if (this.#screens(from, at) < NEAR_SCREENS) return;
-    const passingThrough = this.#landed !== null && this.#screens(from, this.#landed) < NEAR_SCREENS;
+    if (this.#view.inSight(from)) return;
+    const passingThrough = this.#landed !== null && !this.#read;
     if (!passingThrough || this.#back.length === 0) this.#back.push(from);
     if (this.#back.length > LIMIT) this.#back.shift();
     this.#forward = [];
-    const origin = this.#back.at(-1)!;
-    if (this.#screens(origin, at) < NEAR_SCREENS) {
+    if (this.#view.inSight(this.#back.at(-1)!)) {
       // Back where they started by another way (a footnote's own return link): nothing to undo.
       this.#back.pop();
-      this.#landed = null;
-      this.#offer = false;
-      return;
+      return this.#settle();
     }
     this.#landed = at;
+    this.#read = false;
     this.#offer = true;
   }
 }

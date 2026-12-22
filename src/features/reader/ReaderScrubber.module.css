@@ -4,6 +4,9 @@
   height: 20px;
   touch-action: none;
   cursor: pointer;
+}
+/* The ring is on the thumb; the app's own focus ring would frame the whole strip as well. */
+.scrubber:focus-visible {
   outline: none;
 }
 .track {

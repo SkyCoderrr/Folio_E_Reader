@@ -58,14 +58,24 @@ export function progressOf(weights: readonly number[], at: Locator): number {
   return bookProgress(weights, at.sectionIndex, own > 0 ? at.charOffset / own : 0);
 }
 
-/** Where chapters start, as book fractions, for the marks on the progress bar; never more than `max`. */
-export function chapterTicks(spans: readonly TocSpan[], max: number): number[] {
+/**
+ * Where chapters start, as book fractions, for the marks on the progress bar. `room`: how far apart
+ * marks have to be to stay marks; closer to each other, or to an end of the bar (front matter of a
+ * few lines), they only make it look broken.
+ */
+export function chapterTicks(spans: readonly TocSpan[], room: number): number[] {
   const starts = (rows: readonly TocSpan[]) =>
     [...new Set(rows.filter((s) => s.start !== null).map((s) => s.from))]
-      .filter((f) => f > 0.002 && f < 0.998)
+      .filter((f) => f >= room && f <= 1 - room)
       .sort((a, b) => a - b);
+  const apart = (all: number[]) => {
+    const kept: number[] = [];
+    for (const f of all) if (!kept.length || f - kept.at(-1)! >= room) kept.push(f);
+    return kept;
+  };
+  const max = Math.floor(1 / room);
   const all = starts(spans);
-  if (all.length <= max) return all;
+  if (all.length <= max) return apart(all);
   const top = starts(spans.filter((s) => !s.key.includes('.')));
-  return top.length <= max ? top : []; // too many to tell apart: a plain bar
+  return top.length <= max ? apart(top) : []; // too many to tell apart: a plain bar
 }

@@ -19,13 +19,14 @@ import type { MenuEntry } from '../../ui/Menu';
 import { ReaderChrome } from './ReaderChrome';
 import { ReaderTitle } from './ReaderChrome.title';
 import { ReaderFooter } from './ReaderFooter';
+import { bookmarkRows } from './bookmarkRows';
 import { footerReadout } from './footerReadout';
 import { EndOfBook } from './EndOfBook';
 import { JumpPill } from './JumpPill';
 import { FailedStatus, OpeningStatus } from './ReaderStatus';
 import { useSlow } from './useSlow';
 import chromeStyles from './ReaderChrome.module.css';
-import { chapterAt, chapterTicks } from './session/places';
+import { chapterTicks } from './session/places';
 import { NO_TIME_LEFT } from './session/timeLeft';
 import { ReaderSession, type ReaderState } from './session/ReaderSession';
 
@@ -218,22 +219,10 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   const toc = state?.toc;
   const spans = state?.spans;
   const labels = state?.labels;
-  const bookmarkRows = useMemo(
-    () =>
-      (bookmarks ?? []).map((b) => {
-        // Named by where it is: titles saved by older versions can be those of another chapter.
-        const label =
-          (toc && spans && labels && chapterAt({ toc, spans, labels }, b.locator)) || b.chapterTitle || 'Bookmark';
-        return {
-          id: b.id,
-          label,
-          // A page that starts with its chapter's heading would say the same thing twice.
-          excerpt: b.snippet && b.snippet !== label ? b.snippet : '',
-          progress: b.progress,
-          createdAt: new Date(b.createdAt).toISOString(),
-        };
-      }),
-    [bookmarks, toc, spans, labels],
+  const bookmarkList = useMemo(
+    // Every one of these can change what chapterOf answers.
+    () => (session && toc && spans && labels ? bookmarkRows(bookmarks ?? [], session.chapterOf) : []),
+    [session, bookmarks, toc, spans, labels],
   );
   const sidebarOpen = state?.sidebar.open ?? false;
   const appearanceOpen = state?.appearance.open ?? false;
@@ -284,7 +273,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   const onSurfacePress = useCallback(() => session?.closePanelsOnPress() ?? false, [session]);
   const estimates = state?.estimates;
   const progress = position?.progress;
-  const ticks = useMemo(() => (spans ? chapterTicks(spans, Math.floor(winW / TICK_ROOM_PX)) : NO_TICKS), [spans, winW]);
+  const ticks = useMemo(() => (spans ? chapterTicks(spans, TICK_ROOM_PX / winW) : NO_TICKS), [spans, winW]);
   const gotoOpen = state?.goto ?? false;
   const footer = useMemo(
     () =>
@@ -375,7 +364,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
           reading={state.reading}
           readKeys={state.readKeys}
           onNavigate={session.navigateHref}
-          bookmarks={bookmarkRows}
+          bookmarks={bookmarkList}
           onBookmarkOpen={session.openBookmark}
           onBookmarkDelete={session.deleteBookmark}
         />

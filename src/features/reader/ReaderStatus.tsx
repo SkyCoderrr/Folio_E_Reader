@@ -4,7 +4,7 @@ import styles from './ReaderStatus.module.css';
 
 export function OpeningStatus({ title, onBack }: { title: string; onBack: () => void }) {
   return (
-    <div className={styles.center}>
+    <div className={`${styles.center} ${styles.page}`}>
       <div className={styles.opening} role="status">
         <LoaderCircle className={styles.spinner} size={24} strokeWidth={1.5} aria-hidden />
         <p className={styles.line}>Opening {title}…</p>

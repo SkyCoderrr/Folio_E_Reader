@@ -25,6 +25,12 @@ export function AutoScrollPill({
 }: AutoScrollPillProps) {
   const ref = useRef<HTMLDivElement>(null);
   const sc = useShortcuts();
+  // Either one keeps the controls: after a click the focus is back in the text, but the pointer rests here.
+  const held = useRef({ hovered: false, focused: false });
+  const hold = (change: Partial<typeof held.current>) => {
+    Object.assign(held.current, change);
+    onHold(held.current.hovered || held.current.focused);
+  };
   useFocusReturn(ref, focusHome);
   const button = (label: string, action: ActionId, key: ActionId, icon: React.ReactNode) => {
     const shortcut = sc(key);
@@ -46,10 +52,10 @@ export function AutoScrollPill({
       className={styles.pill}
       role="group"
       aria-label="Auto-scroll controls"
-      onPointerEnter={() => onHold(true)}
-      onPointerLeave={(e) => onHold(e.currentTarget.contains(document.activeElement))}
-      onFocus={() => onHold(true)}
-      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && onHold(false)}
+      onPointerEnter={() => hold({ hovered: true })}
+      onPointerLeave={() => hold({ hovered: false })}
+      onFocus={() => hold({ focused: true })}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && hold({ focused: false })}
     >
       <span className={styles.status} role="status">
         Auto-scroll <span className={styles.speed}>{paused ? 'Paused' : speedLabel}</span>

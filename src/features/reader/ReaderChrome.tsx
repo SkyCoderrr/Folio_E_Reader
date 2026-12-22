@@ -317,6 +317,7 @@ export const ReaderChrome = memo(function ReaderChrome({
                   </div>
                   <Segmented
                     label="Flow"
+                    fill
                     value={layout.flow ?? 'scroll'}
                     options={[
                       { value: 'scroll', label: 'Scroll' },
@@ -332,6 +333,7 @@ export const ReaderChrome = memo(function ReaderChrome({
               </div>
               <Segmented
                 label="Pages"
+                fill
                 value={layout.pagesPerView === 2 ? 'two' : 'one'}
                 options={[
                   { value: 'one', label: 'One page' },

@@ -1,4 +1,4 @@
-import { locatorViewportRect } from './locatorRect';
+import { locatorRange, locatorViewportRect } from './locatorRect';
 /**
  * FlowRenderer (PRD FR-LM-1, §10.4 step 4; ADR-001): scroll flow, one page.
  * All sections stacked in one vertical scroll container as auto-height sandboxed iframes, with at most
@@ -27,6 +27,7 @@ import {
 import { clamp, pageStep, ScrollVelocity } from './flow/flowMath';
 import { FlowSlots, type AnchorStats } from './flow/flowSlots';
 import type { SectionFrame } from './flow/sectionFrame';
+import { rangeTop } from './flow/sectionText';
 import { selectWindow } from './flow/slotWindow';
 import type {
   GoToTarget,
@@ -69,7 +70,7 @@ export class FlowRenderer implements Renderer {
   #book: BookSource | null = null;
   #style: CompiledStyle | null = null;
   #slots: FlowSlots | null = null;
-  #ls: Listeners = { relocate: new Set(), section: new Set(), load: new Set(), spread: new Set() };
+  #ls: Listeners = { relocate: new Set(), section: new Set(), load: new Set(), spread: new Set(), pastEnd: new Set() };
   #pinned = new Set<number>();
   #pinCount = new Map<number, number>();
   #velocity = new ScrollVelocity();
@@ -163,6 +164,15 @@ export class FlowRenderer implements Renderer {
       this.#opts.locatorBridge,
     );
   }
+  pagesAway(locator: Locator): number {
+    const slots = this.#slots;
+    const style = this.#style;
+    const place = slots && locatorRange(locator, (i) => slots.frameAt(i), this.#opts.locatorBridge);
+    if (!place || !style) return Infinity;
+    const y = slots.layout.contentTop(place.frame.index) + ((place.range && rangeTop(place.range)) ?? 0);
+    const step = pageStep(slots.scroller.clientHeight, style.lineHeightPx, this.#opts.pageOverlapLines);
+    return Math.abs(y - slots.scroller.scrollTop) / step;
+  }
   isAtEnd(): boolean {
     return this.getScrollTop() >= this.getMaxScroll() - END_TOLERANCE_PX;
   }
@@ -194,6 +204,7 @@ export class FlowRenderer implements Renderer {
   page(dir: 1 | -1): void {
     const sc = this.#slots?.scroller;
     if (!sc || !this.#style) return;
+    if (dir > 0 && this.isAtEnd()) return this.#emit('pastEnd', null);
     this.#nav++;
     const fromRest = !this.#motion.active;
     const base = fromRest ? sc.scrollTop : this.#motion.destination;
