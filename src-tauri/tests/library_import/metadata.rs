@@ -139,6 +139,12 @@ fn drm_precedes_fixed_layout_and_open_revalidates_modified_copies() {
         ErrorCode::BookDrmProtected
     );
     assert!(db.get(&b.id).unwrap().last_opened_at.is_none());
+    // Same length bookkeeping as a real edit of a larger file: only shorter copies are damaged.
+    db.with(|c| {
+        c.execute("UPDATE books SET file_size=1", [])
+            .map_err(e_reader_lib::db::db_error)
+    })
+    .unwrap();
     epub(Path::new(&b.file_path), fixed, "", false, None);
     assert_eq!(
         db.open_book(&b.id).unwrap_err().message,
@@ -246,7 +252,7 @@ fn special_epub(
     writer.finish().unwrap();
 }
 #[test]
-fn legacy_apple_kobo_and_any_spine_override_reject_before_open_bookkeeping() {
+fn fixed_layout_options_and_a_fully_fixed_spine_reject_before_open_bookkeeping() {
     for (index, options, spine) in [
         (
             0,
@@ -267,7 +273,7 @@ fn legacy_apple_kobo_and_any_spine_override_reject_before_open_bookkeeping() {
         (
             2,
             None,
-            r#"<itemref idref="first"/><itemref idref="second" properties="rendition:layout-pre-paginated"/>"#,
+            r#"<itemref idref="first" properties="rendition:layout-pre-paginated"/><itemref idref="notes" linear="no"/><itemref idref="second" properties="page-spread-left rendition:layout-pre-paginated"/>"#,
         ),
     ] {
         let (temp, db) = database();
@@ -292,7 +298,7 @@ fn percent_encoded_cover_spaces_unicode_and_hash_are_found_but_escapes_refused()
         let path = temp.path().join("cover.epub");
         special_epub(&path, "", None, href, name);
         assert_eq!(
-            import::epub_meta::read(&path).unwrap().cover.unwrap(),
+            import::epub_meta::covers(&path).unwrap().next().unwrap(),
             b"cover bytes"
         );
     }
@@ -306,6 +312,236 @@ fn percent_encoded_cover_spaces_unicode_and_hash_are_found_but_escapes_refused()
         let (temp, _db) = database();
         let path = temp.path().join("escape.epub");
         special_epub(&path, "", None, href, "secret");
-        assert!(import::epub_meta::read(&path).unwrap().cover.is_none());
+        assert_eq!(import::epub_meta::covers(&path).unwrap().count(), 0);
     }
+}
+
+/// An EPUB from its package document and further files, for declarations found in the wild.
+fn package(path: &Path, opf: &str, files: &[(&str, &[u8])]) {
+    let mut writer = ZipWriter::new(File::create(path).unwrap());
+    let container: &[u8] =
+        br#"<container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>"#;
+    for (name, bytes) in [
+        ("META-INF/container.xml", container),
+        ("OPS/book.opf", opf.as_bytes()),
+    ]
+    .iter()
+    .chain(files)
+    {
+        writer
+            .start_file(*name, SimpleFileOptions::default())
+            .unwrap();
+        writer.write_all(bytes).unwrap();
+    }
+    writer.finish().unwrap();
+}
+fn png() -> Vec<u8> {
+    let mut bytes = Cursor::new(Vec::new());
+    image::RgbImage::from_pixel(40, 60, image::Rgb([30, 100, 150]))
+        .write_to(&mut bytes, image::ImageFormat::Png)
+        .unwrap();
+    bytes.into_inner()
+}
+#[test]
+fn one_fixed_page_in_a_reflowable_book_does_not_block_opening() {
+    let (temp, db) = database();
+    let path = temp.path().join("plate.epub");
+    special_epub(
+        &path,
+        r#"<itemref idref="cover" properties="rendition:layout-pre-paginated"/><itemref idref="a"/><itemref idref="b"/>"#,
+        None,
+        "missing.jpg",
+        "unused",
+    );
+    db.open_book(&add(&db, &path).id).unwrap();
+}
+#[test]
+fn doctypes_html_entities_and_broken_option_files_do_not_damage_a_book() {
+    let (temp, db) = database();
+    let path = temp.path().join("old.epub");
+    package(
+        &path,
+        r#"<?xml version="1.0"?>
+<!DOCTYPE package PUBLIC "+//ISBN 0-9673008-1-9//DTD OEB 1.2 Package//EN" "http://openebook.org/dtds/oeb-1.2/oebpkg12.dtd" [<!ENTITY own "x">]>
+<package><metadata><dc-metadata><dc:Identifier/><dc:title>Les&nbsp;Mis&eacute;rables &own; &amp; more</dc:title></dc-metadata></metadata><manifest><item id="a" href="a&nbsp;b.html"/></manifest></package>"#,
+        &[("META-INF/com.apple.ibooks.display-options.xml", b"")],
+    );
+    let book = add(&db, &path);
+    assert_eq!(book.title, "Les\u{a0}Mis\u{e9}rables & more");
+    db.open_book(&book.id).unwrap();
+}
+#[test]
+fn author_ignores_translators_and_tools_and_lines_are_joined() {
+    let (temp, db) = database();
+    for (index, metadata, author) in [
+        (
+            0,
+            r#"<dc:creator opf:role="aut">A
+                Writer</dc:creator><dc:creator opf:role="trl">Tr</dc:creator><dc:creator opf:role="bkp">calibre</dc:creator>"#,
+            "A Writer",
+        ),
+        (
+            1,
+            r##"<dc:creator id="c1">A</dc:creator><dc:creator id="c2">Tr</dc:creator><meta refines="#c1" property="role" scheme="marc:relators">aut</meta><meta refines="#c2" property="role">trl</meta>"##,
+            "A",
+        ),
+        // Without a marked author nothing is dropped.
+        (
+            2,
+            r#"<dc:creator>A</dc:creator><dc:creator opf:role="edt">B</dc:creator>"#,
+            "A, B",
+        ),
+    ] {
+        let path = temp.path().join(format!("{index}.epub"));
+        epub(
+            &path,
+            &format!("<dc:title>A\n      long title</dc:title>{metadata}"),
+            "",
+            false,
+            None,
+        );
+        let book = add(&db, &path);
+        assert_eq!(book.title, "A long title");
+        assert_eq!(book.author.as_deref(), Some(author));
+    }
+}
+#[test]
+fn covers_are_found_through_every_common_declaration() {
+    let (temp, db) = database();
+    let page: &[u8] = br#"<html><head><title>Cover</title></head><body><svg><image xlink:href="../img/a.png"/></svg></body></html>"#;
+    let title: &[u8] = br#"<html><body><img src="../img/a.png"/><p>Title</p></body></html>"#;
+    let image = r#"<item id="x" href="img/a.png" media-type="image/png"/>"#;
+    let doc = r#"<item id="p" href="text/p.xhtml" media-type="application/xhtml+xml"/>"#;
+    let spine = r#"<spine><itemref idref="p"/></spine>"#;
+    for (label, metadata, manifest, rest, text, expected) in [
+        (
+            "meta holds a path",
+            r#"<meta name="cover" content="img/a.png"/>"#,
+            image.to_owned(),
+            "",
+            page,
+            true,
+        ),
+        (
+            "meta names the cover page",
+            r#"<meta name="cover" content="p"/>"#,
+            format!("{image}{doc}"),
+            "",
+            title,
+            true,
+        ),
+        (
+            "guide names the image",
+            "",
+            image.to_owned(),
+            r#"<guide><reference type="cover" href="img/a.png"/></guide>"#,
+            page,
+            true,
+        ),
+        (
+            "guide names the cover page",
+            "",
+            format!("{image}{doc}"),
+            r##"<guide><reference type="Cover" href="text/p.xhtml#top"/></guide>"##,
+            page,
+            true,
+        ),
+        (
+            "only the id says so",
+            "",
+            image.replace("\"x\"", "\"cover-image\""),
+            "",
+            page,
+            true,
+        ),
+        (
+            "first page is just an image",
+            "",
+            format!("{image}{doc}"),
+            spine,
+            page,
+            true,
+        ),
+        (
+            "a declared cover that does not decode",
+            "",
+            format!(
+                r#"<item id="b" href="broken.jpg" media-type="image/jpeg" properties="cover-image"/>{}"#,
+                image.replace("\"x\"", "\"my-cover\"")
+            ),
+            "",
+            page,
+            true,
+        ),
+        (
+            "an ornament on the title page",
+            "",
+            format!("{image}{doc}"),
+            spine,
+            title,
+            false,
+        ),
+        (
+            "an unrelated image",
+            "",
+            image.replace("\"x\"", "\"discover\""),
+            "",
+            page,
+            false,
+        ),
+    ] {
+        let path = temp.path().join("cover.epub");
+        package(
+            &path,
+            &format!(
+                "<package><metadata><dc:title>{label}</dc:title>{metadata}</metadata><manifest>{manifest}</manifest>{rest}</package>"
+            ),
+            &[
+                ("OPS/img/a.png", &png()),
+                ("OPS/broken.jpg", b"broken"),
+                ("OPS/text/p.xhtml", text),
+            ],
+        );
+        assert_eq!(add(&db, &path).cover_path.is_some(), expected, "{label}");
+    }
+}
+#[test]
+fn books_imported_before_the_wider_cover_search_get_their_cover_once() {
+    let (temp, db) = database();
+    let path = temp.path().join("old.epub");
+    package(
+        &path,
+        r#"<package><metadata/><manifest><item id="cover" href="a.png"/></manifest></package>"#,
+        &[("OPS/a.png", &png())],
+    );
+    let book = add(&db, &path);
+    fs::remove_file(book.cover_path.unwrap()).unwrap();
+    let plain = temp.path().join("plain.epub");
+    package(&plain, "<package><metadata/></package>", &[]);
+    let plain = add(&db, &plain);
+    db.with(|c| {
+        c.execute_batch("UPDATE books SET cover_rel_path=NULL, meta_json='{\"series\":\"kept\"}'")
+            .map_err(e_reader_lib::db::db_error)
+    })
+    .unwrap();
+    let library = Library::start(db, |_| {});
+    let scanned = |l: &Library| {
+        l.db.with(|c| {
+            c.query_row(
+                "SELECT count(*) FROM books WHERE json_extract(meta_json,'$.coverScan')=1 AND json_extract(meta_json,'$.series')='kept'",
+                [],
+                |r| r.get::<_, i64>(0),
+            )
+            .map_err(e_reader_lib::db::db_error)
+        })
+        .unwrap()
+    };
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while scanned(&library) < 2 && std::time::Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(scanned(&library), 2);
+    assert!(Path::new(&library.db.get(&book.id).unwrap().cover_path.unwrap()).is_file());
+    assert!(library.db.get(&plain.id).unwrap().cover_path.is_none());
+    library.close();
 }

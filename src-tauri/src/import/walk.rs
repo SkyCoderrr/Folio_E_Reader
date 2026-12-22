@@ -20,7 +20,14 @@ pub fn enumerate(paths: &[String]) -> Vec<Candidate> {
     for path in paths {
         let path = PathBuf::from(path);
         match is_reparse(&path) {
-            Ok(true) => continue,
+            // Never followed, but the user named it: say so instead of doing nothing.
+            Ok(true) => {
+                candidates.push(Candidate {
+                    error: Some(io(&path, "read", "Links are not followed")),
+                    path,
+                });
+                continue;
+            }
             Err(e) => {
                 candidates.push(Candidate {
                     error: Some(io(&path, "read", e)),

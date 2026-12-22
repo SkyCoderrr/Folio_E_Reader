@@ -147,45 +147,6 @@ impl Profile {
         Ok(resolved)
     }
 }
-#[cfg(test)]
-thread_local! { pub(crate) static LIBRARY_SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
-/// Inspect once at grant/job admission; never follow or grant unsafe entries.
-pub fn library_files(root: &Path) -> Vec<PathBuf> {
-    #[cfg(test)]
-    LIBRARY_SCANS.with(|count| count.set(count.get() + 1));
-    walkdir::WalkDir::new(root)
-        .follow_links(false)
-        .into_iter()
-        .filter_entry(|entry| match is_reparse(entry.path()) {
-            Ok(false) => true,
-            result => {
-                log::warn!(
-                    "Skipping library entry {}: {:?}",
-                    entry.path().display(),
-                    result
-                );
-                false
-            }
-        })
-        .filter_map(|entry| match entry {
-            Ok(entry) if entry.file_type().is_file() => match fs::File::open(entry.path()) {
-                Ok(_) => Some(entry.into_path()),
-                Err(e) => {
-                    log::warn!(
-                        "Skipping unreadable library file {}: {e}",
-                        entry.path().display()
-                    );
-                    None
-                }
-            },
-            Ok(_) => None,
-            Err(e) => {
-                log::warn!("Skipping unreadable library entry: {e}");
-                None
-            }
-        })
-        .collect()
-}
 /// Check components without resolving through junctions, including dangling links.
 pub fn ensure_no_reparse(path: &Path) -> Result<(), AppError> {
     let mut current = PathBuf::new();
@@ -251,17 +212,14 @@ pub fn within(path: &Path, root: &Path) -> bool {
         path.starts_with(root)
     }
 }
+/// True for symlinks and junctions: entries that send a path somewhere else.
+/// OneDrive marks everything it syncs as a reparse point too, downloaded or not, so the
+/// attribute alone would lock out every book in a synced Documents folder. std also
+/// checks the tag and reports only those that stand for another name.
 pub fn is_reparse(path: &Path) -> Result<bool, AppError> {
-    let meta = fs::symlink_metadata(path).map_err(|e| invalid(e.to_string()))?;
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        Ok(meta.file_attributes() & 0x400 != 0)
-    }
-    #[cfg(not(windows))]
-    {
-        Ok(meta.file_type().is_symlink())
-    }
+    fs::symlink_metadata(path)
+        .map(|meta| meta.file_type().is_symlink())
+        .map_err(|e| invalid(e.to_string()))
 }
 fn check_local(path: &Path) -> Result<(), AppError> {
     #[cfg(windows)]

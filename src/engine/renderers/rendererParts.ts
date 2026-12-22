@@ -57,7 +57,7 @@ export class PinSet {
   }
 }
 
-const EXTERNAL = /^(?!blob:)[a-z][a-z0-9+.-]*:/i;
+const EXTERNAL = /^(?!blob:)(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 
 /** A raw href clicked inside section `index`: external URL, or a book-level href to goTo. */
 export function resolveLink(
@@ -65,6 +65,7 @@ export function resolveLink(
   index: number,
   raw: string,
 ): { external: string } | { href: string } | null {
+  raw = raw.trim(); // the browser ignores space around a URL
   if (!raw) return null;
   if (EXTERNAL.test(raw)) return { external: raw };
   const section = book?.sections[index];

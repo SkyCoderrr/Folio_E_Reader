@@ -3,7 +3,7 @@ import { Blob as NodeBlob, File as NodeFile } from 'node:buffer';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { epubSource, normalizeEpubCss } from './epubSource';
+import { epubSource, normalizeEpubCss, resolveNamedEntities } from './epubSource';
 // @ts-expect-error -- vendored JavaScript has no declaration file
 import { EPUB } from '../../../vendor/foliate-js/epub.js';
 import type { BookSource, TocItem } from './BookSource';
@@ -245,3 +245,58 @@ it('rejects foliate fixed-layout before constructing a reflowable source and rel
   expect(destroy).toHaveBeenCalledOnce();
   expect(blobs.size).toBe(0);
 });
+
+it('resolves HTML entities in package files without touching XML ones', () => {
+  expect(resolveNamedEntities('<a>x&nbsp;y &eacute; &amp; &#65; &notes; &LT;</a>')).toBe(
+    '<a>x&#160;y &#233; &amp; &#65;   &#60;</a>',
+  );
+  const declared = '<!DOCTYPE a [<!ENTITY own "x">]><a>&own;</a>';
+  expect(resolveNamedEntities(declared)).toBe(declared);
+});
+
+it('opens a book whose description uses an HTML entity', async () => {
+  const book = await epubWith(
+    '<dc:description>One&nbsp;two</dc:description><dc:title>Entity book</dc:title>',
+  );
+  expect((await open(book)).metadata.title).toBe('Entity book');
+});
+
+/** The smallest EPUB with this metadata, as an uncompressed ZIP. */
+async function epubWith(metadata: string): Promise<Blob> {
+  const { crc32 } = await import('node:zlib');
+  const files = {
+    'META-INF/container.xml':
+      '<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="a.opf" media-type="application/oebps-package+xml"/></rootfiles></container>',
+    'a.opf': `<package xmlns="http://www.idpf.org/2007/opf" version="2.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">${metadata}</metadata><manifest><item id="p" href="p.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="p"/></spine></package>`,
+    'p.xhtml': '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Text</p></body></html>',
+  };
+  const local: Buffer[] = [];
+  const central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const bytes = Buffer.from(text);
+    // Shared by both headers: version, flags, method, time, date, CRC, sizes, name, extra.
+    const common = Buffer.alloc(26);
+    common.writeUInt16LE(20, 0);
+    common.writeUInt32LE(crc32(bytes), 10);
+    common.writeUInt32LE(bytes.length, 14);
+    common.writeUInt32LE(bytes.length, 18);
+    common.writeUInt16LE(name.length, 22);
+    const entry = Buffer.concat([Buffer.from('PK\x03\x04'), common, Buffer.from(name), bytes]);
+    const place = Buffer.alloc(14);
+    place.writeUInt32LE(offset, 10);
+    central.push(
+      Buffer.concat([Buffer.from('PK\x01\x02\x14\x00'), common, place, Buffer.from(name)]),
+    );
+    local.push(entry);
+    offset += entry.length;
+  }
+  const directory = Buffer.concat(central);
+  const end = Buffer.alloc(22);
+  end.write('PK\x05\x06', 'latin1');
+  end.writeUInt16LE(central.length, 8);
+  end.writeUInt16LE(central.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return new NodeBlob([Buffer.concat([...local, directory, end])]) as unknown as Blob;
+}

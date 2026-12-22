@@ -247,27 +247,19 @@ pub fn caption_rects(
     Ok(physical)
 }
 
+/// The resize edge inside the client area: the top one, with its corners. The native border on the
+/// other sides lies outside the client.
 pub fn resize_hit(x: i32, y: i32, width: i32, height: i32, border: i32) -> Option<ResizeDirection> {
     use ResizeDirection::*;
-    if x < 0 || y < 0 || x >= width || y >= height || border <= 0 {
+    if x < 0 || y < 0 || x >= width || y >= height || y >= border {
         return None;
     }
-    let (left, right, top, bottom) = (
-        x < border,
-        x >= width - border,
-        y < border,
-        y >= height - border,
-    );
-    match (left, right, top, bottom) {
-        (true, _, true, _) => Some(NorthWest),
-        (_, true, true, _) => Some(NorthEast),
-        (true, _, _, true) => Some(SouthWest),
-        (_, true, _, true) => Some(SouthEast),
-        (true, _, _, _) => Some(West),
-        (_, true, _, _) => Some(East),
-        (_, _, true, _) => Some(North),
-        (_, _, _, true) => Some(South),
-        _ => None,
+    if x < border {
+        Some(NorthWest)
+    } else if x >= width - border {
+        Some(NorthEast)
+    } else {
+        Some(North)
     }
 }
 
@@ -423,25 +415,25 @@ mod tests {
         assert!(caption_rects(&r, viewport(1.0), 1.0).is_err());
     }
     #[test]
-    fn all_edges_and_corners_at_three_dpis() {
+    fn only_the_top_edge_resizes_from_inside_at_three_dpis() {
         use ResizeDirection::*;
         for s in [1.0, 1.5, 2.0] {
             let b = resize_width(s).unwrap();
             let (w, h) = (800, 600);
             for (x, y, expected) in [
-                (0, 0, NorthWest),
-                (w - 1, 0, NorthEast),
-                (0, h - 1, SouthWest),
-                (w - 1, h - 1, SouthEast),
-                (0, 100, West),
-                (w - 1, 100, East),
-                (100, 0, North),
-                (100, h - 1, South),
+                (0, 0, Some(NorthWest)),
+                (w - 1, b - 1, Some(NorthEast)),
+                (100, 0, Some(North)),
+                (100, b, None),
+                // The page's own pixels, scroll bar included.
+                (w - 1, 100, None),
+                (0, 100, None),
+                (100, h - 1, None),
+                (0, h - 1, None),
+                (w - 1, h - 1, None),
             ] {
-                assert_eq!(resize_hit(x, y, w, h, b), Some(expected));
+                assert_eq!(resize_hit(x, y, w, h, b), expected, "({x},{y}) at {s}");
             }
-            assert_eq!(resize_hit(b, b, w, h, b), None);
-            assert_eq!(resize_hit(w - b - 1, h - b - 1, w, h, b), None);
         }
     }
     #[test]

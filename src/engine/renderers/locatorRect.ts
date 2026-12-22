@@ -1,7 +1,8 @@
 ﻿import type { Locator } from '@contract/types';
 import type { LocatorBridge } from './flow/flowAnchor';
 import type { SectionFrame } from './flow/sectionFrame';
-import { rangeAtOffset } from './flow/sectionText';
+import { mediaAt, rangeAtOffset } from './flow/sectionText';
+import { columnOfBox, type PagedGeometry } from './paged/pagedMath';
 
 /** Browser viewport coordinates, including the iframe's scroll/transform placement. */
 export interface LocatorRect {
@@ -18,7 +19,8 @@ export function locatorViewportRect(
   frameAt: (index: number) => SectionFrame | null,
   viewport: HTMLElement | null,
   bridge?: LocatorBridge,
-  columnPitch = 0,
+  /** Paged flow: the columns of the section. */
+  columns?: Pick<PagedGeometry, 'pitch' | 'textW'>,
 ): LocatorRect | null {
   if (!viewport) return null;
   const place = locatorRange(locator, frameAt, bridge);
@@ -33,7 +35,8 @@ export function locatorViewportRect(
     range.setEnd(range.startContainer, range.startOffset + 1);
   const origin = frame.iframe.getBoundingClientRect();
   const clip = viewport.getBoundingClientRect();
-  for (const rect of Array.from(range.getClientRects())) {
+  const picture = mediaAt(range); // the position of a view that starts with a picture
+  for (const rect of picture ? [picture.getBoundingClientRect()] : Array.from(range.getClientRects())) {
     const box = {
       left: origin.left + rect.left,
       top: origin.top + rect.top,
@@ -51,7 +54,7 @@ export function locatorViewportRect(
         ...box,
         marginLeft:
           origin.left +
-          (columnPitch > 0 ? Math.floor((rect.left + 1) / columnPitch) * columnPitch : 0),
+          (columns ? columnOfBox(rect, columns) * columns.pitch : 0),
       };
   }
   return null;

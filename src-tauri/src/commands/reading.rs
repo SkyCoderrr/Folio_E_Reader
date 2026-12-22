@@ -33,6 +33,7 @@ pub async fn txt_prepare(app: tauri::AppHandle, book_id: String) -> Result<TxtMa
             .access
             .with_books(std::slice::from_ref(&book_id), || {
                 let manifest = state.library.db.txt_prepare(&book_id, &settings)?;
+                state.library.db.drop_old_txt_caches(&manifest);
                 for section in &manifest.sections {
                     state
                         .library

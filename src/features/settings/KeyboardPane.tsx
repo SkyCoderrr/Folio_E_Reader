@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { X } from 'lucide-react';
 import type { ActionId, BossKeyStatus, Chord } from '@contract/types';
 import { isAppError } from '../../ipc/commands';
 import { errorCopy } from '../../ipc/errorCopy';
-import { Button, Switch } from '../../ui/kit';
+import { Button, ResetDot, Switch } from '../../ui/kit';
 import {
   MAX_CHORDS_PER_ACTION,
+  actionUsing,
   chordFromEvent,
-  findConflict,
+  findConflicts,
   formatChord,
   isReserved,
   normalizeChord,
@@ -14,7 +16,6 @@ import {
   validateBossChord,
   type KeymapRow,
 } from './chords';
-import { Tooltip } from '../../ui/Tooltip';
 import { Group, Row } from './controls';
 import styles from './settings.module.css';
 
@@ -40,8 +41,8 @@ interface Notice {
   target: Target;
   success?: boolean;
   text: string;
-  /** Present for a same-scope conflict: offers Replace. */
-  replace?: { actionId: ActionId; chord: string; other: KeymapEntry };
+  /** Present for a same-scope conflict: offers Replace, which takes the chords from their actions. */
+  replace?: () => void;
 }
 
 const SCOPE_TITLES: Record<string, string> = {
@@ -50,6 +51,13 @@ const SCOPE_TITLES: Record<string, string> = {
   library: 'Library',
   app: 'App',
 };
+
+/** “Find in book” and “Search the library” */
+const names = (rows: KeymapEntry[]) =>
+  rows
+    .map((r) => `“${r.label}”`)
+    .join(', ')
+    .replace(/, (?=[^,]*$)/, ' and ');
 
 function Chip({ chord, onRemove, label }: { chord: string; onRemove?: () => void; label: string }) {
   return (
@@ -62,7 +70,7 @@ function Chip({ chord, onRemove, label }: { chord: string; onRemove?: () => void
           aria-label={`Remove ${formatChord(chord)} from ${label}`}
           onClick={onRemove}
         >
-          ×
+          <X size={12} strokeWidth={1.5} aria-hidden />
         </button>
       ) : null}
     </span>
@@ -72,6 +80,12 @@ function Chip({ chord, onRemove, label }: { chord: string; onRemove?: () => void
 export function KeyboardPane(p: KeyboardPaneProps) {
   const [recording, setRecording] = useState<Target | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const isBoss = (chord: string) =>
+    p.bossEnabled && normalizeChord(chord) === normalizeChord(p.bossChord);
+  /** After a button that removed itself: back to the row's Record button. */
+  const focusRow = (id: Target) =>
+    root.current?.querySelector<HTMLElement>(`[data-record="${id}"]`)?.focus();
 
   async function commitBoss(chord: string) {
     const verdict = validateBossChord(chord, p.debugBuild);
@@ -81,7 +95,17 @@ export function KeyboardPane(p: KeyboardPaneProps) {
         text:
           verdict.reason === 'reserved'
             ? `${formatChord(chord)} is reserved by Windows. Pick another shortcut.`
-            : `${formatChord(chord)} needs Ctrl, Alt or Shift. Pause, Scroll Lock and F13–F24 also work on their own.`,
+            : verdict.reason === 'typesText'
+              ? `${formatChord(chord)} types a character in other apps. Add Ctrl or Alt.`
+              : `${formatChord(chord)} needs Ctrl, Alt or Shift. Pause, Scroll Lock and F13–F24 also work on their own.`,
+      });
+      return;
+    }
+    const used = actionUsing(p.keymap, chord);
+    if (used) {
+      setNotice({
+        target: 'boss',
+        text: `${formatChord(chord)} is already used by “${used.label}”. Pick another shortcut, or remove it there first.`,
       });
       return;
     }
@@ -116,12 +140,22 @@ export function KeyboardPane(p: KeyboardPaneProps) {
       });
       return;
     }
-    const other = findConflict(p.keymap, actionId, chord);
-    if (other) {
+    if (isBoss(chord)) {
       setNotice({
         target: actionId,
-        text: `${formatChord(chord)} is already used by “${other.label}”.`,
-        replace: { actionId, chord, other },
+        text: `${formatChord(chord)} is your boss key, which Windows takes before the book does. Pick another shortcut.`,
+      });
+      return;
+    }
+    const others = findConflicts(p.keymap, actionId, chord);
+    if (others.length) {
+      setNotice({
+        target: actionId,
+        text: `${formatChord(chord)} is already used by ${names(others)}.`,
+        replace: () => {
+          take(others, [chord]);
+          p.onRebind(actionId, [...row.chords, chord]);
+        },
       });
       return;
     }
@@ -129,20 +163,48 @@ export function KeyboardPane(p: KeyboardPaneProps) {
     p.onRebind(actionId, [...row.chords, chord]);
   }
 
-  function replace(r: NonNullable<Notice['replace']>) {
-    p.onRebind(
-      r.other.actionId,
-      r.other.chords.filter((c) => normalizeChord(c) !== r.chord),
-    );
-    const row = p.keymap.find((x) => x.actionId === r.actionId);
-    p.onRebind(r.actionId, [...(row?.chords ?? []), r.chord]);
-    setNotice(null);
+  /** Frees the chords: one write for each action, which can hold several of them. */
+  const take = (from: Iterable<KeymapEntry>, chords: string[]) => {
+    const taken = new Set(chords.map(normalizeChord));
+    for (const row of from)
+      p.onRebind(
+        row.actionId,
+        row.chords.filter((c) => !taken.has(normalizeChord(c))),
+      );
+  };
+
+  /** The defaults may have been given to other actions since: say so before taking them back. */
+  function reset(row: KeymapEntry) {
+    const taken = row.defaults.flatMap((chord) => {
+      const others = findConflicts(p.keymap, row.actionId, chord);
+      return others.length ? [{ chord, others }] : [];
+    });
+    if (!taken.length) {
+      setNotice(null);
+      p.onResetBinding(row.actionId);
+      return;
+    }
+    setNotice({
+      target: row.actionId,
+      text: `The default ${taken.map((t) => `${formatChord(t.chord)} is now used by ${names(t.others)}`).join(', and ')}.`,
+      replace: () => {
+        take(
+          new Set(taken.flatMap((t) => t.others)),
+          taken.map((t) => t.chord),
+        );
+        p.onResetBinding(row.actionId);
+      },
+    });
   }
 
   // Capture the next chord. Esc cancels recording, so Esc is bound by Reset, not by recording.
   useEffect(() => {
     if (!recording) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        setRecording(null); // Tab moves on, as it does everywhere: focus leaves with it
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
@@ -161,12 +223,13 @@ export function KeyboardPane(p: KeyboardPaneProps) {
   });
 
   const bossNotice = notice?.target === 'boss' ? notice : null;
+  const clash = p.bossEnabled ? actionUsing(p.keymap, p.bossChord) : null;
   const bossFailed = p.bossStatus?.enabled && !p.bossStatus.registered;
   const scopes = [...new Set(p.keymap.map((r) => r.scope))];
   const anyModified = p.keymap.some((r) => !sameChords(r.chords, r.defaults));
 
   return (
-    <>
+    <div ref={root} className={styles.paneBody}>
       <Group title="Boss key">
         {bossFailed ? (
           <div className={styles.banner} role="alert">
@@ -175,14 +238,19 @@ export function KeyboardPane(p: KeyboardPaneProps) {
                 ? `Another app is already using ${formatChord(p.bossStatus.shortcut)}. Pick a different shortcut.`
                 : `The boss key couldn't be registered (${formatChord(p.bossStatus?.shortcut ?? p.bossChord)}). Pick a different shortcut.`}
             </span>
-            <Button variant="secondary" onClick={() => setRecording('boss')}>
+            <Button
+              onClick={() => {
+                setRecording('boss');
+                focusRow('boss');
+              }}
+            >
               Change…
             </Button>
           </div>
         ) : null}
         <Row
           title="Hide window instantly"
-          hint="Hides the window and its taskbar button, from any app."
+          hint="Hides the window and its taskbar button, from any app. Press it again to bring Folio back."
         >
           <Switch label="Enabled" checked={p.bossEnabled} onChange={p.onBossEnabled} />
         </Row>
@@ -190,27 +258,32 @@ export function KeyboardPane(p: KeyboardPaneProps) {
           <div className={styles.keyRow}>
             <div className={styles.keyLabel}>Shortcut</div>
             <div className={styles.chips}>
-              <Chip chord={p.bossChord} label="Boss key" />
-              {recording === 'boss' ? <Recording /> : null}
+              {recording === 'boss' ? <Recording /> : <Chip chord={p.bossChord} label="Boss key" />}
             </div>
             <div className={styles.keyAction}>
-              {recording === 'boss' ? (
-                <span className={styles.escHint}>Esc to cancel</span>
-              ) : (
-                <Button
-                  variant="ghost"
-                  className={styles.recordBtn}
-                  onClick={() => setRecording('boss')}
-                >
-                  Record
-                </Button>
-              )}
+              <Button
+                variant="ghost"
+                className={styles.recordBtn}
+                data-record="boss"
+                onClick={() => {
+                  setNotice(null);
+                  setRecording(recording === 'boss' ? null : 'boss');
+                }}
+              >
+                {recording === 'boss' ? 'Cancel' : 'Record'}
+              </Button>
             </div>
           </div>
         </div>
         {bossNotice ? (
           <div className={bossNotice.success ? undefined : styles.error} role={bossNotice.success ? "status" : "alert"}>
             {bossNotice.text}
+          </div>
+        ) : null}
+        {clash && !bossNotice ? (
+          <div className={styles.error} role="alert">
+            {formatChord(p.bossChord)} is also used by “{clash.label}”, which cannot work while the
+            boss key is on. Change one of them.
           </div>
         ) : null}
       </Group>
@@ -222,7 +295,12 @@ export function KeyboardPane(p: KeyboardPaneProps) {
             <Button
               variant="ghost"
               className={styles.groupHeadAction}
-              onClick={p.onResetAllBindings}
+              onClick={() => {
+                // This button goes once everything has its default: on to the first shortcut.
+                root.current?.querySelector<HTMLElement>('[data-field-focus]')?.focus();
+                setNotice(null);
+                p.onResetAllBindings();
+              }}
             >
               Reset all to defaults
             </Button>
@@ -242,22 +320,13 @@ export function KeyboardPane(p: KeyboardPaneProps) {
                   <div
                     key={r.actionId}
                     className={styles.keyRow}
+                    data-field=""
                     data-recording={isRec || undefined}
                   >
                     <div className={styles.keyLabel}>
                       <span className={styles.keyLabelText}>{r.label}</span>
                       {modified ? (
-                        <Tooltip label="Reset to default" align="start">
-                          <button
-                            type="button"
-                            className={styles.resetDot}
-                            aria-label={`Reset ${r.label}`}
-                            onClick={() => {
-                              setNotice(null);
-                              p.onResetBinding(r.actionId);
-                            }}
-                          />
-                        </Tooltip>
+                        <ResetDot label={r.label} align="start" onReset={() => reset(r)} />
                       ) : null}
                     </div>
                     <div className={styles.chips}>
@@ -269,44 +338,59 @@ export function KeyboardPane(p: KeyboardPaneProps) {
                           key={c}
                           chord={c}
                           label={r.label}
-                          onRemove={() =>
-                            p.onRebind(
-                              r.actionId,
-                              r.chords.filter((x) => x !== c),
-                            )
-                          }
+                          onRemove={() => {
+                            setNotice(null);
+                            focusRow(r.actionId);
+                            take([r], [c]);
+                          }}
                         />
                       ))}
                       {isRec ? <Recording /> : null}
                     </div>
                     <div className={styles.keyAction}>
-                      {isRec ? (
-                        <span className={styles.escHint}>Esc to cancel</span>
-                      ) : (
-                        <Button
-                          variant="ghost"
-                          className={styles.recordBtn}
-                          aria-label={`Add shortcut for ${r.label}`}
-                          disabled={full}
-                          title={full ? 'Up to 3 shortcuts per action' : undefined}
-                          onClick={() => {
-                            setNotice(null);
-                            setRecording(r.actionId);
-                          }}
-                        >
-                          Record
-                        </Button>
-                      )}
+                      {/* One button for both, so focus stays put while recording. */}
+                      <Button
+                        variant="ghost"
+                        className={styles.recordBtn}
+                        data-record={r.actionId}
+                        data-field-focus=""
+                        aria-label={isRec ? undefined : `Add shortcut for ${r.label}`}
+                        aria-disabled={full}
+                        onClick={() => {
+                          setNotice(null);
+                          if (isRec) setRecording(null);
+                          else if (full)
+                            setNotice({
+                              target: r.actionId,
+                              text: `An action can have ${MAX_CHORDS_PER_ACTION} shortcuts. Remove one first.`,
+                            });
+                          else setRecording(r.actionId);
+                        }}
+                      >
+                        {isRec ? 'Cancel' : 'Record'}
+                      </Button>
                     </div>
                     {n ? (
                       <div className={styles.notice} role="alert">
                         <span>{n.text}</span>
                         {n.replace ? (
                           <>
-                            <Button variant="secondary" onClick={() => replace(n.replace!)}>
+                            <Button
+                              onClick={() => {
+                                focusRow(r.actionId);
+                                n.replace!();
+                                setNotice(null);
+                              }}
+                            >
                               Replace
                             </Button>
-                            <Button variant="ghost" onClick={() => setNotice(null)}>
+                            <Button
+                              variant="ghost"
+                              onClick={() => {
+                                focusRow(r.actionId);
+                                setNotice(null);
+                              }}
+                            >
                               Cancel
                             </Button>
                           </>
@@ -319,7 +403,7 @@ export function KeyboardPane(p: KeyboardPaneProps) {
           </div>
         ))}
       </section>
-    </>
+    </div>
   );
 }
 

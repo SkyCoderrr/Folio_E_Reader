@@ -43,6 +43,19 @@ fn startup_error(error: impl std::fmt::Display) -> ! {
     }
     std::process::exit(2)
 }
+/// The library shows covers before any book is opened, so their folder is granted once.
+/// book_open and txt_prepare grant the files they hand out.
+pub fn grant_covers(
+    scope: &tauri::scope::fs::Scope,
+    profile: &profile::Profile,
+) -> Result<(), contract::AppError> {
+    if !profile::within(&profile::canonical_future(&profile.covers)?, &profile.root) {
+        return Err(storage::io_error("Asset root escapes profile"));
+    }
+    scope
+        .allow_directory(&profile.covers, false)
+        .map_err(storage::io_error)
+}
 pub fn run() {
     let started = std::time::Instant::now();
     let profile = profile::Profile::resolve(std::env::var_os("E_READER_PROFILE_DIR"), || {
@@ -122,24 +135,7 @@ pub fn run() {
                 })?;
                 log::info!("Settings loaded");
                 app.manage(system::boss::Boss::new(&settings.effective.boss_key));
-                let scope = app.asset_protocol_scope();
-                if profile.validate_library(&settings.library_dir).is_ok() {
-                    for file in profile::library_files(&settings.library_dir) {
-                        if let Err(e) = scope.allow_file(&file) {
-                            log::warn!("Library asset skipped: {e}");
-                        }
-                    }
-                }
-                for path in [&profile.cache, &profile.covers] {
-                    if !profile::within(&profile::canonical_future(path)?, &profile.root) {
-                        return Err(Box::new(storage::io_error("Asset root escapes profile")));
-                    }
-                    for file in profile::library_files(path) {
-                        if let Err(e) = scope.allow_file(file) {
-                            log::warn!("Generated asset skipped: {e}");
-                        }
-                    }
-                }
+                grant_covers(&app.asset_protocol_scope(), &profile)?;
                 log::info!("Asset scope configured");
                 let native = settings.effective.window.title_bar == TitleBarMode::Native;
                 let kv = kv::KvStore::open(profile.kv.clone())?;
@@ -152,18 +148,6 @@ pub fn run() {
                 let library = Arc::new(import::Library::start(database, move |event| {
                     let result = match event {
                         import::ImportEvent::Item(payload) => {
-                            if let Some(path) = payload
-                                .book
-                                .as_ref()
-                                .and_then(|book| book.cover_path.as_ref())
-                            {
-                                // New covers did not exist during startup's safe-file scan.
-                                if profile::ensure_no_reparse(std::path::Path::new(path)).is_ok()
-                                    && let Err(e) = emitter.asset_protocol_scope().allow_file(path)
-                                {
-                                    log::warn!("Cover asset skipped: {e}");
-                                }
-                            }
                             emitter.emit(contract::event::IMPORT_ITEM, payload)
                         }
                         import::ImportEvent::Done(payload) => {
@@ -224,7 +208,8 @@ pub fn run() {
                         #[cfg(windows)]
                         system::window_frame::install(&window)?;
                         log::info!("WebView configured");
-                        system::window::restore(&window, &profile.window_state)?;
+                        system::window_frame::watch_activation(&window)?;
+                        let opening = system::window::open(&window, &profile.window_state);
                         let event_window = window.clone();
                         window.on_window_event(move |event| match event {
                             tauri::WindowEvent::CloseRequested { api, .. } => {
@@ -240,8 +225,13 @@ pub fn run() {
                             "startup marker: boss ready {}ms",
                             started.elapsed().as_millis()
                         );
-                        system::tray::install(&handle)?;
+                        if let Err(e) = system::tray::install(&handle) {
+                            log::error!("Tray icon unavailable: {e}");
+                        }
                         window.show()?;
+                        if let Some(opening) = opening {
+                            system::window::settle(&window, opening);
+                        }
                         log::info!("Main window shown");
                         log::info!("startup marker: shown {}ms", started.elapsed().as_millis());
                         if pending.mark_ready() {
@@ -311,10 +301,10 @@ pub fn run() {
         ])
         .build(tauri::generate_context!());
     match result {
-        Ok(app) => app.run(|_, event| {
-            if matches!(event, tauri::RunEvent::Ready) {
-                log::info!("startup marker: event loop ready");
-            }
+        Ok(app) => app.run(|app, event| match event {
+            tauri::RunEvent::Ready => log::info!("startup marker: event loop ready"),
+            tauri::RunEvent::Exit => system::window::exiting(app),
+            _ => {}
         }),
         Err(error) => startup_error(error),
     }

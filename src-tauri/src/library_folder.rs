@@ -1,11 +1,20 @@
+mod moves;
 use crate::{
     contract::*,
     db::Database,
     profile::{Profile, within},
     settings::LoadedSettings,
-    storage::io_error,
+    storage::holds_book,
 };
-use std::{fs, io, path::Path};
+pub use moves::resume;
+use moves::{Pending, file_name, remains, settle};
+pub(crate) use moves::{fetch, leftovers, unmark_waiting};
+use std::{collections::HashSet, fs, io, path::Path, sync::atomic::AtomicBool};
+
+/// Whether two paths are spelled alike. Different spellings may still lead to one folder.
+fn same_path(a: &Path, b: &Path) -> bool {
+    within(a, b) && within(b, a)
+}
 
 /// Called only under Library::with_idle, so imports, readers and removal see one root.
 pub fn change(
@@ -15,7 +24,6 @@ pub fn change(
     path: Option<&str>,
     move_files: bool,
     default: &Path,
-    grant: impl FnOnce(&Path) -> Result<(), AppError>,
 ) -> Result<LibrarySetFolderResult, AppError> {
     change_with_commit(
         profile,
@@ -24,12 +32,10 @@ pub fn change(
         path,
         move_files,
         default,
-        grant,
         |candidate| candidate.write(&profile.settings),
     )
 }
 /// The commit callback runs before file moves; it merges only the managed folder fields.
-#[allow(clippy::too_many_arguments)] // Existing folder-change inputs plus a short settings commit callback.
 pub fn change_with_commit(
     profile: &Profile,
     db: &Database,
@@ -37,7 +43,6 @@ pub fn change_with_commit(
     path: Option<&str>,
     move_files: bool,
     default: &Path,
-    grant: impl FnOnce(&Path) -> Result<(), AppError>,
     commit: impl FnOnce(&LoadedSettings) -> Result<(), AppError>,
 ) -> Result<LibrarySetFolderResult, AppError> {
     let destination = profile.validate_library(path.map(Path::new).unwrap_or(default))?;
@@ -47,9 +52,9 @@ pub fn change_with_commit(
         moved: 0,
         failed: Vec::new(),
     };
-    let same =
-        within(&destination, &settings.library_dir) && within(&settings.library_dir, &destination);
-    let folder = if within(&destination, default) && within(default, &destination) {
+    let previous = settings.library_dir.clone();
+    let same = same_path(&destination, &previous);
+    let folder = if same_path(&destination, default) {
         None
     } else {
         Some(result.library_dir.clone())
@@ -63,8 +68,10 @@ pub fn change_with_commit(
             .with_details(serde_json::json!({"path":destination,"reason":error.to_string()}))
     };
     fs::create_dir_all(&destination).map_err(invalid)?;
-    // Probe without overwriting any existing file, then revalidate before granting.
-    let probe = destination.join(format!(".ereader-probe-{}", std::process::id()));
+    // Probe without overwriting any existing file, then revalidate before use.
+    // The name is new each time, so that no network cache answers for it.
+    let name = format!(".ereader-probe-{}-{}", std::process::id(), crate::db::now());
+    let probe = destination.join(&name);
     drop(
         fs::OpenOptions::new()
             .write(true)
@@ -72,97 +79,90 @@ pub fn change_with_commit(
             .open(&probe)
             .map_err(invalid)?,
     );
+    // One folder can have several names: a server and its address, a mapped drive, a share of
+    // this computer. If the probe shows up under the old name, the books are there already.
+    let same_folder =
+        |folder: &Path| same_path(folder, &destination) || folder.join(&name).exists();
+    let renamed = !same && same_folder(&previous);
+    let earlier = Pending::load(profile);
+    let mut from = vec![previous.clone()];
+    for folder in earlier.iter().flat_map(|earlier| &earlier.from) {
+        if !from.iter().any(|known| same_path(known, folder)) {
+            from.push(folder.clone());
+        }
+    }
+    from.retain(|folder| !same_folder(folder));
     fs::remove_file(&probe).map_err(invalid)?;
-    if !same && move_files {
+    let moving = !same && !renamed && move_files;
+    // Books left by an unfinished move follow the library, also when only its name changes.
+    let pending = (moving
+        || renamed
+            && !from.is_empty()
+            && earlier
+                .as_ref()
+                .is_some_and(|e| same_path(&e.to, &previous)))
+    .then(|| Pending {
+        from: from.clone(),
+        to: destination.clone(),
+    });
+    // Books whose complete copy is already there, for example after a move that failed halfway.
+    let mut arrived = HashSet::new();
+    if moving {
         for book in &books {
-            let target = destination.join(
-                Path::new(&book.file_path)
-                    .file_name()
-                    .expect("validated book path"),
-            );
-            if target.try_exists().map_err(invalid)? {
+            let target = destination.join(file_name(book));
+            if !target.try_exists().map_err(invalid)? {
+                continue;
+            }
+            if !target.is_file() || !holds_book(&target, &book.id).map_err(invalid)? {
                 return Err(AppError::new(ErrorCode::LibraryFolderInvalid, "Destination contains a conflicting book file")
                     .with_details(serde_json::json!({"path":destination,"reason":"Destination contains a conflicting book file"})));
             }
+            arrived.insert(book.id.clone());
         }
     }
     profile.validate_library(&destination)?;
-    grant(&destination)?;
     let mut candidate = LoadedSettings {
         effective: settings.effective.clone(),
         raw: settings.raw.clone(),
         library_dir: destination.clone(),
     };
     candidate.effective.library.folder = folder;
+    if let Some(pending) = &pending {
+        pending.save(profile)?;
+    }
     // Commit settings before moving: after this point every per-file failure is returned, never a command rejection.
-    commit(&candidate)?;
+    if let Err(error) = commit(&candidate) {
+        if pending.is_some() {
+            match earlier {
+                Some(earlier) => earlier
+                    .save(profile)
+                    .unwrap_or_else(|e| log::warn!("folder move record: {e}")),
+                None => Pending::clear(profile),
+            }
+        }
+        return Err(error);
+    }
     *settings = candidate;
     db.set_library_dir(destination.clone());
     db.require_existing_library(settings.effective.library.folder.is_some());
-    if move_files && !same {
+    if moving {
+        let mut unfinished = false;
         for book in books {
-            let source = Path::new(&book.file_path);
-            let target = destination.join(source.file_name().expect("validated managed book path"));
-            let moved = db
-                .managed_path(source)
-                .and_then(|_| db.managed_path(&target))
-                .and_then(|_| move_owned(source, &target).map_err(io_error));
-            match moved {
+            let target = destination.join(file_name(&book));
+            let verified = arrived.contains(&book.id);
+            let stop = AtomicBool::new(false);
+            match settle(db, &from, &target, &book.id, verified, &stop) {
                 Ok(()) => result.moved += 1,
                 Err(error) => result.failed.push(FileError {
                     book_id: book.id,
                     message: error.message,
                 }),
             }
+            unfinished |= remains(&from, &target);
+        }
+        if !unfinished {
+            Pending::clear(profile);
         }
     }
     Ok(result)
-}
-
-fn move_owned(source: &Path, target: &Path) -> io::Result<()> {
-    // Both paths were reparse-checked. No replacement flag: never overwrite an unowned file.
-    #[cfg(windows)]
-    {
-        use std::os::windows::ffi::OsStrExt;
-        use windows::{
-            Win32::Storage::FileSystem::{MOVE_FILE_FLAGS, MoveFileExW},
-            core::PCWSTR,
-        };
-        let source: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
-        let target: Vec<u16> = target.as_os_str().encode_wide().chain(Some(0)).collect();
-        match unsafe {
-            MoveFileExW(
-                PCWSTR(source.as_ptr()),
-                PCWSTR(target.as_ptr()),
-                MOVE_FILE_FLAGS(0),
-            )
-        } {
-            Ok(()) => return Ok(()),
-            Err(error) if error.code() == windows::core::HRESULT::from_win32(17) => (),
-            Err(error) => {
-                return Err(io::Error::from_raw_os_error(error.code().0 & 0xffff));
-            }
-        }
-    }
-    #[cfg(not(windows))]
-    if fs::hard_link(source, target).is_ok() {
-        return fs::remove_file(source);
-    }
-    {
-        let mut input = fs::File::open(source)?;
-        let mut output = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(target)?;
-        if let Err(error) = io::copy(&mut input, &mut output).and_then(|_| output.sync_all()) {
-            drop(output);
-            let _ = fs::remove_file(target);
-            return Err(error);
-        }
-    }
-    if let Err(error) = fs::remove_file(source) {
-        let _ = fs::remove_file(target);
-        return Err(error);
-    }
-    Ok(())
 }

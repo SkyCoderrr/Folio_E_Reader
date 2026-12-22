@@ -1,0 +1,87 @@
+.names,
+.report {
+  margin: 0 0 var(--space-5);
+  padding: var(--space-2) var(--space-3);
+  overflow-y: auto;
+  border-radius: var(--radius-lg);
+  background: var(--surface-0);
+  list-style: none;
+}
+.names,
+.report,
+.facts {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+.names {
+  max-height: 30vh;
+}
+.names > li {
+  overflow: hidden;
+  padding: var(--space-1) 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.names > .rest {
+  color: var(--text-2);
+}
+.report {
+  max-height: min(320px, 45vh);
+}
+.report > li {
+  padding: var(--space-2) 0;
+}
+.report > li + li {
+  border-top: 1px solid var(--border);
+}
+.fileName,
+.why {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.fileName {
+  font-weight: var(--fw-strong);
+}
+.why {
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.details {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
+}
+.detailsCover {
+  width: 112px;
+}
+/* A low window: the title and the buttons stay in it, the facts scroll between them. */
+.details {
+  max-height: max(96px, calc(100vh - 280px));
+  overflow-y: auto;
+}
+@media (max-height: 520px) {
+  .detailsCover {
+    width: 72px;
+  }
+}
+.facts {
+  display: grid;
+  flex: 1;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+.facts dt {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.problem {
+  color: var(--danger);
+}

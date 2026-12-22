@@ -10,6 +10,7 @@ import { AppearancePanel } from '../appearance/AppearancePanel';
 import { TocSidebar } from '../toc/TocSidebar';
 import { bookPercent } from '../toc/bookPercent';
 import { sidebarModeFor } from '../toc/sidebarMode';
+import { panelModeFor } from '../appearance/panelMode';
 import { IconButton } from '../../ui/IconButton';
 import { ArrowLeftIcon } from '../../ui/icons';
 import { useWindowState } from '../../ui/useWindowState';
@@ -39,10 +40,10 @@ interface Props {
   suspended?: boolean;
   saveRef: RefObject<(() => Promise<void>) | null>;
 }
-/** RS-10.1 / NAV-02.1: at >= 1280 px open panels push the text column instead of covering it. */
+/** RS-10.1 / NAV-02.1: open panels push the text column where it stays wide enough to read. */
 export function shiftStyle(winW: number, sidebarPush: boolean, panelOpen: boolean): CSSProperties | undefined {
   const left = sidebarPush ? 'var(--sidebar-width)' : '0px';
-  const right = panelOpen && winW >= 1280 ? 'var(--panel-width)' : '0px';
+  const right = panelOpen && panelModeFor(winW) === 'push' ? 'var(--panel-width)' : '0px';
   if (left === '0px' && right === '0px') return undefined;
   return { marginLeft: left, width: `calc(100% - ${left} - ${right})` };
 }

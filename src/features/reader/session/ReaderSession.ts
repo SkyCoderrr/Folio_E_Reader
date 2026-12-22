@@ -32,6 +32,7 @@ import { invoke, isAppError } from '../../../ipc/commands';
 import { listen } from '../../../ipc/events';
 import { errorCopy } from '../../../ipc/errorCopy';
 import { useSettings, loadSettings, flushSettings } from '../../../state/settingsStore';
+import { notifySettingsError } from '../../../state/settingsNotice';
 import { overlays } from '../../../state/overlayStore';
 import { windowState } from '../../../ui/useWindowState';
 import { prepareTxtPreferences } from '../../txt/txtSettings';
@@ -293,7 +294,12 @@ export class ReaderSession {
   async save(): Promise<void> {
     this.#stopMotion();
     this.#capture();
-    await Promise.all([flushSettings(), this.#tracker.flush(), this.#savePosition()]);
+    await Promise.all([
+      // Settings that cannot be written never hold the reader open: say so, the store tries again.
+      flushSettings().catch(notifySettingsError),
+      this.#tracker.flush(),
+      this.#savePosition(),
+    ]);
   }
 
   /**
@@ -317,7 +323,7 @@ export class ReaderSession {
     const note = (e: unknown) => void failed.push(e);
     await settleWithin(LEAVE_MS, [
       this.#savePosition().then(() => (placeSaved = true), note),
-      flushSettings().catch(note),
+      flushSettings().catch(notifySettingsError),
       this.#tracker.flush().catch(note),
     ]);
     if (!placeSaved) {

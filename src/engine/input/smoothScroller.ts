@@ -17,14 +17,17 @@ export interface ContinuousTarget {
 /**
  * A view that moves by whole pages (PaginatorRenderer, ADR-005). A key press is one hold:
  * holdStart turns one page at once and says whether the view then follows the held key with
- * continuous travel (two-page filmstrip) or not (one page per press); holdMove is that travel and
- * returns false at the book edge; holdEnd (release, stop, edge) settles on a page.
+ * continuous travel (two-page filmstrip) or not; holdMove is that travel and returns false at the
+ * book edge; holdEnd (release, stop, edge) settles on a page. A view that does not follow the key
+ * turns page after page while it is held (PAGE_REPEAT_*), as long as canPage says there is one.
  */
 export interface PagedTarget {
   readonly kind: 'paged';
   holdStart(direction: 1 | -1): boolean;
   holdMove(px: number): boolean;
   holdEnd(): void;
+  /** There is a page in this direction (false at the start / end of the book). */
+  canPage(direction: 1 | -1): boolean;
 }
 
 export type ScrollTarget = ContinuousTarget | PagedTarget;
@@ -37,6 +40,12 @@ export const START_FLOOR_PX_S = 240;
  * runs after that frame's other callbacks). The ramp continues from there.
  */
 export const PRESS_LEAD_PX = 1;
+/**
+ * A held key on a view that turns whole pages: the first repeat waits long enough that a slow press
+ * stays one page (the Windows default key delay), then a page as soon as the last slide is done.
+ */
+export const PAGE_REPEAT_DELAY_MS = 500;
+export const PAGE_REPEAT_MS = 200;
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 
 /** Frame-time integration; OS key repeat never contributes distance. */
@@ -48,6 +57,7 @@ export class SmoothScroller {
   private velocity = 0;
   private travelled = 0;
   private initialVelocity = 0;
+  private nextPage = 0;
   /** Timestamp of the last frame the held motion ran in (a repeat in the same frame is no new frame). */
   private lastFrame = -Infinity;
   private glide: ScrollAnimation | null;
@@ -77,7 +87,11 @@ export class SmoothScroller {
     this.travelled = 0;
     const target = this.target;
     if (target.kind === 'paged') {
-      if (!target.holdStart(direction) || this.reducedMotion) return;
+      if (!target.holdStart(direction) || this.reducedMotion) {
+        this.nextPage = this.started + PAGE_REPEAT_DELAY_MS;
+        this.frame = this.clock.request(this.repeatPage);
+        return;
+      }
     } else if (this.reducedMotion) {
       target.scrollBy(direction * this.settings.tapLines * target.getLineHeight());
       return;
@@ -154,6 +168,18 @@ export class SmoothScroller {
     }
     return delta;
   }
+  /** The OS repeat never reaches the scroller (keyRouter drops it), so a held key repeats here. */
+  private repeatPage = (time: number) => {
+    const target = this.target as PagedTarget;
+    const direction = this.direction as 1 | -1;
+    this.frame = 0;
+    if (!target.canPage(direction)) return;
+    if (time >= this.nextPage) {
+      this.nextPage = time + PAGE_REPEAT_MS;
+      target.holdStart(direction);
+    }
+    this.frame = this.clock.request(this.repeatPage);
+  };
   private tick = (time: number) => {
     const target = this.target;
     // One clock (G-PM4): a frame stamped before the key press (its frame began before the event

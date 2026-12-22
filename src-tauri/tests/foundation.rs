@@ -295,17 +295,18 @@ fn asset_scope_denies_profile_settings_and_database() {
     fs::write(&p.database, b"test").unwrap();
     fs::write(p.cache.join("section.html"), b"test").unwrap();
     fs::write(library.join("book.epub"), b"test").unwrap();
-    for dir in [&library, &p.cache, &p.covers] {
-        for file in e_reader_lib::profile::library_files(dir) {
-            scope.allow_file(file).unwrap();
-        }
-    }
+    fs::write(p.covers.join("cover.jpg"), b"test").unwrap();
+    fs::create_dir(p.covers.join("escape")).unwrap();
+    fs::write(p.covers.join("escape/settings.json"), b"test").unwrap();
+    e_reader_lib::grant_covers(&scope, &p).unwrap();
     assert!(!scope.is_allowed(&p.root));
     assert!(!scope.is_allowed(&p.settings));
     assert!(!scope.is_allowed(p.covers.join("escape/settings.json")));
     assert!(!scope.is_allowed(&p.database));
-    assert!(scope.is_allowed(p.cache.join("section.html")));
-    assert!(scope.is_allowed(library.join("book.epub")));
+    assert!(scope.is_allowed(p.covers.join("cover.jpg")));
+    // Books and TXT sections are granted one by one when they are opened.
+    assert!(!scope.is_allowed(p.cache.join("section.html")));
+    assert!(!scope.is_allowed(library.join("book.epub")));
 }
 #[test]
 fn settings_integer_enum_and_zero_range_repair() {
@@ -357,15 +358,13 @@ fn recursive_library_alias_is_skipped_without_aborting_settings_load() {
     assert!(settings::load(&p, || panic!()).is_ok());
     fs::create_dir_all(&p.covers).unwrap();
     junction(&p.covers.join("escape"), &p.root);
-    let safe = library.join("safe.txt");
+    let safe = p.covers.join("safe.jpg");
     fs::write(&safe, "safe").unwrap();
     let app = tauri::test::mock_app();
     let scope =
         tauri::scope::fs::Scope::new(&app, &tauri::utils::config::FsScope::AllowedPaths(vec![]))
             .unwrap();
-    for file in e_reader_lib::profile::library_files(&library) {
-        scope.allow_file(file).unwrap();
-    }
+    e_reader_lib::grant_covers(&scope, &p).unwrap();
     assert!(scope.is_allowed(&safe));
     assert!(!scope.is_allowed(library.join("escape/settings.json")));
     assert!(!scope.is_allowed(p.covers.join("escape/settings.json")));
@@ -380,16 +379,14 @@ fn recursive_library_alias_is_skipped_without_aborting_settings_load() {
 
 #[cfg(windows)]
 #[test]
-fn unreadable_file_is_skipped_without_granting_or_aborting_the_library() {
+fn unreadable_file_is_skipped_without_aborting_the_library() {
     use std::os::windows::process::CommandExt;
     let (_temp, p) = profile();
     let root = p.root.join("library");
     fs::create_dir(&root).unwrap();
     let id = "c".repeat(32);
     let unreadable = root.join(format!("{id}.txt"));
-    let safe = root.join("safe.txt");
     fs::write(&unreadable, "private").unwrap();
-    fs::write(&safe, "safe").unwrap();
     let db = e_reader_lib::db::Database::open(p.clone(), root.clone());
     db.insert(&e_reader_lib::db::NewBook {
         id: id.clone(),
@@ -414,7 +411,6 @@ fn unreadable_file_is_skipped_without_granting_or_aborting_the_library() {
     assert!(fs::File::open(&unreadable).is_err());
     assert!(settings::load(&p, || panic!()).is_ok());
     assert!(p.validate_library(&root).is_ok());
-    assert_eq!(e_reader_lib::profile::library_files(&root), vec![safe]);
     assert!(db.list().unwrap()[0].file_missing);
     assert_eq!(
         db.open_book(&id).unwrap_err().code,
@@ -491,7 +487,7 @@ fn missing_custom_library_is_preserved_and_reported_offline() {
     );
     // The same runtime and a fresh launch both recover without a settings edit.
     fs::create_dir(&custom).unwrap();
-    fs::write(custom.join(format!("{}.txt", "a".repeat(32))), "restored").unwrap();
+    fs::write(custom.join(format!("{}.txt", "a".repeat(32))), "restored!!").unwrap();
     assert!(!library.db.library_offline());
     assert!(!library.db.list().unwrap()[0].file_missing);
     let reloaded = settings::load(&p, || panic!()).unwrap();
@@ -583,4 +579,50 @@ fn unavailable_default_root_starts_offline_and_does_not_reset_books_or_settings(
     fs::write(root.join(format!("{}.txt", "b".repeat(32))), "retained").unwrap();
     assert!(!db.library_offline());
     assert!(!db.list().unwrap()[0].file_missing);
+}
+
+/// OneDrive marks synced files and folders as reparse points without making them links. The
+/// cloud tags cannot be created here, so the test uses another tag that names no other file.
+#[cfg(windows)]
+#[test]
+fn reparse_points_that_are_not_links_are_ordinary_files() {
+    use std::os::windows::{fs::MetadataExt, io::AsRawHandle};
+    use windows::Win32::{Foundation::HANDLE, System::IO::DeviceIoControl};
+    const FSCTL_SET_REPARSE_POINT: u32 = 0x0009_00a4;
+    let (temp, p) = profile();
+    let library = temp.path().join("OneDrive");
+    fs::create_dir(&library).unwrap();
+    let book = library.join("book.txt");
+    fs::write(&book, "book").unwrap();
+    let file = fs::OpenOptions::new().write(true).open(&book).unwrap();
+    // REPARSE_GUID_DATA_BUFFER: a third-party tag without the name-surrogate bit, no data.
+    let mut buffer = 0x0000_0042u32.to_le_bytes().to_vec();
+    buffer.extend([0; 4]);
+    buffer.extend([7; 16]);
+    let set = unsafe {
+        DeviceIoControl(
+            HANDLE(file.as_raw_handle()),
+            FSCTL_SET_REPARSE_POINT,
+            Some(buffer.as_ptr().cast()),
+            buffer.len() as u32,
+            None,
+            0,
+            None,
+            None,
+        )
+    };
+    drop(file);
+    if let Err(e) = set {
+        eprintln!("skipped: this system cannot set a reparse tag: {e}");
+        return;
+    }
+    assert_ne!(
+        fs::symlink_metadata(&book).unwrap().file_attributes() & 0x400,
+        0
+    );
+    assert!(!e_reader_lib::profile::is_reparse(&book).unwrap());
+    let candidates = e_reader_lib::import::walk::enumerate(&[book.to_string_lossy().into_owned()]);
+    assert_eq!(candidates.len(), 1);
+    assert!(candidates[0].error.is_none());
+    assert!(p.validate_library(&library).is_ok());
 }

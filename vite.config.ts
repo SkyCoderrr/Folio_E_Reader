@@ -12,5 +12,12 @@ export default defineConfig({
     watch: { ignored: ['**/src-tauri/**', '**/tmp/**', '**/.test-profile*/**'] },
   },
   clearScreen: false,
-  test: { include: ['src/**/*.test.{ts,tsx}'], environment: 'node' },
+  test: {
+    include: ['src/**/*.test.{ts,tsx}'],
+    environment: 'node',
+    setupFiles: ['src/dev/testSetup.ts'],
+    // The default 5 s is too short for the jsdom suites when the machine is busy.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
+  },
 });

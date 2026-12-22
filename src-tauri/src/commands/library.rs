@@ -53,13 +53,6 @@ pub async fn library_set_folder(
                 path.as_deref(),
                 move_files,
                 &default,
-                |path| {
-                    let scope = app.asset_protocol_scope();
-                    for file in crate::profile::library_files(path) {
-                        scope.allow_file(file).map_err(crate::storage::io_error)?;
-                    }
-                    Ok(())
-                },
                 |candidate| {
                     let folder = candidate.effective.library.clone();
                     let library_dir = candidate.library_dir.clone();

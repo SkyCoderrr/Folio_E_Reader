@@ -6,6 +6,7 @@ import type { Settings, SettingsPane } from '@contract/types';
 import defaults from '../../../contract/settings.defaults.json';
 import { AppearancePanel } from '../appearance/AppearancePanel';
 vi.mock('../../ipc/commands', async (original) => ({ ...(await original<typeof import('../../ipc/commands')>()), invoke: vi.fn(async () => []) }));
+import { useSettings } from '../../state/settingsStore';
 import { SettingsPage, type SettingsPageProps } from './SettingsPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -132,9 +133,9 @@ it('audits every contract default key against a reachable UI control or document
       'The contract only permits copy in v1; Library displays this fixed value.',
   };
   const controls: Record<string, [SettingsPane | 'appearance' | 'reader', string]> = {
-    activePresetId: ['appearance', 'Presets'],
-    presets: ['appearance', 'Save as Preset'],
-    styleOverrides: ['appearance', 'Size'],
+    activePresetId: ['reading', 'Themes'],
+    presets: ['reading', 'Save as theme'],
+    styleOverrides: ['appearance', 'Text size'],
     'reader.flow': ['reading', 'Reading flow'],
     'reader.pagesPerView': ['reading', 'Pages per view'],
     'layout.minSpreadWidthPx': ['reading', 'Minimum width for two pages'],
@@ -204,4 +205,169 @@ it('shows the conflict inline without leaking the backend message', async () => 
   await act(async () => press({ code: 'KeyJ', ctrlKey: true, altKey: true }));
   expect(host.textContent).toContain('In use by another app');
   expect(host.textContent).not.toContain('raw Windows detail');
+});
+
+const alertText = () => host.querySelector('[role="alert"]')?.textContent ?? '';
+const boss = (shortcut: string, enabled = true) => ({
+  enabled,
+  shortcut,
+  registered: enabled,
+  error: null,
+});
+
+it('refuses a boss key an in-app shortcut uses, or one that types text', () => {
+  const p = mount();
+  for (const [init, text] of [
+    [{ code: 'KeyT' }, 'needs Ctrl, Alt or Shift'],
+    [{ code: 'KeyT', shiftKey: true }, 'types a character'],
+  ] as const) {
+    click(button('Record'));
+    press(init);
+    expect(alertText()).toContain(text);
+  }
+  act(() => root.unmount());
+  root = createRoot(host);
+  mount({
+    onBossShortcut: p.onBossShortcut,
+    keymap: [{ ...keymap[0]!, chords: ['Ctrl+Comma'] }],
+  });
+  click(button('Record'));
+  press({ code: 'Comma', ctrlKey: true });
+  expect(alertText()).toContain('already used by “Scroll down”');
+  expect(p.onBossShortcut).not.toHaveBeenCalled();
+});
+
+it('refuses the boss key for an action while it is on, and points out an existing clash', () => {
+  let p = mount({ bossStatus: boss('Ctrl+Alt+B') });
+  click(byLabel('Add shortcut for Contents'));
+  press({ code: 'KeyB', ctrlKey: true, altKey: true });
+  expect(p.onRebind).not.toHaveBeenCalled();
+  expect(alertText()).toContain('is your boss key');
+  p = mount({ bossStatus: boss('Ctrl+Alt+B', false) });
+  click(byLabel('Add shortcut for Contents'));
+  press({ code: 'KeyB', ctrlKey: true, altKey: true });
+  expect(p.onRebind).toHaveBeenCalledWith('toc.toggle', ['T', 'Ctrl+Alt+B']);
+  mount({ bossStatus: boss('T') });
+  expect(alertText()).toContain('also used by “Contents”');
+});
+
+it('Tab and Shift+Tab leave recording instead of being recorded', () => {
+  const p = mount();
+  click(byLabel('Add shortcut for Contents'));
+  const tab = new KeyboardEvent('keydown', { code: 'Tab', bubbles: true, cancelable: true });
+  act(() => void window.dispatchEvent(tab));
+  expect(tab.defaultPrevented).toBe(false); // focus moves on
+  expect(host.textContent).not.toContain('Press a shortcut');
+  expect(p.onRebind).not.toHaveBeenCalled();
+});
+
+it('resetting an action asks before taking its default back from another', () => {
+  const p = mount({
+    keymap: [
+      { ...keymap[0]!, chords: ['ArrowDown', 'T'] },
+      { ...keymap[1]!, chords: [] },
+    ],
+  });
+  click(byLabel('Reset Contents'));
+  expect(p.onResetBinding).not.toHaveBeenCalled();
+  expect(alertText()).toContain('T is now used by “Scroll down”');
+  click(button('Replace'));
+  expect(p.onRebind).toHaveBeenCalledWith('scroll.down', ['ArrowDown']);
+  expect(p.onResetBinding).toHaveBeenCalledWith('toc.toggle');
+});
+
+it('keeps focus in the row while recording and after removing a shortcut', () => {
+  mount();
+  const record = byLabel('Add shortcut for Contents') as HTMLElement;
+  record.focus();
+  click(record);
+  expect(document.activeElement?.textContent).toBe('Cancel');
+  press({ code: 'Escape' });
+  click(byLabel('Remove T from Contents'));
+  expect(document.activeElement).toBe(byLabel('Add shortcut for Contents'));
+});
+
+it('shows a refused chapter pattern beside its field, keeps the text, and lets Escape drop a draft', async () => {
+  const p = mount({ pane: 'txtCjk', refusedRegex: '^(' });
+  const field = () => host.querySelector('textarea')!;
+  expect(field().value).toBe('^(');
+  expect(field().getAttribute('aria-invalid')).toBe('true');
+  expect(alertText()).toContain('not valid');
+  const type = (value: string) =>
+    act(async () => {
+      field().focus();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field(), value);
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  await type('^X');
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  await act(async () => void field().dispatchEvent(escape));
+  expect(escape.defaultPrevented).toBe(true);
+  expect(field().value).toBe('^(');
+  await type('^X');
+  await act(async () => field().blur());
+  expect(p.onPatch).toHaveBeenCalledExactlyOnceWith({ txt: { chapterRegex: '^X' } });
+});
+
+it('shows delays in seconds and stores milliseconds', async () => {
+  const p = mount({ pane: 'reading' });
+  const field = byLabel('Hide toolbar after (s) value') as HTMLInputElement;
+  expect(field.value).toBe('2');
+  await act(async () => {
+    field.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '3.5');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.blur();
+  });
+  expect(p.onPatch).toHaveBeenCalledWith({ chrome: { autoHideDelayMs: 3500 } });
+});
+
+it('resetting a shortcut or all of them leaves focus on a Record button', () => {
+  mount({ keymap: [{ ...keymap[0]!, chords: ['J'] }, keymap[1]!] });
+  const reset = byLabel('Reset Scroll down') as HTMLElement;
+  reset.focus();
+  click(reset); // the chip's own button comes first in the row, and goes with the chip
+  expect(document.activeElement).toBe(byLabel('Add shortcut for Scroll down'));
+  const all = button('Reset all to defaults')!;
+  all.focus();
+  click(all);
+  expect(document.activeElement).toBe(byLabel('Add shortcut for Scroll down'));
+});
+
+it('names and frees every action an app-wide shortcut clashes with', () => {
+  const rows: SettingsPageProps['keymap'] = [
+    { actionId: 'search.open', label: 'Find in book', scope: 'reader', chords: ['Ctrl+F'], defaults: ['Ctrl+F'] },
+    { actionId: 'library.search', label: 'Search', scope: 'library', chords: ['Ctrl+F', 'S'], defaults: ['Ctrl+F'] },
+    { actionId: 'settings.open', label: 'Open settings', scope: 'app', chords: [], defaults: ['Ctrl+F'] },
+  ];
+  const p = mount({ keymap: rows });
+  const freed = () => {
+    expect(p.onRebind).toHaveBeenCalledWith('search.open', []);
+    expect(p.onRebind).toHaveBeenCalledWith('library.search', ['S']);
+    vi.mocked(p.onRebind).mockClear();
+  };
+  click(byLabel('Add shortcut for Open settings'));
+  press({ code: 'KeyF', ctrlKey: true });
+  expect(alertText()).toContain('already used by “Find in book” and “Search”');
+  click(button('Replace'));
+  expect(p.onRebind).toHaveBeenCalledWith('settings.open', ['Ctrl+F']);
+  freed();
+  click(byLabel('Reset Open settings'));
+  expect(alertText()).toContain('now used by “Find in book” and “Search”');
+  click(button('Replace'));
+  expect(p.onResetBinding).toHaveBeenCalledWith('settings.open');
+  freed();
+});
+
+it('the preview ends on whole lines and shows both fonts at every size', () => {
+  const sample = (size: number, lineHeight: number) => {
+    act(() => useSettings.getState().patchStyle({ font: { size }, text: { lineHeight } }));
+    mount({ pane: 'reading' });
+    const box = host.querySelector<HTMLElement>('[aria-label="Preview of the reading page"]')!;
+    return [box.dataset.stacked, ...[...box.querySelectorAll('p')].map((p) => p.style.maxHeight)];
+  };
+  expect(sample(20, 1.6)).toEqual(['true', '3lh', '1lh']);
+  expect(sample(40, 1.6)).toEqual(['false', '2lh', '2lh']);
+  expect(sample(72, 3)).toEqual(['false', '1lh', '1lh']);
+  act(() => void useSettings.getState().revertPreset());
 });

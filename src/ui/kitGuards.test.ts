@@ -67,6 +67,13 @@ describe('tint contrast', () => {
   });
 });
 
+it('every text colour is readable (4.5:1) on every surface', () => {
+  const css = readFileSync(join(SRC, 'ui/tokens.css'), 'utf8');
+  for (const text of ['--text-1', '--text-2', '--text-3'])
+    for (const surface of ['--surface-0', '--surface-1', '--surface-2'])
+      expect(ratio(rgb(token(css, text)), rgb(token(css, surface))), `${text} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+});
+
 it('disables switch and tab indicator transitions under reduced motion', () => {
   const css = readFileSync(join(SRC, 'ui/kit.module.css'), 'utf8');
   const reduced = css.match(/@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\n\}/)?.[1];

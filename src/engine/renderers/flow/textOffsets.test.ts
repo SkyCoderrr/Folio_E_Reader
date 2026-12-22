@@ -58,4 +58,7 @@ describe('frameBaseCss', () => {
     expect(css).toMatch(/html \{[^}]*height: auto !important/);
     expect(css).toContain('max-height: 700px !important');
   });
+  it('caps blocks at the column without beating a narrower max-width of the book', () => {
+    expect(frameBaseCss({ mediaMaxHeightPx: 700 })).toMatch(/\n:where\(body\) :where\([^)]*\bdiv\b[^)]*\btable\) \{ max-width: 100%; \}/);
+  });
 });

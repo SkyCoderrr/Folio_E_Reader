@@ -46,7 +46,7 @@ const mocks = vi.hoisted(() => ({
   scrollBy: vi.fn(),
   window: null as { fullscreen: boolean } | null,
   events: new Map<string, (event: never) => void>(),
-  toast: Object.assign(vi.fn(), { error: vi.fn() }),
+  toast: Object.assign(vi.fn(), { error: vi.fn(), dismiss: vi.fn() }),
   overlap: vi.fn(),
   scrollerSettings: vi.fn(),
   scroller: vi.fn(),
@@ -242,7 +242,7 @@ beforeEach(() => {
       if (command === 'settings_get') return structuredClone(disk);
       if (command === 'book_open') return openExample.result;
       if (command === 'library_list') return [openExample.result.book];
-      if (command === 'book_open') return openExample.result;
+      if (command === 'app_take_open_files') return [];
       if (command === 'settings_patch') {
         disk = mergePatch(disk, args.patch);
         disk.styleOverrides = prune((disk.styleOverrides ?? {}) as Record<string, unknown>);
@@ -808,13 +808,31 @@ it('opens real Settings from the reader, persists its pane, and returns without 
   expect(mocks.mount).toHaveBeenCalledTimes(mounts);
 });
 
+it('leaves the book even when the settings cannot be written, and says so', async () => {
+  await open();
+  const original = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (command: string, args: never) => {
+    if (command === 'settings_patch') throw { code: 'IO_ERROR', message: 'disk full' };
+    return original(command, args);
+  });
+  await act(async () => useSettings.getState().patchStyle({ font: { size: 27 } }));
+  await key('KeyW', { ctrlKey: true });
+  expect(back).toHaveBeenCalledOnce();
+  expect(mocks.toast.error.mock.lastCall).toEqual([
+    expect.stringContaining('could not be saved'),
+    { id: 'settings-save' },
+  ]);
+  mocks.invoke.mockImplementation(original);
+  await act(async () => useSettings.getState().flush());
+});
+
 it('persists reader Appearance UI edits and applies style to the existing renderer', async () => {
   await open();
   await key('KeyA');
   expect(container.querySelector('aside[aria-label="Appearance"]')?.getAttribute('data-open')).toBe(
     'true',
   );
-  const input = container.querySelector('input[aria-label="Size value"]') as HTMLInputElement;
+  const input = container.querySelector('input[aria-label="Text size value"]') as HTMLInputElement;
   await act(async () => {
     input.focus();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '28');
@@ -826,7 +844,8 @@ it('persists reader Appearance UI edits and applies style to the existing render
   expect(disk.styleOverrides.font?.size).toBe(28);
   const mounts = mocks.mount.mock.calls.length;
   await act(async () => button('Sepia').click());
-  expect(mocks.setStyle.mock.calls.at(-1)?.[0]).toMatchObject({ fontSizePx: 20 });
+  // The built-in themes change the colours only: the text size just chosen stays.
+  expect(mocks.setStyle.mock.calls.at(-1)?.[0]).toMatchObject({ fontSizePx: 28, background: '#F3EAD7' });
   expect(mocks.mount).toHaveBeenCalledTimes(mounts);
   await act(async () => useSettings.getState().flush());
   expect(disk.activePresetId).toBe('builtin.sepia');
@@ -924,8 +943,8 @@ it('runs the library folder picker, move confirmation and managed reset flow', a
     moveFiles: true,
   });
   expect(container.querySelector('[data-testid="library-dir"]')?.textContent).toBe('C:\\NewBooks');
-  await act(async () => button('Reset to Default').click());
-  await clickDialog('Keep existing files');
+  await act(async () => button('Reset to default').click());
+  await clickDialog('Leave them');
   expect(mocks.invoke).toHaveBeenCalledWith('library_set_folder', { path: null, moveFiles: false });
   expect(useSettings.getState().settings.library.folder).toBeNull();
 });

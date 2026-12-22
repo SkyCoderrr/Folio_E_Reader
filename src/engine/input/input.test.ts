@@ -478,6 +478,74 @@ describe('scoped key router', () => {
     input.dispatchEvent(key('ArrowDown'));
     expect(r.handle).not.toHaveBeenCalled();
   });
+  it('keeps Escape and modifier shortcuts alive in a text field, and leaves typing and editing to it', () => {
+    const r = setup(['reader', 'app']);
+    const input = document.createElement('input');
+    document.body.append(input);
+    const actions = () => r.handle.mock.calls.splice(0).map(([action]) => action);
+    input.dispatchEvent(key('Escape'));
+    input.dispatchEvent(key('KeyW', { ctrlKey: true }));
+    input.dispatchEvent(key('Comma', { ctrlKey: true }));
+    input.dispatchEvent(key('KeyQ', { ctrlKey: true }));
+    input.dispatchEvent(key('F11'));
+    input.dispatchEvent(key('ArrowLeft', { altKey: true }));
+    expect(actions()).toEqual([
+      'dismiss',
+      'book.close',
+      'settings.open',
+      'app.quit',
+      'fullscreen.toggle',
+      'history.back',
+    ]);
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
+    r.handle.mockClear();
+    const typed = [
+      key('KeyT'),
+      key('Space'),
+      key('Home', { ctrlKey: true }),
+      key('End', { ctrlKey: true }),
+      key('KeyW', { ctrlKey: true, altKey: true }),
+    ];
+    typed.forEach((e) => input.dispatchEvent(e));
+    expect(actions()).toEqual([]);
+    expect(typed.some((e) => e.defaultPrevented)).toBe(false);
+    // A field that used Escape itself (to drop a draft) keeps it.
+    input.addEventListener('keydown', (e) => e.preventDefault(), { once: true });
+    input.dispatchEvent(key('Escape'));
+    expect(actions()).toEqual([]);
+  });
+  it('a shortcut used from a field acts after the typed value is saved; Escape does not save it', () => {
+    const log: string[] = [];
+    const r = setup(['reader', 'app']);
+    r.handle.mockImplementation((action) => log.push(action) > 0);
+    const input = document.createElement('input');
+    document.body.append(input);
+    input.addEventListener('blur', () => log.push('saved'));
+    input.focus();
+    input.dispatchEvent(key('KeyW', { ctrlKey: true }));
+    expect(log).toEqual(['saved', 'book.close']);
+    expect(document.activeElement).toBe(input);
+    log.length = 0;
+    input.dispatchEvent(key('Escape'));
+    expect(log).toEqual(['dismiss']);
+  });
+  it('a slider keeps its arrows and gives every other shortcut back', () => {
+    const r = setup(['reader', 'app']);
+    const slider = document.createElement('input');
+    slider.type = 'range';
+    document.body.append(slider);
+    for (const code of ['ArrowDown', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown'])
+      slider.dispatchEvent(key(code));
+    expect(r.handle).not.toHaveBeenCalled();
+    slider.dispatchEvent(key('Escape'));
+    slider.dispatchEvent(key('KeyT'));
+    slider.dispatchEvent(key('KeyW', { ctrlKey: true }));
+    expect(r.handle.mock.calls.map(([action]) => action)).toEqual([
+      'dismiss',
+      'toc.toggle',
+      'book.close',
+    ]);
+  });
   it('accepts forwarded clones and cancels original default scrolling', () => {
     const r = setup();
     const original = key('PageDown');

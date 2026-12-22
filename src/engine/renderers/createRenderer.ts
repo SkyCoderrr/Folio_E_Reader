@@ -4,8 +4,8 @@
  *   paged + 1            → PaginatorRenderer, one page, animated page turns (ADR-004, ADR-005)
  *   scroll + 2, paged + 2 (opt-in) → PaginatorRenderer in two-page FILMSTRIP mode (owner decision
  *                          t20u, ADR-005): pages move horizontally, one page per step. Both flows
- *                          get the same renderer; reader.flow only decides whether left/right-third
- *                          clicks turn pages (paged) or not (scroll).
+ *                          get the same renderer and behave the same: a two-page view always turns
+ *                          pages, so clicks in the margins do too.
  * The factory never picks two pages by itself: it only honours an explicit `pagesPerView: 2`.
  * Narrow-window fallback: below `minSpreadWidthPx` the filmstrip shows one page and returns to two
  * when wide again (event `spread`, getter getEffectivePagesPerView()); the saved preference is
@@ -88,7 +88,6 @@ export function createRenderer(layout: ReaderLayout, o: CreateRendererOptions = 
             ...common,
             minSpreadWidthPx,
             pagesPerView: kind === 'filmstrip' ? (2 as const) : (1 as const),
-            clickZones: (layout.flow ?? 'scroll') === 'paged',
           }),
         );
   return { renderer, kind };
