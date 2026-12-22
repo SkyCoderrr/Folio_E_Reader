@@ -1215,7 +1215,8 @@ it('honours pauseOnBlur=false, but the pause bus still pauses', async () => {
 it('hides the status pill after 1.5 seconds and shows it again on speed change', async () => {
   controlledFrames();
   await open();
-  vi.useFakeTimers();
+  // Not the frames: jsdom would never give one again, and Base UI waits for one to set the focus.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     await key('KeyS');
     expect(container.textContent).toContain('Auto-scroll');
