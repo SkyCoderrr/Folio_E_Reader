@@ -20,7 +20,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{
             Dwm::{
                 DWMWA_BORDER_COLOR, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
@@ -1314,6 +1314,7 @@ mod tests {
     use super::super::background::SHELL;
     use super::*;
     use windows::Win32::{
+        Foundation::COLORREF,
         Graphics::Gdi::{
             CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, GetPixel, SelectObject,
         },
