@@ -153,6 +153,13 @@ pub async fn window_show_system_menu(window: WebviewWindow) -> Result<(), AppErr
         Ok(())
     }
 }
+/// Not async: commands of this kind run on the window thread in the order they were sent, so the
+/// last colour wins.
+#[tauri::command]
+pub fn window_set_background(window: WebviewWindow, color: String) -> Result<(), AppError> {
+    use crate::system::window_frame::{background::Rgb, set_background};
+    set_background(&window, Rgb::parse(&color)?)
+}
 pub(super) async fn state_worker<T: Send + 'static>(
     app: AppHandle,
     operation: impl FnOnce(&AppState) -> Result<T, AppError> + Send + 'static,

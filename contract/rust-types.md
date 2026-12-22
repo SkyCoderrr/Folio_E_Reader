@@ -176,6 +176,10 @@ pub struct WindowSetCaptionRectsArgs { pub rects: Option<CaptionRects> }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WindowSetBackgroundArgs { pub color: String } // ^#[0-9A-Fa-f]{6}$
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WindowSetFullscreenArgs { pub fullscreen: bool }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

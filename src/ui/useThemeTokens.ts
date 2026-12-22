@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo } from 'react';
 import { themeTokens } from './themeTokens';
+import { windowFollowsTokens } from './windowBackground';
 
 export interface ReadingColors {
   background: string;
@@ -13,7 +14,8 @@ const SWITCHING = 'data-theme-switching';
 /**
  * The interface wears the theme of the open book for as long as the caller is mounted. The tokens go
  * on the document element, because menus, dialogs, tooltips and toasts are portals on <body>. In a
- * layout effect: set and taken away in the same frame as the screen that needs them.
+ * layout effect: set and taken away in the same frame as the screen that needs them. The native window
+ * parts follow (windowBackground.ts).
  */
 export function useThemeTokens(theme: ReadingColors | undefined): void {
   const { background, text, accent } = theme ?? {};
@@ -30,6 +32,7 @@ export function useThemeTokens(theme: ReadingColors | undefined): void {
 
 /** Without this, whatever has a colour transition would show the old theme for another moment. */
 function atOnce(change: (style: CSSStyleDeclaration) => void): void {
+  windowFollowsTokens();
   const root = document.documentElement;
   root.setAttribute(SWITCHING, '');
   change(root.style);

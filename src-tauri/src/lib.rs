@@ -80,6 +80,7 @@ pub fn run() {
         )
         .manage(system::window::Lifecycle::default())
         .manage(system::window_frame::FrameGate::default())
+        .manage(system::window_frame::background::Background::default())
         .manage(system::open_files::OpenFiles::default())
         .setup(move |app| {
             let initialized = (|| -> Result<(), Box<dyn std::error::Error>> {
@@ -188,7 +189,7 @@ pub fn run() {
                         .decorations(native)
                         .shadow(true)
                         .resizable(true)
-                        .background_color(tauri::window::Color(17, 18, 20, 255))
+                        .background_color(system::window_frame::background::SHELL.into())
                         .data_directory(profile.webview.clone())
                         .zoom_hotkeys_enabled(false)
                         .visible(false)
@@ -267,6 +268,7 @@ pub fn run() {
             commands::window_set_fullscreen,
             commands::window_set_caption_rects,
             commands::window_show_system_menu,
+            commands::window_set_background,
             commands::open_external_url,
             commands::app_take_open_files,
             commands::kv_get,
