@@ -68,7 +68,12 @@ pub fn change_with_commit(
             .with_details(serde_json::json!({"path":destination,"reason":error.to_string()}))
     };
     fs::create_dir_all(&destination).map_err(invalid)?;
-    let earlier = Pending::load(profile);
+    let stored = Pending::load(profile);
+    // Once the user has left the books of an earlier move where they were, a move between other
+    // folders is not about them. Back in one of its folders, that move goes on (see `resume`).
+    let earlier = stored
+        .as_ref()
+        .filter(|e| e.covers(&previous) || e.covers(&destination));
     let mut from = vec![previous.clone()];
     for folder in earlier.iter().flat_map(|earlier| &earlier.from) {
         if !from.iter().any(|known| same_path(known, folder)) {
@@ -97,9 +102,7 @@ pub fn change_with_commit(
     }
     // Only a move between these two folders makes such a copy Folio's own, with a leftover in
     // the old folder. Any other may come from software that keeps both folders the same.
-    let between = earlier
-        .as_ref()
-        .filter(|e| e.covers(&previous) && e.covers(&destination));
+    let between = earlier.filter(|e| e.covers(&previous) && e.covers(&destination));
     // What an earlier move had to leave alone stays so: its folder can still be in `from`.
     let mut kept: Vec<_> = earlier.iter().flat_map(|e| e.kept.clone()).collect();
     if moving && between.is_none() {
@@ -109,11 +112,7 @@ pub fn change_with_commit(
     }
     // Books left by an unfinished move follow the library, also when only its name changes.
     let pending = (moving
-        || renamed
-            && !from.is_empty()
-            && earlier
-                .as_ref()
-                .is_some_and(|e| same_path(&e.to, &previous)))
+        || renamed && !from.is_empty() && earlier.is_some_and(|e| same_path(&e.to, &previous)))
     .then(|| Pending {
         from: from.clone(),
         to: destination.clone(),
@@ -132,8 +131,8 @@ pub fn change_with_commit(
     // Commit settings before moving: after this point every per-file failure is returned, never a command rejection.
     if let Err(error) = commit(&candidate) {
         if pending.is_some() {
-            match earlier {
-                Some(earlier) => earlier
+            match &stored {
+                Some(stored) => stored
                     .save(profile)
                     .unwrap_or_else(|e| log::warn!("folder move record: {e}")),
                 None => Pending::clear(profile),
