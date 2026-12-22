@@ -324,7 +324,7 @@ mod batch2_tests {
         std::fs::write(&source, "book").unwrap();
         let (_, book) = crate::import::pipeline::item(
             &state.library.db,
-            &mut crate::import::journal::Journal::load(&state.library.db).unwrap(),
+            &mut state.library.journal.as_ref().unwrap().lock().unwrap(),
             &source,
         )
         .unwrap();

@@ -1,6 +1,6 @@
 ﻿import { describe, expect, it, vi } from 'vitest';
 import type { ReadingSessionInput, Locator } from '@contract/types';
-import { SessionTracker, readingEstimates } from './sessionTracker';
+import { SessionTracker } from './sessionTracker';
 const loc = (n: number): Locator => ({
   sectionIndex: 0,
   charOffset: n,
@@ -93,11 +93,6 @@ describe('SessionTracker', () => {
     t.relocate(loc(5050), 100, true);
     t.relocate(loc(10), 100);
     expect(t.speed).toBe(20);
-    expect(readingEstimates(t.speed, 40, 200, true)).toMatchObject({
-      speedLabel: '20 chars/min',
-      timeLeftChapter: '2 min left in chapter',
-    });
-    expect(readingEstimates(null, 40, 200, false)).toEqual({});
   });
   it('keeps only thirty active minutes in the speed window', () => {
     const { tracker: t, advance } = setup();

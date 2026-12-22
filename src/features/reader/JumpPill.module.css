@@ -1,0 +1,54 @@
+.pill {
+  display: inline-flex;
+  align-items: stretch;
+  height: var(--control-h);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-1);
+  box-shadow: var(--popover-shadow);
+  font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  animation: enter var(--dur-panel-in) var(--ease-out);
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(var(--space-2));
+  }
+}
+.back,
+.dismiss {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: default;
+  transition: background-color var(--dur-hover) ease;
+}
+.back {
+  padding: 0 var(--space-3);
+  border-radius: 999px 0 0 999px;
+}
+.dismiss {
+  justify-content: center;
+  width: var(--control-h);
+  border-left: 1px solid var(--border);
+  border-radius: 0 999px 999px 0;
+  color: var(--text-2);
+}
+@media (hover: hover) and (pointer: fine) {
+  .back:hover,
+  .dismiss:hover {
+    background: var(--active-tint);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pill {
+    animation: none;
+  }
+}

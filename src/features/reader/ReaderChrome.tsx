@@ -7,6 +7,8 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
+import { BookOpen } from 'lucide-react';
 import { consumePress } from '../../engine/input/pressArbiter';
 import { overlays } from '../../state/overlayStore';
 import { TitleBar, type SidebarToggle } from '../../ui/TitleBar';
@@ -21,6 +23,7 @@ import { Popover } from '../../ui/Popover';
 import { Segmented } from '../../ui/Segmented';
 import { useShortcut } from '../../ui/useShortcut';
 import { chromeColors } from './ReaderChrome.colors';
+import { watchFrames } from './session/frameWatch';
 import styles from './ReaderChrome.module.css';
 import '../../ui/tokens.css';
 
@@ -81,6 +84,14 @@ interface Props {
 }
 
 /**
+ * The bottom edge reveals the chrome too, for the progress bar in the footer. It is a sliver that is
+ * only watched, never covered: links and words on the last line keep their clicks.
+ */
+const BOTTOM_ZONE_PX = 24;
+const inEdgeZone = (y: number): boolean =>
+  inRevealZone(y) || (y >= window.innerHeight - BOTTOM_ZONE_PX && y <= window.innerHeight);
+
+/**
  * Reader layout frame. The reading area fills the window; the top bar and footer overlay it
  * (opacity only, they never reflow text) and auto-hide per PRD 6.8.
  */
@@ -106,6 +117,7 @@ export const ReaderChrome = memo(function ReaderChrome({
   const [pointerInZone, setPointerInZone] = useState(false);
   const [hovering, setHovering] = useState(false);
   const [focusWithin, setFocusWithin] = useState(false);
+  const [tabbing, setTabbing] = useState(false);
   const [lingering, setLingering] = useState(false);
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [commandsOpen, setCommandsOpen] = useState(false);
@@ -115,6 +127,8 @@ export const ReaderChrome = memo(function ReaderChrome({
   // read from the overlay store when the press starts (Base UI's own close commits later). A press
   // inside a book iframe never reaches this document: the iframe reports it and consumes it there.
   const readingRef = useRef<HTMLElement>(null);
+  const topRef = useRef<HTMLDivElement>(null);
+  const footRef = useRef<HTMLElement>(null);
   const pressRef = useRef(onSurfacePress);
   useEffect(() => {
     pressRef.current = onSurfacePress;
@@ -156,13 +170,19 @@ export const ReaderChrome = memo(function ReaderChrome({
     setPrevZone(pointerInZone);
     if (pointerInZone) setHideNow(false);
   }
-  const wants = !hideNow && chromeWantsVisible({ pinned, pointerInZone, hovering, menuOpen, focusWithin });
+  const wants = !hideNow && chromeWantsVisible({ pinned, pointerInZone, hovering, menuOpen, focusWithin: focusWithin || tabbing });
   // Show immediately; after `wants` drops, linger for a short grace period before hiding.
   const [prevWants, setPrevWants] = useState(false);
   if (wants !== prevWants) {
     setPrevWants(wants);
     setLingering(wants ? false : true);
   }
+  // Hiding takes the focus out of the bar with it; the text gets the keyboard, not the page body.
+  useEffect(() => {
+    if (!hideNow) return;
+    const a = document.activeElement;
+    if (topRef.current?.contains(a) || footRef.current?.contains(a)) focusHome?.()?.focus({ preventScroll: true });
+  }, [hideNow, focusHome]);
   useEffect(() => {
     if (wants || !lingering) return;
     const t = window.setTimeout(() => setLingering(false), autoHideDelayMs);
@@ -172,28 +192,69 @@ export const ReaderChrome = memo(function ReaderChrome({
 
   useEffect(() => onVisibleChange?.(visible), [visible, onVisibleChange]);
 
-  // Pointer position over the host document (the top strip below covers iframes).
+  // Pointer position over the host document and, for the bottom edge, inside the book's own
+  // documents (the top strip below covers those). A drag that selects text down there is not a
+  // reach for the bar.
   useEffect(() => {
-    const onMove = (e: PointerEvent) => setPointerInZone(inRevealZone(e.clientY));
+    const onMove = (e: PointerEvent) => setPointerInZone(inEdgeZone(e.clientY));
     const onLeave = () => setPointerInZone(false);
     window.addEventListener('pointermove', onMove);
     document.documentElement.addEventListener('pointerleave', onLeave);
+    const unwatch = watchFrames(readingRef.current!, (doc, frame) => {
+      const inBook = (e: PointerEvent) =>
+        setPointerInZone(e.buttons === 0 && inEdgeZone(frame.getBoundingClientRect().top + e.clientY));
+      const out = (e: PointerEvent) => !e.relatedTarget && setPointerInZone(false);
+      doc.addEventListener('pointermove', inBook);
+      doc.addEventListener('pointerout', out);
+      return () => {
+        doc.removeEventListener('pointermove', inBook);
+        doc.removeEventListener('pointerout', out);
+      };
+    });
     return () => {
+      unwatch();
       window.removeEventListener('pointermove', onMove);
       document.documentElement.removeEventListener('pointerleave', onLeave);
     };
   }, []);
 
+  // Hidden chrome is not focusable, so Tab could never reach it. Show it before the browser looks for
+  // the next control (synchronously: the search follows the key event); focusWithin keeps it from there.
+  // From the text itself Tab goes to the toolbar first, and on from there through the links in the text.
+  const visibleRef = useRef(visible);
+  useEffect(() => {
+    visibleRef.current = visible;
+  });
+  useEffect(() => {
+    const onTab = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || overlays.covering()) return;
+      if (!visibleRef.current) {
+        flushSync(() => {
+          setHideNow(false);
+          setTabbing(true);
+        });
+        window.setTimeout(() => setTabbing(false));
+      }
+      const a = document.activeElement;
+      if (e.shiftKey || (a !== document.body && a !== focusHome?.())) return;
+      const first = topRef.current?.querySelector<HTMLElement>('button:not(:disabled)');
+      if (!first) return;
+      e.preventDefault();
+      first.focus();
+    };
+    window.addEventListener('keydown', onTab);
+    return () => window.removeEventListener('keydown', onTab);
+  }, [focusHome]);
+
   // Hover / focus keep the chrome up; shared by the bar and the footer. Focus is read from the DOM
   // (native focusin/focusout + contains): React's synthetic focus events bubble out of portaled
   // menus, and a popup that unmounts while focused never blurs, which left the bar stuck visible.
-  const topRef = useRef<HTMLDivElement>(null);
-  const footRef = useRef<HTMLElement>(null);
   useEffect(() => {
     const update = () => {
       const a = document.activeElement;
       setFocusWithin(!!a && a !== document.body && !!(topRef.current?.contains(a) || footRef.current?.contains(a)));
     };
+    update();
     document.addEventListener('focusin', update);
     document.addEventListener('focusout', update);
     return () => {
@@ -223,6 +284,7 @@ export const ReaderChrome = memo(function ReaderChrome({
       '--chrome-bg': c.bg,
       '--chrome-text-2': c.text2,
       '--chrome-border': c.border,
+      ...(theme?.accent ? { '--chrome-accent': theme.accent } : {}),
     } as CSSProperties;
   }, [theme]);
 
@@ -237,9 +299,12 @@ export const ReaderChrome = memo(function ReaderChrome({
             onOpenChange={setLayoutOpen}
             focusHome={focusHome}
             trigger={
-              <button type="button" className={styles.textButton} aria-label="Layout">
-                Layout
-                <ChevronGlyph />
+              <button type="button" className={styles.textButton} aria-label="Layout" title="Layout">
+                <span className={styles.wideLabel}>
+                  Layout
+                  <ChevronGlyph />
+                </span>
+                <BookOpen className={styles.narrowIcon} size={20} strokeWidth={1.5} aria-hidden />
               </button>
             }
           >
@@ -252,6 +317,7 @@ export const ReaderChrome = memo(function ReaderChrome({
                   </div>
                   <Segmented
                     label="Flow"
+                    fill
                     value={layout.flow ?? 'scroll'}
                     options={[
                       { value: 'scroll', label: 'Scroll' },
@@ -267,6 +333,7 @@ export const ReaderChrome = memo(function ReaderChrome({
               </div>
               <Segmented
                 label="Pages"
+                fill
                 value={layout.pagesPerView === 2 ? 'two' : 'one'}
                 options={[
                   { value: 'one', label: 'One page' },

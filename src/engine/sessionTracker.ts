@@ -165,19 +165,3 @@ export class SessionTracker {
     return this.flight;
   }
 }
-
-export function readingEstimates(
-  speed: number | null,
-  chapterChars: number,
-  bookChars: number,
-  cjk: boolean,
-) {
-  if (!speed) return {};
-  const left = (chars: number, where: string) =>
-    `${Math.ceil(Math.max(0, chars) / speed)} min left in ${where}`;
-  return {
-    speedLabel: `${Math.round(cjk ? speed : speed / 5.5)} ${cjk ? 'chars' : 'words'}/min`,
-    timeLeftChapter: left(chapterChars, 'chapter'),
-    timeLeftBook: left(bookChars, 'book'),
-  };
-}

@@ -1,0 +1,76 @@
+/* In the page's own colours: the opening line follows the theme, the failure card is app chrome. */
+.center {
+  position: absolute;
+  inset: var(--titlebar-h) 0 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  overflow: auto;
+  font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
+}
+/* The book is laid out underneath while it opens; the half-finished page must not show through. */
+.page {
+  background: var(--reader-bg);
+}
+.center > :global(button) {
+  color: inherit;
+}
+.opening {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: min(480px, 100%);
+  text-align: center;
+  animation: appear var(--dur-panel-in) ease;
+}
+.line {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.spinner {
+  opacity: 0.7;
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+.card {
+  width: min(440px, 100%);
+  margin: auto;
+  padding: var(--space-5);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--surface-1);
+  color: var(--text-1);
+  box-shadow: var(--popover-shadow);
+}
+.heading {
+  margin: 0 0 var(--space-2);
+  font: var(--fw-strong) var(--fs-subtitle) / var(--lh-subtitle) var(--font-display);
+  letter-spacing: var(--tracking-subtitle);
+}
+.message {
+  margin: 0 0 var(--space-5);
+  color: var(--text-2);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation-duration: 3s;
+  }
+}

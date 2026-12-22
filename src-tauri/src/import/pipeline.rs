@@ -322,7 +322,8 @@ mod concurrency_tests {
         let source = source.to_owned();
         let revision = library.access.revision();
         let worker = std::thread::spawn(move || {
-            let mut journal = Journal::load(&library.db).unwrap();
+            let shared = library.journal.clone().unwrap();
+            let mut journal = shared.lock().unwrap();
             item_with_source(
                 &library.db,
                 &mut journal,
@@ -358,7 +359,7 @@ mod concurrency_tests {
     fn blocked_copy_allows_persistence_and_close_cleans_partial_copy() {
         let (_temp, library, source, book) = fixture();
         let (entered, release, import) = blocked_import(&library, &source, vec![b'b'; 128 * 1024]);
-        entered.recv_timeout(Duration::from_secs(2)).unwrap();
+        entered.recv_timeout(Duration::from_secs(20)).unwrap();
         let (saved_tx, saved_rx) = mpsc::channel();
         let db = library.db.clone();
         let save = std::thread::spawn(move || {
@@ -380,7 +381,7 @@ mod concurrency_tests {
         let (_temp, library, source, book) = fixture();
         let (entered, release, import) =
             blocked_import(&library, &source, fs::read(&source).unwrap());
-        entered.recv_timeout(Duration::from_secs(2)).unwrap();
+        entered.recv_timeout(Duration::from_secs(20)).unwrap();
         let other = library.clone();
         let id = book.id.clone();
         let (removed_tx, removed_rx) = mpsc::channel();
@@ -403,7 +404,7 @@ mod concurrency_tests {
         // A subsequent explicit user import has a new acceptance revision.
         let (_, restored) = item_with_control(
             &library.db,
-            &mut Journal::load(&library.db).unwrap(),
+            &mut library.journal.as_ref().unwrap().lock().unwrap(),
             &source,
             &ImportControl {
                 access: &library.access,

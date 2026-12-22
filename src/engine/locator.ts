@@ -103,6 +103,17 @@ const ipcStore: PositionStore = {
   get: (bookId) => invoke('position_get', { bookId }),
   set: (bookId, locator) => invoke('position_save', { bookId, locator }),
 };
+/**
+ * Places that are not known to be on disk yet, per book. A book closed while its position could not
+ * be written (or was still being written) opens there again as long as the app runs, instead of at
+ * the older place on disk, which reading on would then make final.
+ */
+const unsaved = new Map<string, Locator>();
+export const unsavedPlaces = {
+  /** Tests. */
+  reset: (): void => unsaved.clear(),
+};
+
 /** One write in flight; newer pending positions replace older ones. Failures remain retryable. */
 export class PositionPersistence {
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -114,17 +125,24 @@ export class PositionPersistence {
     private onError: (e: unknown) => void = console.warn,
   ) {}
   async restore() {
-    return parseLocator(await this.store.get(this.key));
+    const kept = unsaved.get(this.key);
+    if (!kept) return parseLocator(await this.store.get(this.key));
+    this.schedule(kept);
+    return kept;
+  }
+  private want(locator: Locator) {
+    this.pending = { ...locator };
+    unsaved.set(this.key, this.pending);
   }
   schedule(locator: Locator) {
-    this.pending = { ...locator };
+    this.want(locator);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       void this.flush().catch(this.onError);
     }, 1000);
   }
   async flush(locator?: Locator): Promise<void> {
-    if (locator) this.pending = { ...locator };
+    if (locator) this.want(locator);
     clearTimeout(this.timer);
     if (this.flight) {
       await this.flight;
@@ -135,7 +153,9 @@ export class PositionPersistence {
     this.pending = undefined;
     this.flight = this.store
       .set(this.key, next)
-      .then(() => undefined)
+      .then(() => {
+        if (unsaved.get(this.key) === next) unsaved.delete(this.key);
+      })
       .catch((e) => {
         this.pending ??= next;
         throw e;

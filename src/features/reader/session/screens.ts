@@ -1,5 +1,3 @@
-import type { Locator } from '@contract/types';
-
 /** What one screen of text depends on; the renderer is not asked, so it works for any layout. */
 export interface ScreenShape {
   widthPx: number;
@@ -20,15 +18,6 @@ export function screenChars(s: ScreenShape): number {
   const line = Math.min(column, s.maxLineWidthPx ?? column);
   const perLine = line / (s.fontSizePx * (s.cjk ? 1 : 0.45));
   return Math.max(1, Math.round(perLine * Math.max(1, s.heightPx / s.lineHeightPx) * s.pages));
-}
-
-/** Characters between two places. `totalChars` is only needed across sections of an unmeasured book. */
-export function charsBetween(a: Locator, b: Locator, totalChars: number): number {
-  if (a.globalCharOffset !== null && b.globalCharOffset !== null)
-    return Math.abs(a.globalCharOffset - b.globalCharOffset);
-  if (a.sectionIndex === b.sectionIndex && a.snippet && b.snippet)
-    return Math.abs(a.charOffset - b.charOffset);
-  return Math.abs(a.progress - b.progress) * totalChars;
 }
 
 export const isCjk = (language: string | null | undefined, sample: string): boolean =>

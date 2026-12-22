@@ -5,7 +5,11 @@ import { compileStyle } from '../style/compileStyle';
 import { DEFAULT_READING_STYLE } from '../style/readingStyle';
 import { FlowRenderer } from './FlowRenderer';
 
-const state = vi.hoisted(() => ({ mounted: new Set([0, 1]), reduced: false }));
+const state = vi.hoisted(() => ({
+  mounted: new Set([0, 1]),
+  reduced: false,
+  doc: null as Document | null,
+}));
 // Real navigation + animation + pixel writer, with deterministic mounted section geometry.
 vi.mock('./flow/flowSlots', async () => {
   const { SlotLayout } = await import('./flow/slotLayout');
@@ -24,7 +28,7 @@ vi.mock('./flow/flowSlots', async () => {
         host.append(this.scroller);
       }
       frameAt(index: number) {
-        return state.mounted.has(index) ? { index, ready: true } : null;
+        return state.mounted.has(index) ? { index, ready: true, doc: state.doc, text: () => null } : null;
       }
       ensureMounted(index: number) {
         state.mounted.add(index);
@@ -57,6 +61,7 @@ beforeEach(async () => {
   time = id = 0;
   frames = new Map();
   state.reduced = false;
+  state.doc = null;
   state.mounted = new Set([0, 1]);
   vi.useFakeTimers();
   vi.spyOn(performance, 'now').mockImplementation(() => time);
@@ -230,4 +235,29 @@ it('reports the position about once a second while auto-scroll never comes to re
     vi.advanceTimersByTime(16);
   }
   expect(seen).toEqual([1]);
+});
+
+it('asking for a page past the end is reported; the page that reaches the end is not', () => {
+  let asked = 0;
+  renderer.on('pastEnd', () => asked++);
+  renderer.setScrollTop(5000);
+  renderer.page(1);
+  advance(300);
+  expect(renderer.isAtEnd()).toBe(true);
+  expect(asked).toBe(0);
+  renderer.page(1);
+  expect(asked).toBe(1);
+  renderer.page(-1);
+  expect(asked).toBe(1);
+});
+
+it('pagesAway counts page steps from the top of the view, and Infinity where nothing is mounted', () => {
+  const at = (sectionIndex: number) =>
+    ({ sectionIndex, charOffset: 0, globalCharOffset: null, cfi: null, progress: 0, snippet: '' });
+  state.doc = document.implementation.createHTMLDocument(); // no text: the section's start counts
+  renderer.setScrollTop(540);
+  expect(renderer.pagesAway(at(1))).toBe(2); // 1460 px, a page step is 730
+  renderer.setScrollTop(2730);
+  expect(renderer.pagesAway(at(1))).toBe(1);
+  expect(renderer.pagesAway(at(2))).toBe(Infinity);
 });

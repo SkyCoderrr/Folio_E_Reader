@@ -1,51 +1,68 @@
-import type { ReactNode } from 'react';
-import { formatProgress } from './ReaderFooter.labels';
+import { GoToPosition, type GoToPositionProps } from './GoToPosition';
+import { ReaderScrubber } from './ReaderScrubber';
+import type { TimeLeft } from './session/timeLeft';
 import styles from './ReaderFooter.module.css';
 
 interface Props {
-  /** Current chapter title; falls back to "Section n". */
-  chapter?: string | null;
-  /** 0..1 over the whole book; undefined while the book is opening. */
-  progress?: number;
-  /** Right slot: time left in chapter (M8). Empty until then. */
-  timeLeft?: ReactNode;
-  /** ST-05: preformatted, e.g. "12 min left in chapter"; omitted/null when unknown. */
-  timeLeftChapter?: string | null;
-  /** ST-05: preformatted, e.g. "3 h 5 min left in book". */
-  timeLeftBook?: string | null;
-  /** ST-05: preformatted, e.g. "820 chars/min". */
-  speedLabel?: string | null;
+  /** Title of the current chapter; null in front matter. */
+  chapter: string | null;
+  /** 0..1 over the whole book. */
+  progress: number;
+  ticks: readonly number[];
+  timeLeft: TimeLeft;
+  chapterAt: (progress: number) => string | null;
+  onSeek: (progress: number) => void;
+  goto: Pick<GoToPositionProps, 'open' | 'onOpenChange'>;
+  focusHome: () => HTMLElement | null;
+  /** Opens the end-of-book panel; offered in the footer once the end is reached. */
+  onEnd: () => void;
 }
 
-/** Reader footer content (PRD 6.7): "Chapter · 31.4%" left, time left right. Caption 12 px. */
+/** Reader footer (PRD 6.7): the progress bar, and under it the chapter, the time left and the percent. */
 export function ReaderFooter({
   chapter,
   progress,
+  ticks,
   timeLeft,
-  timeLeftChapter,
-  timeLeftBook,
-  speedLabel,
+  chapterAt,
+  onSeek,
+  goto,
+  focusHome,
+  onEnd,
 }: Props) {
   return (
-    <>
-      <span className={styles.position}>
-        {progress === undefined ? <span className={styles.chapter}>Opening…</span> : null}
-        {progress !== undefined && chapter ? (
-          <span className={styles.chapter}>{chapter}</span>
-        ) : null}
-        {progress !== undefined && chapter ? (
-          <span className={styles.dot} aria-hidden="true">
-            ·
-          </span>
-        ) : null}
-        {progress !== undefined ? (
-          <span className={styles.progress}>{formatProgress(progress)}</span>
-        ) : null}
-      </span>
-      <span className={styles.timeLeft} data-slot="time-left">
-        {timeLeft}
-        {[timeLeftChapter, timeLeftBook, speedLabel].filter(Boolean).join(' · ')}
-      </span>
-    </>
+    <div className={styles.footer}>
+      <ReaderScrubber
+        progress={progress}
+        ticks={ticks}
+        chapterAt={chapterAt}
+        onSeek={onSeek}
+        onLeave={() => focusHome()?.focus({ preventScroll: true })}
+      />
+      <div className={styles.row}>
+        <span className={styles.chapter} title={chapter ?? undefined}>
+          {chapter}
+        </span>
+        <span className={styles.timeLeft} data-slot="time-left">
+          {progress >= 1 ? (
+            <button type="button" className={styles.end} onClick={onEnd}>
+              End of book
+            </button>
+          ) : (
+            <>
+              {timeLeft.chapter ? <span>{timeLeft.chapter}</span> : null}
+              {timeLeft.book ? <span className={styles.book}>{timeLeft.book}</span> : null}
+            </>
+          )}
+        </span>
+        <GoToPosition
+          progress={progress}
+          chapterAt={chapterAt}
+          onGo={onSeek}
+          focusHome={focusHome}
+          {...goto}
+        />
+      </div>
+    </div>
   );
 }

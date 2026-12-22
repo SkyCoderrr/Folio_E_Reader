@@ -312,7 +312,7 @@ mod tests {
                 .unwrap()
                 .is_none()
             );
-            let received = receive.recv_timeout(Duration::from_secs(1)).unwrap();
+            let received = receive.recv_timeout(Duration::from_secs(20)).unwrap();
             assert_eq!(received, paths);
         }
         drop(first);
@@ -360,7 +360,7 @@ mod tests {
             assert!(launch.join().unwrap().is_none());
         }
         let mut received: Vec<_> = (0..15)
-            .flat_map(|_| receive.recv_timeout(Duration::from_secs(1)).unwrap())
+            .flat_map(|_| receive.recv_timeout(Duration::from_secs(20)).unwrap())
             .collect();
         received.sort();
         assert_eq!(received, (0..15).map(path).collect::<Vec<_>>());

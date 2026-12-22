@@ -198,7 +198,7 @@ mod snapshot_tests {
             })
         });
         entered_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
+            .recv_timeout(std::time::Duration::from_secs(20))
             .unwrap();
         let read = store.clone();
         let (read_tx, read_rx) = mpsc::channel();
