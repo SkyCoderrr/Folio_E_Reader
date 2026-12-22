@@ -147,11 +147,7 @@ export function ListHeader({
             type="button"
             className={clsx(styles.headBtn, className)}
             aria-pressed={active}
-            aria-label={
-              active
-                ? `${info.label}, ${info.order[dir === 'asc' ? 0 : 1]}`
-                : info.label
-            }
+            aria-label={active ? `${info.label}, ${info.order[dir === 'asc' ? 0 : 1]}` : info.label}
             onClick={() =>
               onSort(key, active ? (dir === 'asc' ? 'desc' : 'asc') : defaultSortDir(key))
             }

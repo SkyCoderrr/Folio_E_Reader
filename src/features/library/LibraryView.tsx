@@ -268,8 +268,7 @@ export function LibraryView(props: LibraryViewProps) {
 
   useKeepFocus(
     () =>
-      listRef.current ??
-      screenRef.current?.querySelector<HTMLElement>('[data-focus-home] button'),
+      listRef.current ?? screenRef.current?.querySelector<HTMLElement>('[data-focus-home] button'),
   );
 
   useEffect(

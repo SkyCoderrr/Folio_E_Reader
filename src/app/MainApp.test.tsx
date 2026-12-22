@@ -192,7 +192,7 @@ it('focus is not lost with the shelf card of a book whose file is gone', async (
   expect(document.activeElement).toBe(document.querySelector('[role=listbox]'));
 });
 
-it('scrolls to a book that was added while the statistics were open', async () => {
+it('hands the library the books that were added while the statistics were open, once', async () => {
   await start();
   await act(async () => button('Reading stats').click());
   await act(async () => useLibrary.setState({ reveal: { ids: [books[4]!.id] } }));

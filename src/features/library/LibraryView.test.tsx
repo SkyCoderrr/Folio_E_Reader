@@ -13,7 +13,6 @@ import { LibraryView, type LibraryViewProps } from './LibraryView';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-
 // jsdom has no layout: the library measures its own width.
 Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 1200 });
 

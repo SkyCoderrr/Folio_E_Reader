@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** The library with its state: where the keyboard and the list are after each thing a user does. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { act, useState } from 'react';
+import { act, useLayoutEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { BookRecord } from '@contract/types';
 import { sampleBooks } from '../../dev/sampleBooks';
@@ -83,8 +83,10 @@ function Live({ initial }: { initial: Partial<LibraryViewProps> & { books: BookR
     onAddBooks: vi.fn(),
     ...state,
   };
-  set = change;
-  now = props;
+  useLayoutEffect(() => {
+    set = change;
+    now = props;
+  });
   return <LibraryView {...props} />;
 }
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 30)));

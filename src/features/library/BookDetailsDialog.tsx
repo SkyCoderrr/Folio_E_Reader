@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react';
 import type { BookRecord } from '@contract/types';
 import { formatMinutes } from '../stats/format';
 import { Button, Dialog, DialogClose } from '../../ui/kit';
@@ -26,6 +27,14 @@ export function BookDetailsDialog({
   onClose(): void;
   onOpen(): void;
 }) {
+  // In a low window the facts scroll: only then the keyboard needs a stop there.
+  const [scrolls, setScrolls] = useState(false);
+  const watch = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    const observer = new ResizeObserver(() => setScrolls(el.scrollHeight > el.clientHeight));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   const progress = isFinished(book)
     ? `Finished on ${formatDate(book.finishedAt!)}`
     : isNew(book)
@@ -65,7 +74,11 @@ export function BookDetailsDialog({
         </>
       }
     >
-      <div className={styles.details}>
+      <div
+        ref={watch}
+        className={styles.details}
+        {...(scrolls ? { tabIndex: 0, role: 'group', 'aria-label': 'Book details' } : {})}
+      >
         <BookCover book={book} url={coverUrl} className={styles.detailsCover} />
         <dl className={styles.facts}>
           {facts.map(([name, value]) =>
