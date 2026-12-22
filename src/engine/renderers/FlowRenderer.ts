@@ -60,10 +60,10 @@ type Opts = Required<Omit<FlowRendererOptions, 'locatorBridge' | 'keyTarget' | '
   FlowRendererOptions;
 type Listeners = { [K in RendererEventName]: Set<(e: RendererEventMap[K]) => void> };
 
-/** Above this speed (viewports per second) the mount radius grows from 1 to 2. */
-const FAST_VIEWPORTS_PER_SEC = 3;
 /** Longest stretch of unbroken scrolling without a `relocate`. */
 const MAX_UNREPORTED_MS = 1000;
+/** Above this speed (viewports per second) the mount radius grows from 1 to 2. */
+const FAST_VIEWPORTS_PER_SEC = 3;
 const EXTERNAL = /^(?!blob:)[a-z][a-z0-9+.-]*:/i;
 
 export class FlowRenderer implements Renderer {
