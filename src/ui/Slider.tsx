@@ -56,6 +56,7 @@ export function Slider({
           max={max}
           step={step}
           onValueChange={(v) => onChange(v as number)}
+          thumbAlignment="edge"
           className={styles.sliderRoot}
         >
           <BaseSlider.Control className={styles.sliderControl}>

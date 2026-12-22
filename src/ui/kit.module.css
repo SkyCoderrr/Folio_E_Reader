@@ -120,8 +120,6 @@
 .sliderControl {
   display: flex;
   align-items: center;
-  /* half a thumb, so it never hangs over a neighbour at either end */
-  padding: 0 var(--space-2);
   height: var(--control-h);
   touch-action: none;
   user-select: none;
@@ -180,6 +178,7 @@
 /* Switch */
 .switch {
   display: inline-flex;
+  flex: none;
   align-items: center;
   width: 40px;
   height: 24px;
@@ -232,6 +231,13 @@
   font-size: var(--fs-body);
   cursor: default;
   transition: background-color var(--dur-hover) ease;
+}
+.segmented[data-fill] {
+  display: flex;
+}
+.segmented[data-fill] > .seg {
+  flex: 1 1 auto;
+  padding: 0 var(--space-1);
 }
 .seg[data-pressed] {
   background: var(--accent-tint);

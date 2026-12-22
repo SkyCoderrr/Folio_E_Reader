@@ -132,9 +132,9 @@ it('audits every contract default key against a reachable UI control or document
       'The contract only permits copy in v1; Library displays this fixed value.',
   };
   const controls: Record<string, [SettingsPane | 'appearance' | 'reader', string]> = {
-    activePresetId: ['appearance', 'Presets'],
-    presets: ['appearance', 'Save as Preset'],
-    styleOverrides: ['appearance', 'Size'],
+    activePresetId: ['reading', 'Themes'],
+    presets: ['reading', 'Save as theme'],
+    styleOverrides: ['appearance', 'Text size'],
     'reader.flow': ['reading', 'Reading flow'],
     'reader.pagesPerView': ['reading', 'Pages per view'],
     'layout.minSpreadWidthPx': ['reading', 'Minimum width for two pages'],
@@ -204,4 +204,119 @@ it('shows the conflict inline without leaking the backend message', async () => 
   await act(async () => press({ code: 'KeyJ', ctrlKey: true, altKey: true }));
   expect(host.textContent).toContain('In use by another app');
   expect(host.textContent).not.toContain('raw Windows detail');
+});
+
+const alertText = () => host.querySelector('[role="alert"]')?.textContent ?? '';
+const boss = (shortcut: string, enabled = true) => ({
+  enabled,
+  shortcut,
+  registered: enabled,
+  error: null,
+});
+
+it('refuses a boss key an in-app shortcut uses, or one that types text', () => {
+  const p = mount();
+  for (const [init, text] of [
+    [{ code: 'KeyT' }, 'needs Ctrl, Alt or Shift'],
+    [{ code: 'KeyT', shiftKey: true }, 'types a character'],
+  ] as const) {
+    click(button('Record'));
+    press(init);
+    expect(alertText()).toContain(text);
+  }
+  act(() => root.unmount());
+  root = createRoot(host);
+  mount({
+    onBossShortcut: p.onBossShortcut,
+    keymap: [{ ...keymap[0]!, chords: ['Ctrl+Comma'] }],
+  });
+  click(button('Record'));
+  press({ code: 'Comma', ctrlKey: true });
+  expect(alertText()).toContain('already used by “Scroll down”');
+  expect(p.onBossShortcut).not.toHaveBeenCalled();
+});
+
+it('refuses the boss key for an action while it is on, and points out an existing clash', () => {
+  let p = mount({ bossStatus: boss('Ctrl+Alt+B') });
+  click(byLabel('Add shortcut for Contents'));
+  press({ code: 'KeyB', ctrlKey: true, altKey: true });
+  expect(p.onRebind).not.toHaveBeenCalled();
+  expect(alertText()).toContain('is your boss key');
+  p = mount({ bossStatus: boss('Ctrl+Alt+B', false) });
+  click(byLabel('Add shortcut for Contents'));
+  press({ code: 'KeyB', ctrlKey: true, altKey: true });
+  expect(p.onRebind).toHaveBeenCalledWith('toc.toggle', ['T', 'Ctrl+Alt+B']);
+  mount({ bossStatus: boss('T') });
+  expect(alertText()).toContain('also used by “Contents”');
+});
+
+it('Tab and Shift+Tab leave recording instead of being recorded', () => {
+  const p = mount();
+  click(byLabel('Add shortcut for Contents'));
+  const tab = new KeyboardEvent('keydown', { code: 'Tab', bubbles: true, cancelable: true });
+  act(() => void window.dispatchEvent(tab));
+  expect(tab.defaultPrevented).toBe(false); // focus moves on
+  expect(host.textContent).not.toContain('Press a shortcut');
+  expect(p.onRebind).not.toHaveBeenCalled();
+});
+
+it('resetting an action asks before taking its default back from another', () => {
+  const p = mount({
+    keymap: [
+      { ...keymap[0]!, chords: ['ArrowDown', 'T'] },
+      { ...keymap[1]!, chords: [] },
+    ],
+  });
+  click(byLabel('Reset Contents'));
+  expect(p.onResetBinding).not.toHaveBeenCalled();
+  expect(alertText()).toContain('T is now used by “Scroll down”');
+  click(button('Replace'));
+  expect(p.onRebind).toHaveBeenCalledWith('scroll.down', ['ArrowDown']);
+  expect(p.onResetBinding).toHaveBeenCalledWith('toc.toggle');
+});
+
+it('keeps focus in the row while recording and after removing a shortcut', () => {
+  mount();
+  const record = byLabel('Add shortcut for Contents') as HTMLElement;
+  record.focus();
+  click(record);
+  expect(document.activeElement?.textContent).toBe('Cancel');
+  press({ code: 'Escape' });
+  click(byLabel('Remove T from Contents'));
+  expect(document.activeElement).toBe(byLabel('Add shortcut for Contents'));
+});
+
+it('shows a refused chapter pattern beside its field, keeps the text, and lets Escape drop a draft', async () => {
+  const p = mount({ pane: 'txtCjk', refusedRegex: '^(' });
+  const field = () => host.querySelector('textarea')!;
+  expect(field().value).toBe('^(');
+  expect(field().getAttribute('aria-invalid')).toBe('true');
+  expect(alertText()).toContain('not valid');
+  const type = (value: string) =>
+    act(async () => {
+      field().focus();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(field(), value);
+      field().dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  await type('^X');
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+  await act(async () => void field().dispatchEvent(escape));
+  expect(escape.defaultPrevented).toBe(true);
+  expect(field().value).toBe('^(');
+  await type('^X');
+  await act(async () => field().blur());
+  expect(p.onPatch).toHaveBeenCalledExactlyOnceWith({ txt: { chapterRegex: '^X' } });
+});
+
+it('shows delays in seconds and stores milliseconds', async () => {
+  const p = mount({ pane: 'reading' });
+  const field = byLabel('Hide toolbar after (s) value') as HTMLInputElement;
+  expect(field.value).toBe('2');
+  await act(async () => {
+    field.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '3.5');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    field.blur();
+  });
+  expect(p.onPatch).toHaveBeenCalledWith({ chrome: { autoHideDelayMs: 3500 } });
 });

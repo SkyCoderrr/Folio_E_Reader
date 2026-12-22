@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { Settings, SettingsPatch } from '@contract/types';
 import { Button, Segmented, Select, Switch } from '../../ui/kit';
 import defaultsJson from '../../../contract/settings.defaults.json';
+import { AppearanceGroup } from './AppearanceGroup';
 import { Group, NumSetting, Row } from './controls';
 import styles from './settings.module.css';
 
@@ -26,6 +27,7 @@ function Num<S extends Section>(
     min: number;
     max: number;
     step?: number;
+    scale?: number;
     hint?: string;
   },
 ) {
@@ -69,8 +71,9 @@ export function ReadingPane(p: PaneProps) {
   const cursorOn = s.cursor.autoHideDelayMs !== 0;
   return (
     <>
+      <AppearanceGroup />
       <Group title="Layout">
-        <Row title="Reading flow" hint="Scroll keeps one continuous column; Paged turns pages.">
+        <Row title="Reading flow" hint="Scroll runs as one continuous column. Paged turns pages.">
           <Segmented
             label="Reading flow"
             value={s.reader.flow}
@@ -83,7 +86,7 @@ export function ReadingPane(p: PaneProps) {
         </Row>
         <Row
           title="Pages per view"
-          hint="Two pages is opt-in; the app never switches to it on its own."
+          hint="Two pages sit side by side when the window is wide enough."
         >
           <Segmented
             label="Pages per view"
@@ -108,7 +111,7 @@ export function ReadingPane(p: PaneProps) {
         />
         <Row
           title="Publisher styles in EPUB"
-          hint="Balanced keeps your font and colours but the publisher's headings, italics and images."
+          hint="How far your font and spacing replace the book’s own. Balanced keeps its headings and italics."
         >
           <Select
             label="Publisher styles in EPUB"
@@ -116,13 +119,13 @@ export function ReadingPane(p: PaneProps) {
             options={[
               { value: 'minimal', label: 'Minimal' },
               { value: 'balanced', label: 'Balanced' },
-              { value: 'full', label: 'Full override' },
+              { value: 'full', label: 'Replace all' },
             ]}
             onChange={(v) => onPatch({ epub: { styleOverride: v } })}
           />
         </Row>
       </Group>
-      <Group title="Auto-hide">
+      <Group title="While reading">
         <Row
           title="Reading progress"
           hint="Small text in the page footer that stays visible while the toolbar is hidden."
@@ -144,10 +147,11 @@ export function ReadingPane(p: PaneProps) {
           section="chrome"
           k="autoHideDelayMs"
           label="Hide toolbar after"
-          unit="ms"
-          min={500}
-          max={10000}
-          step={100}
+          unit="s"
+          scale={1000}
+          min={0.5}
+          max={10}
+          step={0.1}
         />
         <Switch
           label="Hide the mouse cursor when idle"
@@ -162,10 +166,11 @@ export function ReadingPane(p: PaneProps) {
             section="cursor"
             k="autoHideDelayMs"
             label="Hide cursor after"
-            unit="ms"
-            min={500}
-            max={10000}
-            step={100}
+            unit="s"
+            scale={1000}
+            min={0.5}
+            max={10}
+            step={0.1}
           />
         ) : null}
       </Group>
@@ -302,25 +307,26 @@ export function LibraryPane({
     <>
       <Group title="Library folder">
         <Row
-          title="Imported books are copied to"
-          hint="Copies stay here; reading progress and settings stay in the app profile."
+          title="Books are copied to"
+          hint={
+            <span className={styles.mono} data-testid="library-dir">
+              {libraryDir}
+            </span>
+          }
         >
-          {null}
-        </Row>
-        <div className={styles.mono} data-testid="library-dir">
-          {libraryDir}
-        </div>
-        <div className={styles.rowControl}>
           <Button onClick={onPickLibraryFolder}>Change…</Button>
           <Button
             variant="ghost"
             disabled={s.library.folder === null}
             onClick={onResetLibraryFolder}
           >
-            Reset to Default
+            Reset to default
           </Button>
-        </div>
-        <Row title="Storage" hint="Books are always copied into the library in this version.">
+        </Row>
+        <Row
+          title="Storage"
+          hint="Folio always reads its own copy, so moving or deleting the original file is safe."
+        >
           <span className={styles.rowHint}>Copy</span>
         </Row>
       </Group>
@@ -373,14 +379,31 @@ export function LibraryPane({
   );
 }
 
-export function TxtPane(p: PaneProps) {
+export function TxtPane({
+  refusedRegex,
+  ...p
+}: PaneProps & {
+  /** The pattern last sent that the engine could not read: it was not saved. */
+  refusedRegex?: string;
+}) {
   const { settings: s, onPatch } = p;
   const [edit, setEdit] = useState<string | null>(null);
-  const draft = edit ?? s.txt.chapterRegex;
-  const [err, setErr] = useState<string | null>(null);
-  // Validate only when the user commits (blur). The engine validates the syntax itself.
+  const draft = edit ?? refusedRegex ?? s.txt.chapterRegex;
+  const [invalid, setErr] = useState<string | null>(null);
+  const err =
+    invalid ??
+    (edit === null && refusedRegex !== undefined
+      ? 'This pattern is not valid, so it was not saved. Check for an unclosed bracket, or reset it.'
+      : null);
+  // Validate only when the user commits (blur). The engine validates the syntax itself: its
+  // dialect is not the browser's, so nothing here can judge it beforehand.
   const commit = () => {
-    if (draft === s.txt.chapterRegex) return;
+    if (edit === null) return;
+    if (draft === s.txt.chapterRegex && refusedRegex === undefined) {
+      setErr(null);
+      setEdit(null);
+      return;
+    }
     if (draft.trim().length === 0 || draft.length > 1000) {
       setErr('Use 1 to 1000 characters.');
       return;
@@ -392,7 +415,10 @@ export function TxtPane(p: PaneProps) {
   return (
     <>
       <Group title="Chapters">
-        <div className={styles.rowTitle}>Chapter heading pattern</div>
+        <Row
+          title="Chapter heading pattern"
+          hint="A regular expression. Lines that match it start a new chapter in TXT books."
+        />
         <textarea
           className={styles.textarea}
           aria-label="Chapter heading pattern"
@@ -400,16 +426,24 @@ export function TxtPane(p: PaneProps) {
           value={draft}
           onChange={(e) => setEdit(e.target.value)}
           onBlur={commit}
+          aria-invalid={err !== null}
+          aria-describedby={err ? 'chapter-pattern-error' : undefined}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || edit === null) return;
+            e.preventDefault(); // drops the draft; the next Escape leaves Settings
+            setErr(null);
+            setEdit(null);
+          }}
         />
         {err ? (
-          <div className={styles.error} role="alert">
+          <div id="chapter-pattern-error" className={styles.error} role="alert">
             {err}
           </div>
         ) : null}
         <div>
           <Button
             variant="ghost"
-            disabled={s.txt.chapterRegex === D.txt.chapterRegex}
+            disabled={draft === D.txt.chapterRegex}
             onClick={() => {
               setErr(null);
               setEdit(null);
@@ -472,10 +506,12 @@ export function StatsPane(p: PaneProps) {
           section="stats"
           k="idleTimeoutSec"
           label="Stop counting after idle"
-          unit="s"
-          min={30}
-          max={900}
-          step={10}
+          hint="Time without turning a page or scrolling is left out after this."
+          unit="min"
+          scale={60}
+          min={0.5}
+          max={15}
+          step={0.5}
         />
       ) : null}
     </Group>

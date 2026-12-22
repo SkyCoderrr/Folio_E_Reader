@@ -791,6 +791,18 @@ it('opens real Settings from the reader, persists its pane, and returns without 
   expect(mocks.mount).toHaveBeenCalledTimes(mounts);
 });
 
+it('leaves the book even when the settings cannot be written', async () => {
+  await open();
+  const original = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (command: string, args: never) => {
+    if (command === 'settings_patch') throw { code: 'IO_ERROR', message: 'disk full' };
+    return original(command, args);
+  });
+  await act(async () => useSettings.getState().patchStyle({ font: { size: 27 } }));
+  await key('KeyW', { ctrlKey: true });
+  expect(back).toHaveBeenCalledOnce();
+});
+
 it('persists reader Appearance UI edits and applies style to the existing renderer', async () => {
   await open();
   await key('KeyA');
@@ -908,8 +920,8 @@ it('runs the library folder picker, move confirmation and managed reset flow', a
     moveFiles: true,
   });
   expect(container.querySelector('[data-testid="library-dir"]')?.textContent).toBe('C:\\NewBooks');
-  await act(async () => button('Reset to Default').click());
-  await clickDialog('Keep existing files');
+  await act(async () => button('Reset to default').click());
+  await clickDialog('Leave books there');
   expect(mocks.invoke).toHaveBeenCalledWith('library_set_folder', { path: null, moveFiles: false });
   expect(useSettings.getState().settings.library.folder).toBeNull();
 });

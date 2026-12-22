@@ -39,10 +39,11 @@ interface NumProps {
   max: number;
   step: number;
   unit?: string;
+  bare?: boolean;
 }
 
 /** Slider + numeric field bound to a style path; values are clamped before they reach the store. */
-export function StyleSlider({ label, path, min, max, step, unit }: NumProps) {
+export function StyleSlider({ label, path, min, max, step, unit, bare }: NumProps) {
   const value = useStyleValue<number>(path);
   const modified = useOverridden(path);
   return (
@@ -53,6 +54,7 @@ export function StyleSlider({ label, path, min, max, step, unit }: NumProps) {
       max={max}
       step={step}
       unit={unit}
+      bare={bare}
       modified={modified}
       onReset={() => resetStyle(path)}
       onChange={(v) => setStyle(path, Math.min(max, Math.max(min, v)))}
@@ -63,7 +65,7 @@ export function StyleSlider({ label, path, min, max, step, unit }: NumProps) {
 const SIZE = { path: 'font.size', min: 10, max: 72 };
 
 /** Text size: smaller and larger buttons around the slider (the same 1 px step as Ctrl+− / Ctrl+=). */
-export function TextSize() {
+export function TextSize({ bare }: { bare?: boolean }) {
   const { path, min, max } = SIZE;
   const value = useStyleValue<number>(path);
   const modified = useOverridden(path);
@@ -82,6 +84,7 @@ export function TextSize() {
   return (
     <Slider
       label="Text size"
+      bare={bare}
       value={value}
       min={min}
       max={max}
@@ -95,8 +98,10 @@ export function TextSize() {
   );
 }
 
-export function LineHeight() {
-  return <StyleSlider label="Line height" path="text.lineHeight" min={1} max={3} step={0.05} />;
+export function LineHeight({ bare }: { bare?: boolean }) {
+  return (
+    <StyleSlider label="Line height" path="text.lineHeight" min={1} max={3} step={0.05} bare={bare} />
+  );
 }
 
 export function FontRow({ label, path, cjk }: { label: string; path: string; cjk?: boolean }) {
@@ -124,6 +129,7 @@ export function Choice<T extends string>({
         label={label}
         value={value}
         options={options}
+        fill
         onChange={(v) => setStyle(path, v)}
       />
     </Field>

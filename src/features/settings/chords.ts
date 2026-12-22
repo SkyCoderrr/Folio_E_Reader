@@ -102,7 +102,10 @@ export function isReserved(chord: string, debugBuild = import.meta.env.DEV): boo
 
 const BARE_OK = /^(Pause|ScrollLock|F(1[3-9]|2[0-4]))$/;
 
-export type BossRuleError = 'reserved' | 'needsModifier';
+/** Keys that type a character. */
+const TYPES = /^([A-Z0-9]|Space|Minus|Equal|Bracket(Left|Right)|Semicolon|Quote|Backquote|Backslash|Comma|Period|Slash|Intl\w+|Numpad(\d|Add|Subtract|Multiply|Divide|Decimal))$/;
+
+export type BossRuleError = 'reserved' | 'needsModifier' | 'typesText';
 
 /** Boss key must include a modifier, or be Pause / ScrollLock / F13-F24 (PRD 7). */
 export function validateBossChord(
@@ -111,6 +114,8 @@ export function validateBossChord(
 ): { ok: true } | { ok: false; reason: BossRuleError } {
   if (isReserved(chord, debugBuild)) return { ok: false, reason: 'reserved' };
   const p = parseChord(chord);
+  // The boss key is taken from every app: Shift+A would make a capital A impossible to type.
+  if (p.shift && !p.ctrl && !p.alt && TYPES.test(p.key)) return { ok: false, reason: 'typesText' };
   if (p.ctrl || p.alt || p.shift || p.win || BARE_OK.test(p.key)) return { ok: true };
   return { ok: false, reason: 'needsModifier' };
 }
@@ -140,6 +145,15 @@ export function findConflict<T extends Pick<KeymapRow, 'actionId' | 'scope' | 'c
         r.chords.some((x) => normalizeChord(x) === c),
     ) ?? null
   );
+}
+
+/** The first action, in any scope, that uses `chord` (the boss key is taken before all of them). */
+export function actionUsing<T extends Pick<KeymapRow, 'chords'>>(
+  rows: readonly T[],
+  chord: string,
+): T | null {
+  const c = normalizeChord(chord);
+  return rows.find((r) => r.chords.some((x) => normalizeChord(x) === c)) ?? null;
 }
 
 export function sameChords(a: readonly string[], b: readonly string[]): boolean {

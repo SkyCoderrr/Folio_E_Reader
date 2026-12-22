@@ -1,4 +1,12 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import { ChevronsUpDown } from 'lucide-react';
 import { Button, Popover } from '../../ui/kit';
 import { useFonts } from '../../state/settingsStore';
@@ -152,7 +160,7 @@ function FontList({
         ref={box}
         id={`${id}-list`}
         className={styles.fontList}
-        style={{ '--font-list-h': `${VIEW}px` } as React.CSSProperties}
+        style={{ '--font-list-h': `${Math.min(VIEW, list.length * ROW)}px` } as CSSProperties}
         role="listbox"
         aria-label={label}
         tabIndex={-1}

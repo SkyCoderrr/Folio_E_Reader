@@ -4,11 +4,20 @@ import type { AppInfo, BossKeyStatus } from '@contract/types';
 import { invoke } from '../ipc/commands';
 import { bossKeyFailureCopy } from '../ipc/errorCopy';
 import { useSettings, flushSettings } from '../state/settingsStore';
+import { toast } from 'sonner';
 import { useLibrary, errorMessage } from '../state/libraryStore';
 import { DEFAULT_KEYMAP, actionScope } from '../engine/input/keymap';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { actionLabel } from '../features/settings/actionLabels';
 import { Button, Dialog } from '../ui/kit';
+
+/** A refused chapter pattern has its own words; anything else gets the code's copy. */
+function saveError(error: unknown): string {
+  return CHAPTER_REGEX in useSettings.getState().rejected
+    ? 'The chapter heading pattern is not valid, so it was not saved. Correct it in Settings › TXT & CJK.'
+    : errorMessage(error);
+}
+const CHAPTER_REGEX = 'txt.chapterRegex';
 
 export function SettingsScreen({
   onBack,
@@ -26,9 +35,16 @@ export function SettingsScreen({
     const previous = document.activeElement as HTMLElement | null;
     // Focus the pane heading, not Back: no focus ring or tooltip on open.
     screen.current?.querySelector<HTMLElement>('[data-settings-autofocus]')?.focus();
-    return () => previous?.focus();
+    return () => {
+      previous?.focus();
+      // The last edit may still be on its way: report a failure where the user is now.
+      void flushSettings()
+        .then(() => useSettings.getState().error)
+        .catch((e: unknown) => e)
+        .then((e) => e && toast.error(saveError(e)));
+    };
   }, []);
-  const { settings, patch, error } = useSettings();
+  const { settings, patch, error, rejected } = useSettings();
   const [message, setMessage] = useState('');
   const [folder, setFolder] = useState<{ path: string | null } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -67,10 +83,19 @@ export function SettingsScreen({
       setBusy(false);
     }
   };
+  const refusedRegex = rejected[CHAPTER_REGEX] as string | undefined;
+  const books = useLibrary((s) => s.books.length);
+  const existing =
+    books > 1
+      ? `Your ${books} books are`
+      : books === 1
+        ? 'Your book is'
+        : 'Books already in the library are';
   return (
     <div ref={screen} style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       <div style={{ flex: 1, minHeight: 0 }}>
         <SettingsPage
+          refusedRegex={refusedRegex}
           alerts={
             <>
               {bossStatus?.enabled && !bossStatus.registered && (
@@ -78,9 +103,11 @@ export function SettingsScreen({
                   {bossKeyFailureCopy(bossStatus.shortcut, bossStatus.error)}
                 </div>
               )}
-              {Boolean(message || error) && (
-                <div role="alert">{message || errorMessage(error)}</div>
-              )}
+              {message ? <div role="alert">{message}</div> : null}
+              {/* On its own pane the pattern's error is shown beside the field. */}
+              {error && !(refusedRegex !== undefined && settings.ui.settingsLastPane === 'txtCjk') ? (
+                <div role="alert">{saveError(error)}</div>
+              ) : null}
             </>
           }
           settings={settings}
@@ -101,7 +128,7 @@ export function SettingsScreen({
             void boss('boss_set_enabled', enabled).catch(() => undefined);
           }}
           libraryDir={
-            libraryDir ?? settings.library.folder ?? info?.libraryDir ?? 'Loading library folder...'
+            libraryDir ?? settings.library.folder ?? info?.libraryDir ?? 'Loading library folder…'
           }
           onPickLibraryFolder={() => {
             void invoke('dialog_pick_folder', {})
@@ -122,7 +149,14 @@ export function SettingsScreen({
           }))}
           onRebind={(id, chords) => patch({ keybindings: { [id]: chords } })}
           onResetBinding={(id) => patch({ keybindings: { [id]: null } })}
-          onResetAllBindings={() => patch({ keybindings: null })}
+          onResetAllBindings={() => {
+            const { keybindings } = settings;
+            patch({ keybindings: null });
+            toast('All shortcuts are back to their defaults.', {
+              duration: 6000,
+              action: { label: 'Undo', onClick: () => patch({ keybindings }) },
+            });
+          }}
         />
       </div>
       <Dialog
@@ -131,17 +165,17 @@ export function SettingsScreen({
           if (!open && !busy) setFolder(null);
         }}
         title="Move existing books?"
-        description="Move your existing book copies into the selected library folder?"
+        description={`New books will be copied to:\n${folder?.path ?? 'The default library folder'}\n\n${existing} in the old folder and can only be opened after being moved.`}
         actions={
           <>
             <Button disabled={busy} variant="ghost" onClick={() => setFolder(null)}>
               Cancel
             </Button>
             <Button disabled={busy} onClick={() => void changeFolder(false)}>
-              Keep existing files
+              Leave books there
             </Button>
-            <Button disabled={busy} onClick={() => void changeFolder(true)}>
-              Move books
+            <Button variant="primary" disabled={busy} onClick={() => void changeFolder(true)}>
+              {busy ? 'Moving…' : 'Move books'}
             </Button>
           </>
         }

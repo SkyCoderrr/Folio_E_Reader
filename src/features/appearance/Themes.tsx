@@ -61,7 +61,6 @@ function ThemeNameDialog({
           placeholder="Theme name"
           aria-invalid={error !== ''}
           aria-describedby={error ? 'theme-name-error' : undefined}
-          autoFocus
           value={name}
           maxLength={60}
           onChange={(e) => {
@@ -123,7 +122,7 @@ function ThemeCard({
         className={styles.themeCard}
         aria-label={preset.name}
         aria-pressed={active}
-        title={preset.name === shortName(preset) ? undefined : preset.name}
+        title={preset.builtIn && preset.name === shortName(preset) ? undefined : preset.name}
         onClick={select}
       >
         <span

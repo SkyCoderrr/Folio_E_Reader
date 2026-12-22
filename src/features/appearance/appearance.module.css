@@ -194,13 +194,17 @@
 .sizeLarger {
   font-size: 20px;
 }
+/* The dot sits just before the switch, so every switch stays on the right edge. */
 .toggleRow {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  position: relative;
 }
-.toggleRow > :first-child {
-  flex: 1;
+.toggleRow > label > span {
+  padding-right: var(--space-5);
+}
+.toggleRow > :last-child {
+  position: absolute;
+  top: calc(50% - 8px);
+  right: 48px;
 }
 
 /* Themes: each card shows its own colours and font, whatever the shell looks like. */
@@ -361,7 +365,7 @@
 .fontList {
   position: relative;
   height: min(var(--font-list-h), calc(100vh - 170px));
-  min-height: 64px;
+  min-height: 88px;
   overflow-y: auto;
 }
 .fontRow {

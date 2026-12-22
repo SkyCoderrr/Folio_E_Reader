@@ -45,6 +45,8 @@ it('applies the boss-key rule', () => {
   expect(validateBossChord('F5')).toEqual({ ok: false, reason: 'needsModifier' });
   expect(validateBossChord('Alt+F4')).toEqual({ ok: false, reason: 'reserved' });
   expect(validateBossChord('Ctrl+Alt+B').ok).toBe(true);
+  expect(validateBossChord('Shift+A')).toEqual({ ok: false, reason: 'typesText' });
+  expect(validateBossChord('Shift+F5').ok).toBe(true);
   expect(validateBossChord('Pause').ok).toBe(true);
   expect(validateBossChord('ScrollLock').ok).toBe(true);
   expect(validateBossChord('F13').ok).toBe(true);
