@@ -155,6 +155,10 @@
 .item[data-read='true'] {
   color: var(--toc-read);
 }
+/* Leads nowhere in the text, as in Go to. */
+.item[aria-disabled='true'] {
+  color: var(--text-3);
+}
 .dot {
   flex: none;
   width: 6px;

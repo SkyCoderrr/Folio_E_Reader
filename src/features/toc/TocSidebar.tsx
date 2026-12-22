@@ -247,6 +247,13 @@ function Contents({
       return n;
     });
 
+  // An entry can lead nowhere in the text (a dead link, or a heading over none of the chapters there).
+  const leadsNowhere = (key: string) => chapterKeys.get(key) === null;
+  const choose = (row: TocRow) => {
+    if (!leadsNowhere(row.key)) onNavigate(row.href);
+    else if (row.hasChildren) toggle(row.key, !expanded.has(row.key));
+  };
+
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = rows.findIndex((r) => r.key === focusKey);
     const row = rows[i];
@@ -275,7 +282,7 @@ function Contents({
         break;
       case 'Enter':
       case ' ':
-        onNavigate(row.href);
+        choose(row);
         break;
       default:
         return;
@@ -299,6 +306,7 @@ function Contents({
         // t29u: every visited chapter except the last-read one is muted; the % belongs to the last-read one only
         const ck = chapterKeys.get(r.key);
         const isRead = !isCur && !!ck && readKeys.has(ck);
+        const dead = leadsNowhere(r.key);
         return (
           <div
             key={r.key}
@@ -310,6 +318,7 @@ function Contents({
             aria-expanded={r.hasChildren ? isOpen : undefined}
             aria-current={isCur ? 'true' : undefined}
             aria-selected={isCur}
+            aria-disabled={(dead && !r.hasChildren) || undefined}
             tabIndex={r.key === focusKey ? 0 : -1}
             className={styles.item}
             data-current={isCur}
@@ -320,7 +329,7 @@ function Contents({
             }}
             onClick={() => {
               setActive(r.key);
-              onNavigate(r.href);
+              choose(r);
             }}
             onFocus={() => setActive(r.key)}
           >
@@ -343,7 +352,7 @@ function Contents({
               <span className={styles.chevronGap} aria-hidden="true" />
             )}
             {isCur && <span className={styles.dot} aria-hidden="true" />}
-            <span className={styles.label} title={r.label}>
+            <span className={styles.label} title={dead ? `${r.label}\nLeads nowhere in the text` : r.label}>
               {r.label}
             </span>
             {isCur && reading.currentKey === r.key && reading.percent !== null && (

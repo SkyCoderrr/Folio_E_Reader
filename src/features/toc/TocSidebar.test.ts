@@ -237,3 +237,27 @@ it('reveals the chapter the reader is in also where its part leads to the same p
   expect(labels().some((l) => l?.startsWith('B chapter'))).toBe(true);
   expect(labels().some((l) => l?.startsWith('A chapter'))).toBe(false);
 });
+
+it('an entry that leads nowhere says so and moves nothing; over other entries it opens and closes them', () => {
+  const p = render({
+    toc: [
+      { label: 'One', href: 'a' },
+      { label: 'To come', href: '' },
+      { label: '', href: 'gone', subitems: [{ label: 'Two', href: 'b' }] },
+    ],
+    currentHref: 'a',
+    tocBook: { resolve: (h) => ({ a: 0, b: 1 })[h] ?? null, weights: [100, 100], chapterKey: (s) => `${s}` },
+    position: { sectionIndex: 0, progress: 0 },
+  });
+  const row = (label: string) => [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((e) => e.textContent!.startsWith(label))!;
+  expect(row('To come').getAttribute('aria-disabled')).toBe('true');
+  act(() => row('To come').click());
+  act(() => void row('To come').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+  expect(row('Untitled').hasAttribute('aria-disabled')).toBe(false);
+  act(() => row('Untitled').click());
+  expect(row('Two')).toBeUndefined();
+  act(() => row('Untitled').click());
+  expect(p.onNavigate).not.toHaveBeenCalled();
+  act(() => row('Two').click());
+  expect(p.onNavigate).toHaveBeenCalledExactlyOnceWith('b');
+});

@@ -21,7 +21,7 @@ export function flattenToc(toc: TocItem[], expanded: ReadonlySet<string>): TocRo
       const kids = it.subitems ?? [];
       out.push({
         key,
-        label: it.label,
+        label: it.label.trim() || 'Untitled', // a link around a picture has no words
         href: it.href,
         level,
         parent,
