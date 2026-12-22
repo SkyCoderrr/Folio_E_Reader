@@ -1,6 +1,7 @@
 import { useCallback, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { useOverlay } from '../state/overlayStore';
+import { useBookPress } from './bookPress';
 import { closeFocus, fromKeyboard } from './closeFocus';
 import styles from './kit.module.css';
 
@@ -41,14 +42,19 @@ export function Popover({
     },
     [focusHome],
   );
-  useOverlay(useId(), 'modal', open ?? inner);
+  const isOpen = open ?? inner;
+  const change = (next: boolean) => {
+    setInner(next);
+    onOpenChange?.(next);
+  };
+  useOverlay(useId(), 'modal', isOpen);
+  useBookPress(isOpen, () => change(false)); // a press in the book is an outside press too
   return (
     <BasePopover.Root
-      open={open}
+      open={isOpen}
       onOpenChange={(next, details) => {
         if (next) openedByKeyboard.current = fromKeyboard(details.event);
-        setInner(next);
-        onOpenChange?.(next);
+        change(next);
       }}
     >
       <BasePopover.Trigger ref={triggerRef} render={trigger} />

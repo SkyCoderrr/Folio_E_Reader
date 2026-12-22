@@ -6,7 +6,7 @@ import { focusHomeOnClose } from '../../ui/closeFocus';
 import type { MenuEntry } from '../../ui/Menu';
 import { useScrollEdges } from '../../ui/scrollEdges';
 import kit from '../../ui/kit.module.css';
-import { useBookPress } from './bookPress';
+import { useBookPress } from '../../ui/bookPress';
 import { EDGE_PX, OFFSET_PX, tooHigh } from './menuRoom';
 import { useLast } from './useLast';
 import styles from './parts.module.css';

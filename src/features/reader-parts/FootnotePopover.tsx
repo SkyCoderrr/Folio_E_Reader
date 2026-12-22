@@ -4,7 +4,7 @@ import { X } from 'lucide-react';
 import { useOverlay } from '../../state/overlayStore';
 import { Button } from '../../ui/Button';
 import { focusHomeOnClose } from '../../ui/closeFocus';
-import { useBookPress } from './bookPress';
+import { useBookPress } from '../../ui/bookPress';
 import type { Footnote } from './footnotes';
 import { NoteContent } from './NoteContent';
 import { noteFontSize } from './noteType';

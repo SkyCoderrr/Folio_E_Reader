@@ -135,7 +135,6 @@ export const ReaderChrome = memo(function ReaderChrome({
       const popupOpen = overlays.has('modal');
       const closed = pressRef.current?.() ?? false;
       if (!popupOpen && !closed) return;
-      setLayoutOpen(false);
       if (fromBook) (e as CustomEvent<{ consumed: boolean }>).detail.consumed = true;
       else consumePress(main); // page margin: no selection, no page turn
     };

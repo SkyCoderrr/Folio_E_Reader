@@ -3,6 +3,7 @@
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
+import { Popover } from '../../ui/Popover';
 import { ReaderChrome } from './ReaderChrome';
 
 vi.mock('../../ui/TitleBar', () => ({ TitleBar: ({ actions }: { actions: ReactNode }) => <div>{actions}</div> }));
@@ -52,6 +53,34 @@ it('a press inside the book closes the open Layout popover and is consumed', asy
   expect(bookPress()).toBe(true);
   await wait(400);
   expect(popup()).toBeNull();
+  root.unmount();
+});
+
+it('every popover of the kit closes on a press inside the book, one that keeps its own state too', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const changes = vi.fn();
+  await act(async () =>
+    root.render(
+      <>
+        <Popover label="Go to" trigger={<button id="go">37%</button>} onOpenChange={changes}>
+          <p>places</p>
+        </Popover>
+        <iframe title="book" id="book" />
+      </>,
+    ),
+  );
+  await act(async () => document.getElementById('go')!.click());
+  await wait(50);
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  const e = new CustomEvent<{ consumed: boolean }>('reader-pointer-down', { bubbles: true, detail: { consumed: false } });
+  act(() => void document.getElementById('book')!.dispatchEvent(e));
+  await wait(400);
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(e.detail.consumed).toBe(true);
+  expect(changes).toHaveBeenLastCalledWith(false);
   root.unmount();
 });
 
