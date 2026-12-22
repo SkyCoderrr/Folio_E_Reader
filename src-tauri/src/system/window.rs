@@ -138,15 +138,12 @@ fn capture_geometry(window: &WebviewWindow, current: &WindowState) {
             window.outer_position(),
             window.current_monitor(),
         ) {
-            (Ok(size), Ok(pos), Ok(monitor)) => Some(serde_json::json!({
-                "width": size.width,
-                "height": size.height,
-                "x": pos.x,
-                "y": pos.y,
-                "scaleFactor": current.scale_factor,
-                "monitor": monitor.map(|m| *m.position()),
-                "maximized": false,
-            })),
+            (Ok(size), Ok(pos), Ok(monitor)) => Some(normal_geometry(
+                size,
+                pos,
+                current.scale_factor,
+                monitor.map(|m| *m.position()),
+            )),
             _ => None,
         }
     } else {
@@ -174,6 +171,31 @@ fn capture_geometry(window: &WebviewWindow, current: &WindowState) {
                 .settle(Duration::from_secs(1));
             save_captured(&app);
         });
+    }
+}
+/// The window-state.json record of a window that is not maximized; see `placement::Saved`.
+fn normal_geometry(
+    size: tauri::PhysicalSize<u32>,
+    position: tauri::PhysicalPosition<i32>,
+    scale: f64,
+    monitor: Option<tauri::PhysicalPosition<i32>>,
+) -> serde_json::Value {
+    serde_json::json!({
+        "width": size.width,
+        "height": size.height,
+        "x": position.x,
+        "y": position.y,
+        "scaleFactor": scale,
+        "monitor": monitor,
+        "maximized": false,
+    })
+}
+/// A window that is still hidden can report the scale of the display it was created on, although
+/// it has been placed, and sized in pixels, for another one.
+fn as_placed(current: WindowState, opening: &Opening) -> WindowState {
+    WindowState {
+        scale_factor: opening.display.scale,
+        ..current
     }
 }
 fn read_state(path: &std::path::Path) -> Option<serde_json::Value> {
@@ -223,7 +245,7 @@ pub fn open(window: &WebviewWindow, path: &std::path::Path) -> Option<Opening> {
     if value.is_some_and(|value| value["maximized"].as_bool() == Some(true)) {
         // Know the normal geometry before maximizing: it cannot be read afterwards.
         if let Ok(current) = state(window) {
-            capture_geometry(window, &current);
+            capture_geometry(window, &as_placed(current, &opening));
         }
         if let Err(e) = window.maximize() {
             log::warn!("Maximize at start: {e}");
@@ -426,6 +448,46 @@ mod tests {
         assert_eq!(read_state(&path), None);
         std::fs::write(&path, "{\"width\":900}").unwrap();
         assert_eq!(read_state(&path).unwrap()["width"], 900);
+    }
+    #[test]
+    fn a_maximized_start_saves_the_scale_of_the_chosen_display() {
+        let display = |left, scale| Display {
+            work: crate::system::window_frame::geometry::PhysicalRect {
+                left,
+                top: 0,
+                right: left + 2560,
+                bottom: 1392,
+            },
+            scale,
+        };
+        let displays = [display(0, 1.0), display(2560, 1.5)];
+        let saved = Saved {
+            x: 2700,
+            y: 100,
+            width: 1500,
+            height: 900,
+            scale: Some(1.5),
+        };
+        let opening = placement::opening(Some(&saved), &displays, displays[0]);
+        // The hidden window still reports the primary display's scale.
+        let stale = WindowState {
+            maximized: false,
+            minimized: false,
+            fullscreen: false,
+            focused: false,
+            visible: false,
+            scale_factor: 1.0,
+        };
+        let value = normal_geometry(
+            tauri::PhysicalSize::new(1500, 900),
+            tauri::PhysicalPosition::new(2700, 100),
+            as_placed(stale, &opening).scale_factor,
+            None,
+        );
+        assert_eq!(Saved::from_json(&value), Some(saved));
+        // So the next start does not enlarge it by the difference of the two scales.
+        let next = placement::opening(Saved::from_json(&value).as_ref(), &displays, displays[0]);
+        assert_eq!(next.size, (1500, 900));
     }
     #[test]
     fn debounce_waits_for_quiet_and_never_loses_a_change() {

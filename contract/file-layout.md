@@ -22,6 +22,7 @@ profileDir = E_READER_PROFILE_DIR   if the variable is present and valid (isTest
   window-state.json                window size, position, maximized state, monitor (window-state plugin, path pinned here)
   kv.json                          TEMPORARY M1–M3 key/value store (kv_get/kv_set); ignored once kv_* are removed
   import-journal.json              app-created staging/publish ownership for crash recovery
+  folder-move.json                 an unfinished move of the books to another library folder (§2); atomic via folder-move.json.tmp
   library.db                       SQLite (WAL) + library.db-wal, library.db-shm (db-schema.md)
   library.db.bak-v<N>              backup before a DB migration
   library\covers\<id>.jpg          cover thumbnails: 300 px wide JPEG, quality 85
@@ -31,7 +32,7 @@ profileDir = E_READER_PROFILE_DIR   if the variable is present and valid (isTest
 ```
 
 - Resolve the profile before any persistence plugin or window. Disable config-driven window auto-creation; create `main` programmatically after settings resolution with absolute `WebviewWindowBuilder::data_directory(profileDir.join("webview"))`. Pin logging to `TargetKind::Folder { path: profileDir.join("logs"), ... }` and window-state to `<profile>/window-state.json`; never rely on plugin default paths. Restore size/position/maximized state, never hidden/minimized/fullscreen state.
-- **Asset-protocol scope** (commands.md › Book bytes): checked individual library and cover files, and the TXT-cache directory of a prepared book (not recursive). Nothing else under the profile can be read by the webview.
+- **Asset-protocol scope** (commands.md › Book bytes): the configured scope is empty. The covers folder is granted once, at startup (the folder itself, not recursively), because the library shows covers before any book is opened. A library copy is granted as a single file by `book_open`, and the TXT-cache directory of a book (not recursive) by `txt_prepare`. Nothing else under the profile can be read by the webview.
 - In a test profile, the default library folder is `<profileDir>\library\`, which also holds `covers\`. That is harmless: book copies are flat `<id>.epub|.txt` files, and nothing in `covers\` matches that pattern. Rust uses DB rows and its import ownership journal for managed-file recovery; a hash-shaped name alone never establishes ownership.
 
 ## 2. Library folder (owner decision 2026-11-09)
@@ -49,11 +50,17 @@ libraryDir = settings.library.folder                       if non-null
 <libraryDir>\
   <id>.epub | <id>.txt             book copies; <id> = first 32 lowercase hex chars of BLAKE3(file bytes); ext lowercase
   .<id>.<ext>.part                 staged bytes, validated/flushed before publish
-  .import-<pid>-<seq>.tmp          per-import staging dir (journal-owned; removed on success or by recovery at startup)
+  .import-<pid>-<seq>.tmp          per-import staging file (journal-owned; removed on success or by recovery at startup)
+  .move-<id>.<ext>.tmp             a book on its way here from another volume, renamed to <id>.<ext> once complete; in an old folder, a moved book just before it is deleted
+  <name>.bak-<unixMs>              a file that import found under a name it needed, set aside; never deleted by Folio
+  .ereader-probe-<pid>-<unixMs>    empty; created and removed at once by library_set_folder and by each pass of an unfinished move
 ```
 
-- Only book files live here. The DB, settings, positions, covers, cache and logs stay in the profile.
-- Rust deletes a file here through `library_remove` or journal-backed interrupted-import cleanup (or moves it with `library_set_folder`). It never deletes or modifies files it did not create. Original files outside the library are never touched (LIB-03, LIB-08).
+- Only book files and the files above live here. The DB, settings, positions, covers, cache and logs stay in the profile.
+- Rust deletes a file here through `library_remove`, journal-backed interrupted-import cleanup, or a folder move (the old copies of a book, once a complete one is in the new folder; exceptions below). All of these act only on a book's own names (`<id>.<ext>` and the temporary names above); that includes a copy that was already there and that import adopted. Other files are not deleted or rewritten. A file in the way of a name that import needs, for example a damaged copy or an unrelated file with a hash-shaped name, is renamed to `<name>.bak-<unixMs>` (`<unixMs>` counts up until the name is free). Original files outside the library are never touched (LIB-03, LIB-08).
+- **Probe.** `.ereader-probe-<pid>-<unixMs>` shows that the chosen folder can be written, and whether it is an old folder under another name: the probe then appears under the old name too. The name is new each time, so that no network cache answers for it. It is repeated right before `library_set_folder` moves books, when an unfinished move continues, and when `book_open` fetches a book.
+- **When a move deletes.** Only in an old folder that answered and did not show the probe. One that cannot be reached or checked stays in the record, and nothing in it is touched until a later pass can check it. File ids alone are not trusted, since a file server may report a different volume for each share. So an old copy is also first renamed to `.move-<id>.<ext>.tmp` in its folder, and deleted only if the book in the library can still be opened; otherwise it gets its name back.
+- **Unfinished moves.** `<profileDir>\folder-move.json` is `{ "from": [AbsPath, …], "to": AbsPath, "kept"?: [BookId, …] }`: every old folder that may still hold books, the latest first, and the folder they belong in. `kept` lists the books whose complete copy was in the new folder before Folio moved anything there; their old files stay and do not count as unfinished. There are several when the folder was changed again before a move was complete. It is written before the new folder is saved and before any book moves, and removed when no old folder holds a book any more (an old folder that cannot be reached counts as holding every book that has not arrived). It applies while the library folder is `to` or one of `from`: the background upkeep after startup then continues the move into the current folder, and `book_open` fetches a waiting book first. `library_remove` also deletes the book's copies in the old folders, except those of a kept book.
 
 ## 3. Single instance
 

@@ -253,6 +253,9 @@ fn event_examples() {
     for payload in examples["app://close-requested"].as_array().unwrap() {
         roundtrip::<()>(payload);
     }
+    for payload in examples["library://changed"].as_array().unwrap() {
+        roundtrip::<()>(payload);
+    }
     for payload in examples["app://open-files"].as_array().unwrap() {
         roundtrip::<()>(payload);
     }

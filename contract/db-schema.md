@@ -16,7 +16,7 @@ Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v3, from PRD §9.3, with
 | `BookRecord.finishedAt` rules | `position_save` and `book_set_finished` (commands.md). The "never cleared" comment on `books.finished_at` in the schema predates 0.10.0; it is stored in existing databases and in the immutable migration 001, so it stays. |
 | `BookRecord.filePath` | `<current library folder>\` + `books.file_rel_path` |
 | `BookRecord.coverPath` | `<profile>\` + `books.cover_rel_path`, or null |
-| `BookRecord.fileMissing` | `!exists(filePath)`, checked on every read |
+| `BookRecord.fileMissing` | not stored; checked on every read (rule: commands.md › `library_list`) |
 | `Locator` (position) | `positions.locator_json` (serde JSON of `Locator`) |
 | `ChaptersReadResult.chapterKeys` | `chapter_read.chapter_key`, ordered by `read_at`, then binary key |
 | `Bookmark.id` | `bookmarks.id` as a decimal string |

@@ -182,7 +182,9 @@ fn process<R: Read>(
             let destination = Path::new(&book.file_path);
             // A book still waiting in an old folder is not missing, but this copy is quicker.
             let absent = book.file_missing || !destination.exists();
-            // A copy that cannot be read right now may still be fine; leave it alone.
+            // One that cannot be opened counts as absent too: it is set aside, and the import
+            // makes the book readable again. A read error after that says nothing about the
+            // content, so such a copy stays.
             let damaged = !absent
                 && !holds_book(destination, &id).unwrap_or_else(|e| {
                     log::warn!("cannot check {}: {e}", destination.display());

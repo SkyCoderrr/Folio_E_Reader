@@ -18,6 +18,7 @@
 | `settings://changed` | M2 (first emitted in M7) | stable | `SettingsChangedPayload` |
 | `import://item` | M3 | stable | `ImportItemPayload` |
 | `import://done` | M3 | stable | `ImportDonePayload` |
+| `library://changed` | M3 | stable | `null` |
 | `boss://hidden` | M7 | stable | `BossHiddenPayload` |
 | `boss://shown` | M7 | stable | `BossShownPayload` |
 | `boss://register-failed` | M7 | stable | `BossRegisterFailedPayload` |
@@ -64,6 +65,11 @@
 ### `import://done` · M3 · stable
 - **Payload:** `ImportDonePayload` `{ jobId, total, added, duplicates, unsupported: string[] (file names), failed: ImportFailure[] }`.
 - **When:** exactly once per accepted job while the process remains alive (no completion promise after exit), after its last `import://item`, including jobs with `total = 0` (for example a folder with no books). `total = added + duplicates + unsupported.length + failed.length`, matching contiguous item indices. Any previously accepted jobId reuse is rejected. This drives the result toast: "Added 3 books · 1 duplicate skipped · 1 unsupported".
+
+### `library://changed` · M3 · stable
+- **Payload:** `null`.
+- **When:** at most once per run, at the end of the upkeep that Rust does in the background after startup, and only if it changed a listed book: a move left unfinished by an earlier run brought a book into the library folder, or a new search found the cover of a book that had none. Imports, removals and folder changes made by a command do not emit it.
+- **UI:** call `library_list` again and replace the list, keeping selection, filter and scroll position. The event carries nothing, so a repeated one is harmless; one sent before the listener was attached is covered by the first `library_list`.
 
 ### `boss://hidden` · M7 · stable
 - **Payload:** `{ source: "bossKey" | "tray" }`.

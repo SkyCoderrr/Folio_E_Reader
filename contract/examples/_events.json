@@ -1,6 +1,7 @@
 {
   "app://close-requested": [null],
   "app://open-files": [null],
+  "library://changed": [null],
   "window://state-changed": [
     { "maximized": true, "minimized": false, "fullscreen": false, "focused": true, "visible": true, "scaleFactor": 1.5 }
   ],

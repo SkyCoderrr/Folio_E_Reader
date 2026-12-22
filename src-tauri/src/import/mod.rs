@@ -22,6 +22,8 @@ use std::{
 pub enum ImportEvent {
     Item(Box<ImportItemPayload>),
     Done(ImportDonePayload),
+    /// Startup upkeep changed books that may already be listed.
+    LibraryChanged,
 }
 struct Job {
     args: LibraryImportArgs,
@@ -42,7 +44,8 @@ pub struct Library {
     pub(crate) journal: Option<Arc<Mutex<journal::Journal>>>,
 }
 impl Library {
-    pub fn start(db: Database, emit: impl Fn(ImportEvent) + Send + 'static) -> Self {
+    pub fn start(db: Database, emit: impl Fn(ImportEvent) + Send + Sync + 'static) -> Self {
+        let emit = Arc::new(emit);
         let db = Arc::new(db);
         let access = Arc::new(FileAccess::default());
         let closing = Arc::new(AtomicBool::new(false));
@@ -59,6 +62,7 @@ impl Library {
         if let Some(journal) = journal.clone() {
             let pending = pending.clone();
             let (db, access, closing) = (db.clone(), access.clone(), closing.clone());
+            let emit = emit.clone();
             std::thread::spawn(move || {
                 for job in receiver {
                     if closing.load(Ordering::Acquire) {
@@ -70,7 +74,7 @@ impl Library {
                         &mut journal.lock().unwrap_or_else(|e| e.into_inner()),
                         job.args,
                         job.revision,
-                        &emit,
+                        &*emit,
                         &closing,
                     );
                     let mut count = pending.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -87,20 +91,27 @@ impl Library {
                 if db.available().is_err() {
                     return;
                 }
-                if let Err(e) = crate::library_folder::resume(&db, &access, &closing) {
+                let mut changed = false;
+                if let Err(e) = crate::library_folder::resume(&db, &access, &closing, &mut changed)
+                {
                     log::error!("folder move: {e}");
                 }
-                let Some(journal) = journal else { return };
-                let swept = access.with_books(&[], || {
-                    journal
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .reconcile_all(&db)
-                });
-                if let Err(e) =
-                    swept.and_then(|_| covers::refresh(&db, &access, &journal, &closing))
-                {
-                    log::error!("library upkeep: {e}");
+                if let Some(journal) = journal {
+                    let swept = access.with_books(&[], || {
+                        journal
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .reconcile_all(&db)
+                    });
+                    if let Err(e) = swept.and_then(|_| {
+                        covers::refresh(&db, &access, &journal, &closing, &mut changed)
+                    }) {
+                        log::error!("library upkeep: {e}");
+                    }
+                }
+                // Once, after everything: the list may have been read before these changes.
+                if changed {
+                    emit(ImportEvent::LibraryChanged);
                 }
             });
         }
@@ -369,5 +380,70 @@ mod batch2_tests {
         );
         assert_eq!(seen.get(), 1);
         assert_eq!(db.list().unwrap().len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod upkeep_tests {
+    use super::*;
+
+    /// Runs the library until its startup upkeep is over; true per change it reported.
+    fn changes(db: Database) -> usize {
+        let (sender, receiver) = mpsc::channel();
+        drop(Library::start(db, move |event| {
+            sender
+                .send(matches!(event, ImportEvent::LibraryChanged))
+                .unwrap()
+        }));
+        // Ends when the last thread has let go of the sender.
+        receiver.iter().filter(|changed| *changed).count()
+    }
+
+    #[test]
+    fn upkeep_reports_a_change_once_and_only_when_it_made_one() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = crate::profile::Profile::resolve(
+            Some(temp.path().join("profile").into_os_string()),
+            || panic!(),
+        )
+        .unwrap();
+        let root = temp.path().join("new");
+        std::fs::create_dir(&root).unwrap();
+        let root = crate::profile::canonical(&root).unwrap();
+        let old = root.with_file_name("old");
+        std::fs::create_dir(&old).unwrap();
+        let open = || Database::open(profile.clone(), root.clone());
+        let mut ids = Vec::new();
+        for text in ["one", "two"] {
+            let id = blake3::hash(text.as_bytes()).to_hex()[..32].to_owned();
+            open()
+                .insert(&crate::db::NewBook {
+                    id: id.clone(),
+                    format: "txt".into(),
+                    title: text.into(),
+                    author: None,
+                    language: None,
+                    file_name: format!("{text}.txt"),
+                    file_size: 3,
+                    cover: false,
+                    metadata: serde_json::json!({}),
+                })
+                .unwrap();
+            std::fs::write(old.join(format!("{id}.txt")), text).unwrap();
+            ids.push(id);
+        }
+        assert_eq!(changes(open()), 0);
+        std::fs::write(
+            profile.root.join("folder-move.json"),
+            serde_json::json!({"from":[old],"to":root}).to_string(),
+        )
+        .unwrap();
+        // Two books arrive, one report.
+        assert_eq!(changes(open()), 1);
+        assert!(
+            ids.iter()
+                .all(|id| root.join(format!("{id}.txt")).is_file())
+        );
+        assert_eq!(changes(open()), 0);
     }
 }

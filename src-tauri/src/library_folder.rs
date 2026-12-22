@@ -7,7 +7,7 @@ use crate::{
     storage::holds_book,
 };
 pub use moves::resume;
-use moves::{Pending, file_name, remains, settle};
+use moves::{Old, Pending, file_name, remains, settle};
 pub(crate) use moves::{fetch, leftovers, unmark_waiting};
 use std::{collections::HashSet, fs, io, path::Path, sync::atomic::AtomicBool};
 
@@ -68,22 +68,6 @@ pub fn change_with_commit(
             .with_details(serde_json::json!({"path":destination,"reason":error.to_string()}))
     };
     fs::create_dir_all(&destination).map_err(invalid)?;
-    // Probe without overwriting any existing file, then revalidate before use.
-    // The name is new each time, so that no network cache answers for it.
-    let name = format!(".ereader-probe-{}-{}", std::process::id(), crate::db::now());
-    let probe = destination.join(&name);
-    drop(
-        fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&probe)
-            .map_err(invalid)?,
-    );
-    // One folder can have several names: a server and its address, a mapped drive, a share of
-    // this computer. If the probe shows up under the old name, the books are there already.
-    let same_folder =
-        |folder: &Path| same_path(folder, &destination) || folder.join(&name).exists();
-    let renamed = !same && same_folder(&previous);
     let earlier = Pending::load(profile);
     let mut from = vec![previous.clone()];
     for folder in earlier.iter().flat_map(|earlier| &earlier.from) {
@@ -91,20 +75,11 @@ pub fn change_with_commit(
             from.push(folder.clone());
         }
     }
-    from.retain(|folder| !same_folder(folder));
-    fs::remove_file(&probe).map_err(invalid)?;
+    // Also shows that the folder can be written. It is validated again before it is used.
+    let from = Old::look(&from, &destination).map_err(invalid)?.folders;
+    // Another name of the folder in use: the books are there already.
+    let renamed = !same && !from.contains(&previous);
     let moving = !same && !renamed && move_files;
-    // Books left by an unfinished move follow the library, also when only its name changes.
-    let pending = (moving
-        || renamed
-            && !from.is_empty()
-            && earlier
-                .as_ref()
-                .is_some_and(|e| same_path(&e.to, &previous)))
-    .then(|| Pending {
-        from: from.clone(),
-        to: destination.clone(),
-    });
     // Books whose complete copy is already there, for example after a move that failed halfway.
     let mut arrived = HashSet::new();
     if moving {
@@ -120,6 +95,32 @@ pub fn change_with_commit(
             arrived.insert(book.id.clone());
         }
     }
+    // Only a move between these two folders makes such a copy Folio's own, with a leftover in
+    // the old folder. Any other may come from software that keeps both folders the same.
+    let between = earlier
+        .as_ref()
+        .filter(|e| e.covers(&previous) && e.covers(&destination));
+    let kept: Vec<_> = if moving {
+        arrived
+            .iter()
+            .filter(|id| between.is_none_or(|e| e.kept.contains(id)))
+            .cloned()
+            .collect()
+    } else {
+        earlier.iter().flat_map(|e| e.kept.clone()).collect()
+    };
+    // Books left by an unfinished move follow the library, also when only its name changes.
+    let pending = (moving
+        || renamed
+            && !from.is_empty()
+            && earlier
+                .as_ref()
+                .is_some_and(|e| same_path(&e.to, &previous)))
+    .then(|| Pending {
+        from: from.clone(),
+        to: destination.clone(),
+        kept: kept.clone(),
+    });
     profile.validate_library(&destination)?;
     let mut candidate = LoadedSettings {
         effective: settings.effective.clone(),
@@ -146,19 +147,28 @@ pub fn change_with_commit(
     db.set_library_dir(destination.clone());
     db.require_existing_library(settings.effective.library.folder.is_some());
     if moving {
+        // Again, right before anything is deleted: a folder may have come back meanwhile.
+        let old = Old::look(&from, &destination).unwrap_or_else(|e| {
+            log::warn!("old library folders cannot be checked: {e}");
+            Old::unknown(from)
+        });
         let mut unfinished = false;
         for book in books {
+            if kept.contains(&book.id) {
+                result.moved += 1;
+                continue;
+            }
             let target = destination.join(file_name(&book));
             let verified = arrived.contains(&book.id);
             let stop = AtomicBool::new(false);
-            match settle(db, &from, &target, &book.id, verified, &stop) {
+            match settle(db, &old, &target, &book.id, verified, &stop) {
                 Ok(()) => result.moved += 1,
                 Err(error) => result.failed.push(FileError {
                     book_id: book.id,
                     message: error.message,
                 }),
             }
-            unfinished |= remains(&from, &target);
+            unfinished |= remains(&old, &target);
         }
         if !unfinished {
             Pending::clear(profile);

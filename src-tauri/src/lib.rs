@@ -153,6 +153,9 @@ pub fn run() {
                         import::ImportEvent::Done(payload) => {
                             emitter.emit(contract::event::IMPORT_DONE, payload)
                         }
+                        import::ImportEvent::LibraryChanged => {
+                            emitter.emit(contract::event::LIBRARY_CHANGED, ())
+                        }
                     };
                     if let Err(e) = result {
                         log::warn!("import event: {e}");

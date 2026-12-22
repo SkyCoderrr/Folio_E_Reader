@@ -524,7 +524,8 @@ fn books_imported_before_the_wider_cover_search_get_their_cover_once() {
             .map_err(e_reader_lib::db::db_error)
     })
     .unwrap();
-    let library = Library::start(db, |_| {});
+    let (sender, events) = mpsc::channel();
+    let library = Library::start(db, move |event| sender.send(event).unwrap());
     let scanned = |l: &Library| {
         l.db.with(|c| {
             c.query_row(
@@ -543,5 +544,10 @@ fn books_imported_before_the_wider_cover_search_get_their_cover_once() {
     assert_eq!(scanned(&library), 2);
     assert!(Path::new(&library.db.get(&book.id).unwrap().cover_path.unwrap()).is_file());
     assert!(library.db.get(&plain.id).unwrap().cover_path.is_none());
-    library.close();
+    // One report for the cover that was found; `iter` ends when the upkeep is over.
+    drop(library);
+    assert!(matches!(
+        events.iter().collect::<Vec<_>>().as_slice(),
+        [ImportEvent::LibraryChanged]
+    ));
 }

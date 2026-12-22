@@ -31,11 +31,13 @@ pub fn extract(epub: &Path, target: &Path) -> Result<bool, String> {
 }
 
 /// Looks again for covers of books imported before the search knew their kind of declaration.
+/// Sets `changed` when a book gained a cover.
 pub fn refresh(
     db: &Database,
     access: &FileAccess,
     journal: &Mutex<Journal>,
     closing: &AtomicBool,
+    changed: &mut bool,
 ) -> Result<(), AppError> {
     for id in db.books_without_cover(SCAN_VERSION)? {
         if closing.load(Ordering::Acquire) {
@@ -48,7 +50,7 @@ pub fn refresh(
             let _guard = lock.lock().map_err(db_error)?;
             match db.get(&id) {
                 Ok(book) if !book.file_missing && downloaded(Path::new(&book.file_path)) => {
-                    refresh_one(db, &mut journal, &id, Path::new(&book.file_path))
+                    refresh_one(db, &mut journal, &id, Path::new(&book.file_path), changed)
                 }
                 // Try again at a start when the file is there.
                 Ok(_) => Ok(()),
@@ -78,6 +80,7 @@ fn refresh_one(
     journal: &mut Journal,
     id: &str,
     epub: &Path,
+    changed: &mut bool,
 ) -> Result<(), AppError> {
     let target = db.profile.covers.join(format!("{id}.jpg"));
     std::fs::create_dir_all(&db.profile.covers).map_err(crate::storage::io_error)?;
@@ -89,6 +92,7 @@ fn refresh_one(
         false
     });
     db.set_cover_scan(id, found, SCAN_VERSION)?;
+    *changed |= found;
     // Keeps the thumbnail if the row now names it, removes a partial one otherwise.
     journal.reconcile(db)
 }
