@@ -1,13 +1,21 @@
 import { useRef, useState, type CSSProperties } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import type { Preset } from '@contract/types';
-import { Button, Dialog, DialogClose, Menu, toast } from '../../ui/kit';
+import { Button, Dialog, DialogClose, Menu } from '../../ui/kit';
 import { errorCopy } from '../../ipc/errorCopy';
 import { useSettings } from '../../state/settingsStore';
+import {
+  deleteTheme,
+  focusTheme,
+  nameProblem,
+  selectTheme,
+  shortName,
+  startThemeEdit,
+} from './themeActions';
 import kit from '../../ui/kit.module.css';
 import styles from './appearance.module.css';
 
-function ThemeNameDialog({
+export function ThemeNameDialog({
   title,
   description,
   initial,
@@ -26,12 +34,10 @@ function ThemeNameDialog({
   const [name, setName] = useState(initial);
   const [error, setError] = useState('');
   const submit = () => {
-    const value = name.trim();
-    if (!value) return setError('Enter a name.');
-    if (presets.some((p) => p.id !== exceptId && p.name.toLowerCase() === value.toLowerCase()))
-      return setError('A theme with this name already exists. Choose another name.');
+    const problem = nameProblem(name, presets, exceptId);
+    if (problem) return setError(problem);
     try {
-      onSubmit(value);
+      onSubmit(name.trim());
       onClose();
     } catch (e) {
       setError(errorCopy(e));
@@ -63,6 +69,7 @@ function ThemeNameDialog({
           aria-describedby={error ? 'theme-name-error' : undefined}
           value={name}
           maxLength={60}
+          onFocus={(e) => e.target.select()} // a suggested name gives way to typing
           onChange={(e) => {
             setName(e.target.value);
             setError('');
@@ -84,10 +91,6 @@ function ThemeNameDialog({
   );
 }
 
-/** "Night (low contrast)" does not fit under a swatch; the full name stays in the label. */
-const shortName = (preset: Preset) =>
-  preset.builtIn ? preset.name.replace(/\s*\(.*\)$/, '') : preset.name;
-
 function ThemeCard({
   preset,
   active,
@@ -99,41 +102,16 @@ function ThemeCard({
   onRename: () => void;
   onRemoved: () => void;
 }) {
-  const api = useSettings.getState;
   const { colors, font } = preset.style;
-  const select = () => {
-    const discarded = api().selectPreset(preset.id);
-    if (discarded)
-      toast(
-        `Switched to ${shortName(preset)}. ${
-          discarded.coloursOnly
-            ? 'Your custom colours were removed.'
-            : 'Your unsaved changes were discarded.'
-        }`,
-        {
-          id: 'theme-switch',
-          duration: 6000,
-          action: { label: 'Undo', onClick: discarded.undo },
-        },
-      );
-  };
-  const remove = () => {
-    const undo = api().deletePreset(preset.id);
-    toast(`Deleted “${preset.name}”`, {
-      duration: 6000,
-      action: { label: 'Undo', onClick: undo },
-    });
-    onRemoved();
-  };
   return (
-    <div className={styles.theme} data-active={active}>
+    <div className={styles.theme} data-active={active} data-theme-id={preset.id}>
       <button
         type="button"
         className={styles.themeCard}
         aria-label={preset.name}
         aria-pressed={active}
         title={preset.builtIn && preset.name === shortName(preset) ? undefined : preset.name}
-        onClick={select}
+        onClick={() => selectTheme(preset)}
       >
         <span
           className={styles.swatch}
@@ -160,8 +138,16 @@ function ThemeCard({
             </button>
           }
           items={[
+            { label: 'Edit…', onSelect: () => startThemeEdit(preset) },
             { label: 'Rename…', onSelect: onRename },
-            { label: 'Delete', danger: true, onSelect: remove },
+            {
+              label: 'Delete',
+              danger: true,
+              onSelect: () => {
+                deleteTheme(preset);
+                onRemoved();
+              },
+            },
           ]}
         />
       )}
@@ -169,34 +155,14 @@ function ThemeCard({
   );
 }
 
-/** Theme swatches in their real colours, and what to do with edits made on top of one. */
+/** Theme swatches in their real colours. What can be done with the one in use: ThemeBar. */
 export function Themes() {
   const presets = useSettings((s) => s.presetsList);
   const activeId = useSettings((s) => s.settings.activePresetId);
-  const modified = useSettings((s) => Object.keys(s.settings.styleOverrides).length > 0);
-  const [saving, setSaving] = useState(false);
   const [renaming, setRenaming] = useState<Preset | null>(null);
-  const active = presets.find((p) => p.id === activeId);
-  const api = useSettings.getState;
   const cards = useRef<HTMLDivElement>(null);
-  /** Update, Reset changes and Delete take their own button away: keep the keyboard's place. */
-  const keepFocus = () =>
-    requestAnimationFrame(() => {
-      if (document.activeElement === document.body)
-        cards.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus();
-    });
-  const revert = () => {
-    const discarded = api().revertPreset();
-    if (discarded)
-      toast('Your changes were removed.', {
-        id: 'theme-switch',
-        duration: 6000,
-        action: { label: 'Undo', onClick: discarded.undo },
-      });
-    keepFocus();
-  };
   return (
-    <div className={styles.themeBlock}>
+    <>
       <div ref={cards} className={styles.themes} role="group" aria-label="Themes">
         {presets.map((p) => (
           <ThemeCard
@@ -204,47 +170,19 @@ export function Themes() {
             preset={p}
             active={p.id === activeId}
             onRename={() => setRenaming(p)}
-            onRemoved={keepFocus}
+            onRemoved={() => focusTheme(cards.current)}
           />
         ))}
       </div>
-      <div className={styles.themeActions}>
-        <Button className={styles.smallButton} onClick={() => setSaving(true)}>
-          Save as theme…
-        </Button>
-        {modified && active && !active.builtIn ? (
-          <Button className={styles.smallButton} onClick={() => {
-              api().updatePreset();
-              keepFocus();
-            }}
-          >
-            Update
-          </Button>
-        ) : null}
-        {modified ? (
-          <Button variant="ghost" className={styles.smallButton} onClick={revert}>
-            Reset changes
-          </Button>
-        ) : null}
-      </div>
-      {saving ? (
-        <ThemeNameDialog
-          title="Save as theme"
-          description="Keeps the current colours, font, size and spacing together, so you can switch back to them."
-          initial=""
-          onClose={() => setSaving(false)}
-          onSubmit={(n) => api().saveAsPreset(n)}
-        />
-      ) : null}
       {renaming ? (
         <ThemeNameDialog
           title="Rename theme"
           initial={renaming.name}
           exceptId={renaming.id}
           onClose={() => setRenaming(null)}
-          onSubmit={(n) => api().renamePreset(renaming.id, n)}
+          onSubmit={(n) => useSettings.getState().renamePreset(renaming.id, n)}
         />
       ) : null}
-    </div>
+    </>
   );
 }

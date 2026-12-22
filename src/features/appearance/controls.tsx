@@ -1,5 +1,8 @@
 import type { ReactNode } from 'react';
+import { Info } from 'lucide-react';
 import { ColorField, ResetDot, Segmented, Slider, Switch } from '../../ui/kit';
+import { useSettings } from '../../state/settingsStore';
+import { contrast } from '../reader/ReaderChrome.colors';
 import { FontPicker } from './FontPicker';
 import { resetStyle, setStyle, useOverridden, useStyleValue } from './styleHooks';
 import kit from '../../ui/kit.module.css';
@@ -159,6 +162,44 @@ export function ColorRow({ label, path }: { label: string; path: string }) {
         onCommit={(hex) => setStyle(path, hex.toUpperCase())}
       />
     </Field>
+  );
+}
+
+/** Below this, text is tiring to read (WCAG AA). */
+const READABLE = 4.5;
+
+/** Quietly beside the colours: the choice stays the reader's own. */
+function ContrastNote() {
+  const ratio = useSettings((s) => {
+    const { text, background } = s.effectiveStyle.colors;
+    return contrast(text, background);
+  });
+  return (
+    <div role="status">
+      {ratio < READABLE ? (
+        <p className={styles.note}>
+          <Info size={14} strokeWidth={1.5} aria-hidden />
+          {/* Rounded down: never "4.5:1" for a ratio that falls short of it. */}
+          Hard to read: text and background are close to each other. Their contrast is{' '}
+          {(Math.floor(ratio * 10) / 10).toLocaleString()}:1; aim for 4.5:1 or more.
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** The colours of a theme. */
+export function ColourRows() {
+  return (
+    <>
+      <ColorRow label="Background" path="colors.background" />
+      <div>
+        <ColorRow label="Text" path="colors.text" />
+        <ContrastNote />
+      </div>
+      <ColorRow label="Links and accent" path="colors.accent" />
+      <SelectionRows />
+    </>
   );
 }
 

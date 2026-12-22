@@ -51,8 +51,31 @@
     border-radius: var(--radius-xl) var(--radius-xl) 0 0;
     transform: translateY(100%);
   }
+  /* One row for the title's Close and the theme bar; the title is still there to be heard. */
+  .panel .top {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: flex-start;
+    padding: var(--space-1) var(--space-3) var(--space-1) var(--space-5);
+  }
   .panel .header {
-    padding-block: var(--space-1);
+    padding: 0;
+  }
+  .panel .title {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .panel .top .themeBar {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+  }
+  .panel .top .barHead {
+    flex: 1 1 0;
   }
   .panel .section {
     max-width: 480px;
@@ -65,23 +88,9 @@
   .panel .section[data-first] > .heading {
     display: none;
   }
-  .panel .themeBlock {
-    flex-direction: row;
-    align-items: flex-start;
-  }
   .panel .themes {
-    flex: 1;
-    /* all four built-in themes in one row beside the buttons at 480 px */
+    /* all four built-in themes in one row at 480 px */
     grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
-  }
-  .panel .themeActions {
-    flex: none;
-    flex-direction: column;
-    gap: var(--space-1);
-  }
-  /* two of them are as high as a theme and its name */
-  .panel .smallButton {
-    height: 24px;
   }
   .panel .swatch {
     height: 32px;
@@ -111,8 +120,14 @@
   align-items: center;
   justify-content: space-between;
   flex: none;
-  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  padding: var(--space-3) var(--space-3) var(--space-2) var(--space-5);
+}
+.top {
+  flex: none;
   border-bottom: 1px solid var(--chrome-border, var(--border));
+}
+.panel .themeBar {
+  padding: 0 var(--space-5) var(--space-3);
 }
 .title {
   margin: 0;
@@ -241,11 +256,6 @@
 }
 
 /* Themes: each card shows its own colours and font, whatever the shell looks like. */
-.themeBlock {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
 .themes {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(66px, 1fr));
@@ -331,14 +341,83 @@
   transition: opacity var(--dur-hover) ease;
 }
 .theme:hover .themeMore,
+.theme[data-active='true'] .themeMore,
 .theme:focus-within .themeMore,
 .themeMore[data-popup-open] {
   opacity: 1;
 }
-.themeActions {
+/* The theme in use. Every state has the same height: see ThemeBar. */
+.themeBar {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.barHead {
+  display: flex;
+  flex: 1 1 0;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+  height: var(--control-h);
+}
+/* Beside the text there is room for the buttons only below the name. */
+.panel .barHead {
+  flex-basis: 100%;
+}
+.barHead > label {
+  flex: none;
+}
+.barTheme {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.barName {
+  overflow: hidden;
+  font-weight: var(--fw-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.barState {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--chrome-text-2, var(--text-2));
+  white-space: nowrap;
+}
+.barState[data-own]:not(:empty)::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.barActions {
+  display: flex;
+  flex: none;
+  align-items: center;
   gap: var(--space-2);
+  height: var(--control-h);
+}
+.themeBar > [role='alert'] {
+  flex-basis: 100%;
+  margin: 0;
+}
+.note {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-1) 0 0;
+  color: var(--chrome-text-2, var(--text-2));
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.note > svg {
+  flex: none;
+  margin-top: 1px;
 }
 .smallButton {
   height: 28px;

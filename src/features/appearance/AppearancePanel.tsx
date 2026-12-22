@@ -1,18 +1,20 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight, X } from 'lucide-react';
 import { IconButton } from '../../ui/IconButton';
 import { Switch } from '../../ui/kit';
 import {
   Choice,
-  ColorRow,
+  ColourRows,
   FontRow,
   LineHeight,
-  SelectionRows,
   StyleSlider,
   TextSize,
   ToggleRow,
 } from './controls';
+import { ThemeBar } from './ThemeBar';
+import { THEMES_ROOT } from './themeActions';
 import { Themes } from './Themes';
+import { useSettings } from '../../state/settingsStore';
 import { setStyle, useOverridden, useStyleValue } from './styleHooks';
 import styles from './appearance.module.css';
 
@@ -112,14 +114,7 @@ function CustomColours() {
         </button>
       </h3>
       <div id={id} className={styles.fold} hidden={!open}>
-        {open ? (
-          <>
-            <ColorRow label="Background" path="colors.background" />
-            <ColorRow label="Text" path="colors.text" />
-            <ColorRow label="Links and accent" path="colors.accent" />
-            <SelectionRows />
-          </>
-        ) : null}
+        {open ? <ColourRows /> : null}
       </div>
     </section>
   );
@@ -127,11 +122,19 @@ function CustomColours() {
 
 /**
  * Appearance panel (PRD 6.7), most used first: theme, text size, font, spacing, page layout.
+ * While a saved theme is edited its colours stand first, in the place of the themes. Closing the
+ * panel does not end an edit: opened again, it is where it was.
  * Beside the text, or a sheet in a narrow window (panelMode). Stays mounted so it can slide out.
  */
 export function AppearancePanel({ open, instant = false, onClose }: Props) {
+  const editing = useSettings((s) => s.edit?.id);
+  const scroll = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }, [editing]);
   return (
     <aside
+      {...THEMES_ROOT}
       className={styles.panel}
       data-open={open}
       data-instant={instant}
@@ -139,16 +142,25 @@ export function AppearancePanel({ open, instant = false, onClose }: Props) {
       aria-hidden={!open}
       inert={!open}
     >
-      <header className={styles.header}>
-        <h2 className={styles.title}>Appearance</h2>
-        <IconButton label="Close" align="end" action="appearance.toggle" onClick={onClose}>
-          <X size={16} strokeWidth={1.5} aria-hidden />
-        </IconButton>
-      </header>
-      <div className={styles.scroll}>
-        <Section title="Theme" first>
-          <Themes />
-        </Section>
+      <div className={styles.top}>
+        <header className={styles.header}>
+          <h2 className={styles.title}>{editing ? 'Edit theme' : 'Appearance'}</h2>
+          <IconButton label="Close" align="end" action="appearance.toggle" onClick={onClose}>
+            <X size={16} strokeWidth={1.5} aria-hidden />
+          </IconButton>
+        </header>
+        <ThemeBar />
+      </div>
+      <div ref={scroll} className={styles.scroll}>
+        {editing ? (
+          <Section title="Colours" first>
+            <ColourRows />
+          </Section>
+        ) : (
+          <Section title="Theme" first>
+            <Themes />
+          </Section>
+        )}
         <Section title="Text" first>
           <TextSize />
           <FontRow label="Latin font" path="font.latin" />
@@ -223,7 +235,7 @@ export function AppearancePanel({ open, instant = false, onClose }: Props) {
           <ToggleRow label="Tighten punctuation" path="cjk.punctuationTrim" />
           <ToggleRow label="Space between CJK and Latin text" path="cjk.autospace" />
         </Section>
-        <CustomColours />
+        {editing ? null : <CustomColours />}
       </div>
     </aside>
   );
