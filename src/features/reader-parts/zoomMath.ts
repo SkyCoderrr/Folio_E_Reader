@@ -3,6 +3,10 @@ export interface Size {
   width: number;
   height: number;
 }
+/** The area pictures are shown in; `bottom` px of it are covered by the toolbar. */
+export interface Stage extends Size {
+  bottom?: number;
+}
 export interface View {
   /** Display px per image px. */
   scale: number;
@@ -10,9 +14,15 @@ export interface View {
   y: number;
 }
 
+/** Air around a fitted picture. */
+const MARGIN = 16;
+
 /** Whole image visible; pictures smaller than the stage stay at their own size, drawings fill it. */
-export function fitScale(image: Size, stage: Size, vector = false): number {
-  const s = Math.min(stage.width / image.width, stage.height / image.height);
+export function fitScale(image: Size, stage: Stage, vector = false): number {
+  const s = Math.min(
+    (stage.width - 2 * MARGIN) / image.width,
+    (stage.height - (stage.bottom ?? 0) - 2 * MARGIN) / image.height,
+  );
   if (!Number.isFinite(s) || s <= 0) return 1;
   return vector ? s : Math.min(1, s);
 }
@@ -20,15 +30,21 @@ export function fitScale(image: Size, stage: Size, vector = false): number {
 /** Always enough zoom to read small print: 4x the real pixels or 6x the fitted size. */
 export const maxScale = (fit: number): number => Math.max(4, fit * 6);
 
-/** No side of the image comes further in than the stage edge; a smaller image stays centred. */
-export function clampView(view: View, image: Size, stage: Size): View {
-  const limit = (size: number, room: number) => Math.max(0, (size * view.scale - room) / 2);
-  const mx = limit(image.width, stage.width);
-  const my = limit(image.height, stage.height);
+/**
+ * No side of the image comes further in than the edge of the free area; a smaller image stays
+ * centred in it. A large one may run on under the toolbar, and its foot can be pulled above it.
+ */
+export function clampView(view: View, image: Size, stage: Stage): View {
+  const bottom = stage.bottom ?? 0;
+  const spareX = Math.max(0, (image.width * view.scale - stage.width) / 2);
+  const height = image.height * view.scale;
+  const free = stage.height - bottom;
+  const high = height > free ? (height - stage.height) / 2 : -bottom / 2;
+  const low = height > free ? (stage.height - height) / 2 - bottom : -bottom / 2;
   return {
     scale: view.scale,
-    x: Math.min(mx, Math.max(-mx, view.x)) || 0,
-    y: Math.min(my, Math.max(-my, view.y)) || 0,
+    x: Math.min(spareX, Math.max(-spareX, view.x)) || 0,
+    y: Math.min(high, Math.max(low, view.y)) || 0,
   };
 }
 
@@ -39,7 +55,7 @@ export function zoomAt(
   px: number,
   py: number,
   image: Size,
-  stage: Size,
+  stage: Stage,
   fit = fitScale(image, stage),
 ): View {
   const next = Math.min(maxScale(fit), Math.max(fit, scale));

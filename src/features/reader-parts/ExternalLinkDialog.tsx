@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Check, Copy } from 'lucide-react';
 import { Dialog } from '../../ui/Dialog';
 import { Button } from '../../ui/Button';
 import { copyText } from './clipboard';
@@ -78,9 +79,6 @@ function LinkDialog({
       actions={
         <>
           <Button onClick={onClose}>{blocked ? 'Close' : 'Cancel'}</Button>
-          <Button variant={blocked ? 'primary' : 'secondary'} onClick={() => void copy()}>
-            {copied ? 'Copied' : mail ? 'Copy address' : 'Copy link'}
-          </Button>
           {!blocked && (
             <Button variant="primary" disabled={state === 'opening'} onClick={() => void go()}>
               {mail ? 'Open mail app' : 'Open in browser'}
@@ -90,17 +88,28 @@ function LinkDialog({
       }
     >
       <div className={styles.link}>
-        {link.destination && <p className={styles.linkHost}>{link.destination}</p>}
-        <p className={styles.linkUrl} tabIndex={0} aria-label="Full address">
-          {link.url}
-        </p>
+        <div className={styles.linkText}>
+          {link.destination && <p className={styles.linkHost}>{link.destination}</p>}
+          <p className={styles.linkUrl}>{link.url}</p>
+        </div>
+        <button
+          type="button"
+          className={styles.linkCopy}
+          aria-label={mail ? 'Copy address' : 'Copy link'}
+          title={mail ? 'Copy address' : 'Copy link'}
+          onClick={() => void copy()}
+        >
+          {copied ? <Check size={16} strokeWidth={1.5} aria-hidden /> : <Copy size={16} strokeWidth={1.5} aria-hidden />}
+        </button>
       </div>
       <p className={styles.linkStatus} role="status">
         {state === 'failed'
           ? `Windows could not open this ${mail ? 'address' : 'link'}. Copy it and open it yourself.`
           : copied === false
             ? 'Could not copy. Select the address above and press Ctrl+C.'
-            : ''}
+            : copied
+              ? 'Copied'
+              : ''}
       </p>
     </Dialog>
   );

@@ -3,10 +3,12 @@
   /* Below the title bar, so the window can still be moved and closed. */
   inset: var(--titlebar-h) 0 0;
   z-index: 60;
-  outline: none;
   background: var(--viewer-bg, var(--surface-0));
   color: var(--viewer-fg, var(--text-1));
   transition: opacity var(--dur-dialog-in) var(--ease-out);
+}
+.viewer:focus-visible {
+  outline: none; /* the whole window has focus: a ring says nothing */
 }
 .viewer[data-starting-style],
 .viewer[data-ending-style] {
@@ -54,7 +56,7 @@
 }
 .toolbar {
   position: absolute;
-  bottom: var(--space-5);
+  bottom: var(--space-3);
   left: 50%;
   display: flex;
   align-items: center;

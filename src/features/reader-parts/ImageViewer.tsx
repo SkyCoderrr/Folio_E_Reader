@@ -13,7 +13,7 @@ import { Dialog } from '@base-ui/react/dialog';
 import { Maximize, Minimize, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useOverlay } from '../../state/overlayStore';
 import { IconButton } from '../../ui/IconButton';
-import { clampView, fitScale, maxScale, zoomAt, type Size, type View } from './zoomMath';
+import { clampView, fitScale, maxScale, zoomAt, type Size, type Stage as Room, type View } from './zoomMath';
 import { useLast } from './useLast';
 import styles from './ImageViewer.module.css';
 
@@ -37,6 +37,8 @@ export interface ImageViewerProps {
 
 const STEP = 1.5;
 const PAN_PX = 80;
+/** Toolbar height with its margins (ImageViewer.module.css). */
+const TOOLBAR_PX = 68;
 
 /**
  * Full-window picture under the title bar (which stays usable). Wheel or +/- zooms, dragging or the
@@ -76,14 +78,14 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
   const root = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState<Size | null>(null);
   const [failed, setFailed] = useState(false);
-  const [room, setRoom] = useState<Size>({ width: 1, height: 1 });
+  const [room, setRoom] = useState<Room>({ width: 1, height: 1 });
   /** null = fitted: follows the window size. */
   const [zoomed, setZoomed] = useState<View | null>(null);
   const [dragging, setDragging] = useState(false);
 
   useLayoutEffect(() => {
     const el = stage.current!;
-    const measure = () => setRoom({ width: el.clientWidth, height: el.clientHeight });
+    const measure = () => setRoom({ width: el.clientWidth, height: el.clientHeight, bottom: TOOLBAR_PX });
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(measure);
@@ -92,7 +94,7 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
   }, []);
 
   const fit = natural ? fitScale(natural, room, image.vector) : 1;
-  const view: View = natural && zoomed ? clampView(zoomed, natural, room) : { scale: fit, x: 0, y: 0 };
+  const view: View = natural ? clampView(zoomed ?? { scale: fit, x: 0, y: 0 }, natural, room) : { scale: 1, x: 0, y: 0 };
   const isFit = !zoomed || Math.abs(view.scale - fit) < 1e-3;
   // Event handlers outside React's render (native wheel) read the latest geometry here.
   const latest = useRef({ view, natural, room, fit });
@@ -104,7 +106,7 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
     const { natural: size, room: r, fit: f } = latest.current;
     if (!size) return;
     setZoomed((current) => {
-      const v = current ? clampView(current, size, r) : { scale: f, x: 0, y: 0 };
+      const v = clampView(current ?? { scale: f, x: 0, y: 0 }, size, r);
       const next = zoomAt(v, typeof scale === 'function' ? scale(v) : scale, px, py, size, r, f);
       return next.scale <= f * 1.001 ? null : next;
     });
@@ -251,7 +253,7 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
         >
           <ZoomIn size={20} strokeWidth={1.5} aria-hidden />
         </IconButton>
-        <IconButton label={isFit ? 'Close-up' : 'Whole picture'} shortcut={isFit ? undefined : '0'} disabled={!natural} onClick={() => toggle()}>
+        <IconButton label={isFit ? 'Enlarge' : 'Whole picture'} shortcut={isFit ? undefined : '0'} disabled={!natural} onClick={() => toggle()}>
           {isFit ? <Maximize size={18} strokeWidth={1.5} aria-hidden /> : <Minimize size={18} strokeWidth={1.5} aria-hidden />}
         </IconButton>
         <span className={styles.divider} aria-hidden />

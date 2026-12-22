@@ -6,6 +6,7 @@ import { createRenderer, type ScrollRenderer } from '../engine/renderers/createR
 import { compileStyle } from '../engine/style/compileStyle';
 import { clearSearchHits, paintSearchHits } from '../engine/search';
 import { SearchController } from '../features/search/searchController';
+import { showHit } from '../features/search/showHit';
 import { SearchPanel } from '../features/search/SearchPanel';
 import { useReaderParts } from '../features/reader-parts/useReaderParts';
 import { useSettings } from '../state/settingsStore';
@@ -86,7 +87,7 @@ export default function ReaderPartsDemo() {
       });
       controller = new SearchController(book, {
         position: () => r.getLocator(),
-        open: (hit) => void r.goTo(hit.locator),
+        open: (hit) => void showHit(r, hit, host.current!),
       });
       controller.subscribe(paint);
       Object.assign(window, { __parts: { book, renderer: r, search: controller } });
