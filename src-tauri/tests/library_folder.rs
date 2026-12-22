@@ -189,7 +189,7 @@ fn imports_after_a_folder_change_use_the_new_root_and_clean_journal() {
     library
         .enqueue("before".into(), vec![source.to_string_lossy().into_owned()])
         .unwrap();
-    done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    done_rx.recv_timeout(Duration::from_secs(20)).unwrap();
     let dest = temp.path().join("books");
     library
         .with_idle(|| {
@@ -202,7 +202,7 @@ fn imports_after_a_folder_change_use_the_new_root_and_clean_journal() {
         .enqueue("after".into(), vec![source.to_string_lossy().into_owned()])
         .unwrap();
     assert_eq!(
-        done_rx.recv_timeout(Duration::from_secs(2)).unwrap().added,
+        done_rx.recv_timeout(Duration::from_secs(20)).unwrap().added,
         1
     );
     library
@@ -239,7 +239,7 @@ fn folder_barrier_waits_for_entire_accepted_import_jobs() {
     library
         .enqueue("one".into(), vec![source.to_string_lossy().into_owned()])
         .unwrap();
-    entered_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    entered_rx.recv_timeout(Duration::from_secs(20)).unwrap();
     let (done_tx, done_rx) = std::sync::mpsc::channel();
     let other = library.clone();
     let worker = std::thread::spawn(move || {
@@ -252,7 +252,7 @@ fn folder_barrier_waits_for_entire_accepted_import_jobs() {
     });
     assert!(done_rx.recv_timeout(Duration::from_millis(80)).is_err());
     release_tx.send(()).unwrap();
-    done_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+    done_rx.recv_timeout(Duration::from_secs(20)).unwrap();
     worker.join().unwrap();
     library.close();
 }

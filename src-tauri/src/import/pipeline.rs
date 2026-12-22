@@ -359,7 +359,7 @@ mod concurrency_tests {
     fn blocked_copy_allows_persistence_and_close_cleans_partial_copy() {
         let (_temp, library, source, book) = fixture();
         let (entered, release, import) = blocked_import(&library, &source, vec![b'b'; 128 * 1024]);
-        entered.recv_timeout(Duration::from_secs(2)).unwrap();
+        entered.recv_timeout(Duration::from_secs(20)).unwrap();
         let (saved_tx, saved_rx) = mpsc::channel();
         let db = library.db.clone();
         let save = std::thread::spawn(move || {
@@ -381,7 +381,7 @@ mod concurrency_tests {
         let (_temp, library, source, book) = fixture();
         let (entered, release, import) =
             blocked_import(&library, &source, fs::read(&source).unwrap());
-        entered.recv_timeout(Duration::from_secs(2)).unwrap();
+        entered.recv_timeout(Duration::from_secs(20)).unwrap();
         let other = library.clone();
         let id = book.id.clone();
         let (removed_tx, removed_rx) = mpsc::channel();

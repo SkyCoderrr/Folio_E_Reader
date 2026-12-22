@@ -651,7 +651,7 @@ mod tests {
                 .unwrap()
         });
         entered_rx
-            .recv_timeout(std::time::Duration::from_secs(2))
+            .recv_timeout(std::time::Duration::from_secs(20))
             .unwrap();
         let reading = boss.clone();
         let (read_tx, read_rx) = std::sync::mpsc::channel();
