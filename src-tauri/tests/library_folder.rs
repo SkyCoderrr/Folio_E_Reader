@@ -319,6 +319,18 @@ fn real_book(db: &Database, text: &str) -> BookRecord {
         .1
         .unwrap()
 }
+/// Records which files of a book Folio wrote, for a state that a test sets up by hand.
+fn made(db: &Database, id: &str, files: &[&Path]) {
+    let files = serde_json::json!(files).to_string();
+    db.with(|c| {
+        let sql =
+            "UPDATE books SET meta_json=json_set(meta_json,'$.ownFiles',json(?2)) WHERE id=?1";
+        c.execute(sql, [id, &files])
+            .map_err(e_reader_lib::db::db_error)?;
+        Ok(())
+    })
+    .unwrap();
+}
 #[test]
 fn moving_back_after_a_half_finished_move_accepts_the_copy_that_never_left() {
     let (temp, db, mut settings) = fixture();
@@ -504,6 +516,7 @@ fn a_third_folder_also_gets_the_books_an_unfinished_move_left_in_the_first() {
     let third = temp.path().join("third");
     change(&db, &mut settings, second.to_str(), true).unwrap();
     fs::rename(db.get(&left.id).unwrap().file_path, &left.file_path).unwrap();
+    made(&db, &left.id, &[Path::new(&left.file_path)]);
     let record = db.profile.root.join("folder-move.json");
     fs::write(
         &record,
@@ -529,6 +542,7 @@ fn a_first_folder_on_an_unplugged_drive_is_remembered_across_a_second_move() {
     fs::create_dir(&second).unwrap();
     change(&db, &mut settings, second.to_str(), false).unwrap();
     fs::remove_file(&book.file_path).unwrap();
+    made(&db, &book.id, &[&away.join(&name)]);
     let record = db.profile.root.join("folder-move.json");
     fs::write(
         &record,
