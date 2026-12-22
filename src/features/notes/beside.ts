@@ -10,7 +10,8 @@ export interface Box {
 export interface Spot {
   left: number;
   top: number;
-  side: 'above' | 'below' | 'right' | 'left';
+  /** Of the passage. 'over': on it, where there is no room beside it. */
+  side: 'above' | 'below' | 'right' | 'left' | 'over';
 }
 
 const GAP_PX = 10;
@@ -53,4 +54,22 @@ export function placeBeside(
         top - AIR_PX >= l.bottom,
     );
   return spots.find(fits) ?? null;
+}
+
+/**
+ * Where it goes when the passage fills the page: just above the point that was clicked, or, where
+ * there was no click, at the lower edge, over the end of the passage. It is always to be seen.
+ */
+export function placeOver(
+  at: { x: number; y: number } | null,
+  { width, height }: { width: number; height: number },
+  area: Box,
+): Spot {
+  const x = at ? at.x : (area.left + area.right) / 2;
+  const top = at ? at.y - 2 * GAP_PX - height : area.bottom - height;
+  return {
+    side: 'over',
+    left: clamp(x - width / 2, area.left, area.right - width),
+    top: clamp(top, area.top, area.bottom - height),
+  };
 }

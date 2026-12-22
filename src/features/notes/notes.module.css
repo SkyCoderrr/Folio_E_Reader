@@ -73,8 +73,12 @@
   .icon:hover {
     background: var(--active-tint);
   }
-  .icon:hover {
+  .icon:hover,
+  .more:hover {
     color: var(--text-1);
+  }
+  .more:hover {
+    text-decoration: underline;
   }
 }
 
@@ -90,6 +94,11 @@
   box-shadow: var(--popover-shadow);
   user-select: none;
   animation: appear var(--dur-popover-in) var(--ease-out);
+}
+/* Above the passage, the names of the buttons go up too, away from its words. */
+.strip[data-side='above'] [role='tooltip'] {
+  top: auto;
+  bottom: calc(100% + var(--space-2));
 }
 @keyframes appear {
   from {
@@ -325,10 +334,14 @@
 .note > span {
   display: -webkit-box;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  line-clamp: 4;
+  -webkit-line-clamp: var(--note-lines, 4);
+  line-clamp: var(--note-lines, 4);
   overflow: hidden;
   overflow-wrap: anywhere;
+}
+.row[data-whole] :is(.quote, .note > span) {
+  -webkit-line-clamp: none;
+  line-clamp: none;
 }
 .quote {
   color: var(--text-1);
@@ -350,6 +363,20 @@
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
   font-variant-numeric: tabular-nums;
+}
+/* On the line of the progress, behind it. */
+.more {
+  position: absolute;
+  inset-block-end: var(--space-1);
+  inset-inline-start: calc(2 * var(--space-3) + 5ch);
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  cursor: default;
 }
 .main[aria-current='true'] {
   background: var(--accent-tint);
@@ -383,6 +410,7 @@
 }
 .dotButton:focus-visible,
 .icon:focus-visible,
+.more:focus-visible,
 .main:focus-visible {
   outline: var(--focus-ring) solid var(--accent);
   outline-offset: -2px;

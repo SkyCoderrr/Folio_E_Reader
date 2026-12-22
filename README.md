@@ -22,7 +22,9 @@ A lean, keyboard-first e-book reader for Windows, built for long reading session
 | Click in the page margin, swipe, or mouse wheel | Turn page (Paged and two-page view) |
 | Home / End | Start / end of chapter |
 | Ctrl+Home / Ctrl+End | Start / end of book |
-| Ctrl+Shift+H / Ctrl+Shift+N | Highlight the selected text / write a note |
+| Shift+arrow keys | Select text: begins with the first word on the page; the arrows alone then move it, Esc drops it |
+| Ctrl+Shift+H / Ctrl+Shift+N | Highlight the selected text, or the search match on the page / write a note |
+| N | Highlights and notes of this book |
 | F11 | Fullscreen |
 | Esc | Close panel or exit fullscreen |
 | Ctrl+Alt+B | Boss key (hide/show) |

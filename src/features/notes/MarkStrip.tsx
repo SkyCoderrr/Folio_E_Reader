@@ -13,7 +13,7 @@ import { IconButton } from '../../ui/IconButton';
 import { useBookMove } from '../reader-parts/place';
 import type { Strip } from '../reader/session/readerNotes';
 import { useFocusReturn } from '../reader/useFocusReturn';
-import { placeBeside, type Spot } from './beside';
+import { placeBeside, placeOver, type Box, type Spot } from './beside';
 import { ColorDots } from './ColorDots';
 import styles from './notes.module.css';
 
@@ -75,18 +75,14 @@ export function MarkStrip({
     const el = ref.current;
     const page = surface.current?.getBoundingClientRect();
     if (!el || !page) return;
-    setSpot(
-      placeBeside(
-        strip.lines,
-        { width: el.offsetWidth, height: el.offsetHeight },
-        {
-          left: page.left + EDGE_PX,
-          top: page.top + TOP_PX,
-          right: page.right - EDGE_PX,
-          bottom: page.bottom - EDGE_PX,
-        },
-      ),
-    );
+    const size = { width: el.offsetWidth, height: el.offsetHeight };
+    const area: Box = {
+      left: page.left + EDGE_PX,
+      top: page.top + TOP_PX,
+      right: page.right - EDGE_PX,
+      bottom: page.bottom - EDGE_PX,
+    };
+    setSpot(placeBeside(strip.lines, size, area) ?? placeOver(strip.at, size, area));
   }, [strip, surface, row?.note]);
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {

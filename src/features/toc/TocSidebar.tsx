@@ -85,6 +85,7 @@ export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
     if (!focusStamp) return;
     const el = root.current;
     (
+      el?.querySelector<HTMLElement>('[role="tabpanel"] li [data-note-row][aria-current="true"]') ??
       el?.querySelector<HTMLElement>('[role="tabpanel"] [tabindex="0"], [role="tabpanel"] li button') ??
       el?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
     )?.focus();

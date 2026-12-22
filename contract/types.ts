@@ -253,6 +253,7 @@ export const ACTION_IDS = [
   'book.end',
   'toc.toggle',
   'bookmarks.show',
+  'notes.show',
   'bookmark.toggle',
   'appearance.toggle',
   'chrome.toggle',

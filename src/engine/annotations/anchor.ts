@@ -7,6 +7,10 @@
  * words are there *and* what stood around them. White space is not compared (joined lines change it),
  * nor is what is not on the reading line (ruby readings, hidden text, the numbers of notes).
  *
+ * The file is read here without its stylesheets, so text that only a style hides is part of `prefix`
+ * and `suffix` and of the text they are compared with. The quotation is what the reader saw, without
+ * such text (passages/passage.ts), so whole pieces of the text may be missing from it.
+ *
  * A note on the wrong passage is worse than one without a place: anything but one exact match that
  * cannot be mistaken leaves the highlight alone.
  */
@@ -27,15 +31,19 @@ export interface ReadText {
   chars: string;
   /** Offset in the section text (= Locator.charOffset) for each UTF-16 unit of `chars`. */
   at: Uint32Array;
+  /** Where in `chars` each text node starts. */
+  pieces: number[];
 }
 
 export function readText(doc: Document, text: SectionText = buildSectionText(doc)): ReadText {
   const raw = sectionString(text);
   const at = new Uint32Array(raw.length);
   const kept: string[] = [];
+  const pieces: number[] = [];
   let n = 0;
   for (const run of readingRuns(doc, text)) {
     if (run.note) continue;
+    pieces.push(n);
     const piece = raw.slice(run.start, run.end);
     let from = 0;
     const keep = (to: number) => {
@@ -48,23 +56,20 @@ export function readText(doc: Document, text: SectionText = buildSectionText(doc
     }
     keep(piece.length);
   }
-  return { chars: kept.join(''), at: at.subarray(0, n) };
+  return { chars: kept.join(''), at: at.subarray(0, n), pieces };
 }
 
-/**
- * The words of a passage and what stands around them, for a new highlight: only what is on the
- * reading line, with a line break where the page has one. Null when there is nothing to read in it.
- */
-export function quoteAt(
+/** What stands around a passage, for a new highlight: what is on the reading line, as it is compared. */
+export function contextOf(
   doc: Document,
   text: SectionText,
   startChar: number,
   endChar: number,
-): { quote: string; prefix: string; suffix: string } | null {
+): { prefix: string; suffix: string } {
   const raw = sectionString(text);
   let line = '';
   let start = -1;
-  let end = -1;
+  let end = 0;
   for (const run of readingRuns(doc, text)) {
     if (run.note) continue;
     if (run.gap && line) line += '\n';
@@ -72,8 +77,8 @@ export function quoteAt(
     if (run.start < endChar) end = line.length + Math.min(run.end, endChar) - run.start;
     line += raw.slice(run.start, run.end);
   }
-  if (start < 0 || end <= start || !squash(line.slice(start, end))) return null;
-  return { quote: line.slice(start, end), ...contextAround(line, start, end) };
+  if (start < 0) start = line.length;
+  return contextAround(line, start, Math.max(start, end));
 }
 
 /** The first character at or after an offset. */
@@ -103,31 +108,63 @@ export const wanted = (a: Pick<Annotation, 'quote' | 'prefix' | 'suffix'>): Want
 /** So much text that agrees cannot be chance; less will do where there is no more to compare. */
 const EVIDENCE = 16;
 
-/**
- * How surely the passage starts at `i`, where its words are.
- *  - 'sure': everything that can be compared on both sides agrees.
- *  - 'likely': one side agrees over a good length, the other does not: a heading was put in between,
- *    or taken away.
- */
-function evidence(text: ReadText, i: number, { quote, prefix, suffix }: Wanted): 'sure' | 'likely' | null {
-  const { chars } = text;
-  const end = i + quote.length;
-  const before = Math.min(prefix.length, i);
-  const after = Math.min(suffix.length, chars.length - end);
-  const left = chars.slice(i - before, i) === prefix.slice(prefix.length - before);
-  const right = chars.slice(end, end + after) === suffix.slice(0, after);
+/** How well what is around [from, to) agrees with what stood around the passage. */
+interface Evidence {
+  /**
+   *  - true: everything that can be compared on both sides agrees;
+   *  - false: one side agrees over a good length, the other does not: a heading was put in between, or
+   *    taken away.
+   */
+  sure: boolean;
+  /** Over how many characters. At the edge of a section there is less to compare. */
+  agreed: number;
+}
+function evidence(
+  { chars }: ReadText,
+  from: number,
+  to: number,
+  { quote, prefix, suffix }: Wanted,
+): Evidence | null {
+  const before = Math.min(prefix.length, from);
+  const after = Math.min(suffix.length, chars.length - to);
+  const left = chars.slice(from - before, from) === prefix.slice(prefix.length - before);
+  const right = chars.slice(to, to + after) === suffix.slice(0, after);
   const enough = Math.min(EVIDENCE, prefix.length + suffix.length);
   // A long quotation is evidence by itself.
-  if (left && right && (before + after >= enough || quote.length >= EVIDENCE * 2)) return 'sure';
-  if ((left && before >= EVIDENCE) || (right && after >= EVIDENCE)) return 'likely';
-  return null;
+  if (left && right && (before + after >= enough || quote.length >= EVIDENCE * 2))
+    return { sure: true, agreed: before + after };
+  const agreed = Math.max(left ? before : 0, right ? after : 0);
+  return agreed >= EVIDENCE ? { sure: false, agreed } : null;
+}
+
+/** The text of [from, to) is `quote` when some of its pieces, which a style hides, are left out. */
+function readsAs({ chars, pieces }: ReadText, from: number, to: number, quote: string): boolean {
+  if (quote.length >= to - from) return false;
+  let reached = new Set([0]);
+  let i = pieces.findLastIndex((at) => at <= from);
+  for (let at = from; at < to; i++) {
+    const end = Math.min(to, pieces[i + 1] ?? to);
+    const piece = chars.slice(at, end);
+    const next = new Set(reached);
+    for (const n of reached) if (quote.startsWith(piece, n)) next.add(n + piece.length);
+    reached = next;
+    at = end;
+  }
+  return reached.has(quote.length);
 }
 
 /** The passage is where its anchor says. */
-export function holds(text: ReadText, anchor: { startChar: number; endChar: number }, want: Wanted): boolean {
+export function holds(
+  text: ReadText,
+  anchor: { startChar: number; endChar: number },
+  want: Wanted,
+): boolean {
+  if (!want.quote) return false;
   const from = indexAt(text, anchor.startChar);
   const to = indexAt(text, anchor.endChar);
-  return want.quote !== '' && text.chars.slice(from, to) === want.quote && evidence(text, from, want) !== null;
+  const around = evidence(text, from, to, want);
+  if (text.chars.slice(from, to) === want.quote) return around !== null;
+  return !!around?.sure && readsAs(text, from, to, want.quote);
 }
 
 export interface Found {
@@ -135,52 +172,69 @@ export interface Found {
   startChar: number;
   endChar: number;
 }
+type Candidate = Evidence & { at: Found };
 
 /** Every place of the passage in one section. */
-function placesIn(text: ReadText, want: Wanted, sectionIndex: number): { at: Found; sure: boolean }[] {
-  const places: { at: Found; sure: boolean }[] = [];
+function placesIn(text: ReadText, want: Wanted, sectionIndex: number): Candidate[] {
+  const places: Candidate[] = [];
   if (!want.quote) return places;
   for (let i = text.chars.indexOf(want.quote); i >= 0; i = text.chars.indexOf(want.quote, i + 1)) {
-    const how = evidence(text, i, want);
+    const end = i + want.quote.length;
+    const how = evidence(text, i, end, want);
     if (how)
       places.push({
-        at: { sectionIndex, startChar: text.at[i]!, endChar: text.at[i + want.quote.length - 1]! + 1 },
-        sure: how === 'sure',
+        ...how,
+        at: { sectionIndex, startChar: text.at[i]!, endChar: text.at[end - 1]! + 1 },
       });
   }
   return places;
 }
 
 /**
- * Looks for passages in the whole book, in one pass, off the page. Null for one that is not there, or
- * that could be in more than one place. A section that cannot be read could hold the passage too, so
- * then nothing is certain: `complete` is false, and nobody should conclude that a passage is gone.
+ * The places that could be the one. A place where everything agrees counts for more than one where a
+ * side differs, but not when it agrees over no more text: next to the end of a section hardly
+ * anything is left that could differ.
+ */
+function likeliest(places: readonly Candidate[]): Found[] {
+  const most = Math.max(...places.map((p) => (p.sure ? p.agreed : 0)));
+  const some = places.some((p) => p.sure);
+  return places.filter((p) => p.sure || !some || p.agreed >= most).map((p) => p.at);
+}
+
+/**
+ * Looks for passages in the whole book, in one pass, off the page: for each the places it could be
+ * at. A section that cannot be read could hold the passage too, so as long as there are such sections
+ * (`unread`) nothing is certain, and nobody should conclude that a passage is gone.
  */
 export async function findPlaces(
   source: BookSource,
   wants: readonly Wanted[],
   signal: AbortSignal,
-): Promise<{ found: (Found | null)[]; complete: boolean }> {
-  const sure: Found[][] = wants.map(() => []);
-  const likely: Found[][] = wants.map(() => []);
-  let complete = true;
+): Promise<{ found: Found[][]; unread: number[] }> {
+  const places: Candidate[][] = wants.map(() => []);
+  const unread: number[] = [];
   const breathe = breather();
   for (let i = 0; i < source.sections.length; i++) {
     await breathe();
     if (signal.aborted) break;
     try {
       const text = readText(await readSection(source, i));
-      wants.forEach((want, k) => {
-        for (const place of placesIn(text, want, i)) (place.sure ? sure : likely)[k]!.push(place.at);
-      });
+      wants.forEach((want, k) => places[k]!.push(...placesIn(text, want, i)));
     } catch (error) {
       console.warn(`[notes] section ${i}`, error);
-      complete = false;
+      unread.push(i);
     }
   }
-  const one = (places: Found[]) => (places.length === 1 ? places[0]! : null);
-  return {
-    found: wants.map((_, k) => (complete ? (sure[k]!.length ? one(sure[k]!) : one(likely[k]!)) : null)),
-    complete,
-  };
+  return { found: places.map(likeliest), unread };
+}
+
+/**
+ * The one place, or of several that look the same (a chapter that is in the file twice) the one that
+ * is where the passage was in the whole book, `away` from it by next to nothing. Null when that does
+ * not tell them apart either.
+ */
+export function thePlace(places: readonly Found[], away: (place: Found) => number): Found | null {
+  if (places.length < 2) return places[0] ?? null;
+  const [first, second] = places.map((at) => ({ at, far: away(at) })).sort((a, b) => a.far - b.far);
+  return first!.far * 4 < second!.far ? first!.at : null;
 }

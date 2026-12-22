@@ -75,6 +75,25 @@ describe('highlights as text', () => {
       ].join('\n'),
     );
   });
+  it('keeps the lines of a note apart, and leaves what is Markdown already as it is', () => {
+    const exported = (note: string) =>
+      notesMarkdown([{ book, rows: [noteRow('1', { note })] }]).split('Amber\n\n')[1];
+    expect(exported('床前明月光\n疑是地上霜\n\nSecond part')).toBe(
+      '床前明月光  \n疑是地上霜\n\nSecond part\n',
+    );
+    for (const own of [
+      'To do:\n- one\n- two',
+      '1. one\n2. two',
+      '# Title\ntext',
+      '```\na\nb\n```',
+      'a  \nb',
+      'a\\\nb',
+      '| a | b |\n| - | - |\n| 1 | 2 |',
+    ])
+      expect(exported(own)).toBe(`${own}\n`);
+    expect(exported('Born in\n1812. He wrote')).toBe('Born in  \n1812. He wrote\n');
+    expect(exported('- one\nmore of it')).toBe('- one  \nmore of it\n');
+  });
   it('puts several books one level lower, under one title', () => {
     const text = notesMarkdown([
       { book, rows: rows.slice(0, 1) },

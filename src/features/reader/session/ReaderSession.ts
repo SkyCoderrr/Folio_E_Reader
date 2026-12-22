@@ -25,7 +25,7 @@ import { measureEpubSections } from '../../../engine/book/epubMeasurements';
 import { searchMarks, type SearchHit, type TextPoint } from '../../../engine/search';
 import { compileStyle } from '../../../engine/style/compileStyle';
 import { installKeyRouter, isActivationKey, keyOwner } from '../../../engine/input/keyRouter';
-import type { Scope } from '../../../engine/input/keymap';
+import { effectiveKeymap, type Scope } from '../../../engine/input/keymap';
 import { AutoScroller, type AutoScrollState } from '../../../engine/input/autoScroller';
 import { SmoothScroller } from '../../../engine/input/smoothScroller';
 import { pauseReading, subscribeReadingPause } from '../../../engine/input/pauseBus';
@@ -264,6 +264,15 @@ export class ReaderSession {
         return cfi && cfi.length <= 4096 ? cfi : null;
       },
       shows: (at) => this.showsPassage(at),
+      start: () => (this.#ready && this.#renderer ? this.#renderer.getLocator() : null),
+      match: () => {
+        const hit = this.#ready ? this.#search.marked(this.#hitOnPage) : null;
+        if (!hit) return null;
+        const { sectionIndex, charOffset } = hit.locator;
+        return { sectionIndex, charOffset, length: hit.length };
+      },
+      taken: (chord) =>
+        Object.values(effectiveKeymap(useSettings.getState().settings.keybindings)).some((chords) => chords.includes(chord)),
     });
     this.#tracker.configure(stats.enabled, stats.idleTimeoutSec * 1000);
     this.#tracker.visibility(false);
@@ -477,10 +486,18 @@ export class ReaderSession {
   async #visitNote(): Promise<void> {
     const id = takeNoteVisit(this.book.id);
     if (!id) return;
-    const at = await this.notes.whenPlaced(id);
+    this.#goToNote(id, await this.notes.whenPlaced(id));
+  }
+  #goToNote(id: string, at: Locator | null): void {
     if (this.#disposed) return;
     if (at) this.#goToPlace(at);
-    else toast('This passage can’t be found in the text as it is now. Its note is in the Notes tab.', { id: 'place' });
+    else
+      toast(
+        this.notes.getState().unread.has(id)
+          ? 'Part of the book could not be read, so this passage has not been found yet.'
+          : 'This passage can’t be found in the text as it is now. Its note is in the Notes tab.',
+        { id: 'place' },
+      );
   }
 
   /** Refine progress in place: the bridge reads the new weights without remounting or navigating. */
@@ -810,6 +827,7 @@ export class ReaderSession {
    * means that the place cannot be shown.
    */
   #travel(move: Promise<void>, toEdge: boolean): void {
+    this.#noteVisit++;
     const trip = { arrived: false, left: false };
     this.#trip = trip;
     this.#jump = true;
@@ -833,6 +851,7 @@ export class ReaderSession {
 
   /** The reader moves by themselves: that is reading on, whatever jump was still under way. */
   #takeOver(): void {
+    this.#noteVisit++;
     this.#search.cancelStep();
     this.#history.cancel();
     if (this.#trip) this.#trip.left = true;
@@ -887,14 +906,25 @@ export class ReaderSession {
     else this.#goToPlace(target);
     this.focusText();
   };
-  /** A row of the Notes tab. One without a place in the text leads nowhere. */
+  /**
+   * A row of the Notes tab. A TXT that was just divided anew is looked through first: the place that
+   * is stored is one on the old pages. Whoever reads on or goes elsewhere meanwhile stays there.
+   */
   openNote = (id: string): void => {
-    const at = this.notes.locatorOf(id);
     this.notes.setOpened(id);
-    if (!at) return;
-    this.#goToPlace(at);
-    this.#closeFloatingSidebar();
+    const visit = ++this.#noteVisit;
+    const go = (at: Locator | null) => {
+      this.#goToNote(id, at);
+      if (at) this.#closeFloatingSidebar();
+    };
+    const at = this.notes.locatorOf(id);
+    if (at) go(at);
+    else
+      void this.notes.whenPlaced(id).then((found) => {
+        if (visit === this.#noteVisit) go(found);
+      });
   };
+  #noteVisit = 0;
   /** Whether a passage can be read on the page shown, so that there is nothing to go to. */
   showsPassage = (target: GoToTarget): boolean =>
     this.#ready && !!this.#renderer && !('href' in target) &&
@@ -1326,6 +1356,9 @@ export class ReaderSession {
         return true;
       case 'bookmarks.show':
         if (phase === 'down') this.showSidebar('bookmarks', true);
+        return true;
+      case 'notes.show':
+        if (phase === 'down') this.showSidebar('notes', true);
         return true;
       case 'appearance.toggle':
         if (phase === 'down') this.toggleAppearance(true);

@@ -239,7 +239,7 @@
     "ActionId": {
       "enum": [
         "scroll.down", "scroll.up", "page.next", "page.prev", "chapter.start", "chapter.end", "book.start", "book.end",
-        "toc.toggle", "bookmarks.show", "bookmark.toggle", "appearance.toggle",
+        "toc.toggle", "bookmarks.show", "notes.show", "bookmark.toggle", "appearance.toggle",
         "chrome.toggle", "fullscreen.toggle", "font.increase", "font.decrease", "font.reset", "layout.toggleFlow",
         "layout.togglePages", "autoscroll.toggle", "book.close", "dismiss",
         "search.open", "history.back", "history.forward", "position.goto",

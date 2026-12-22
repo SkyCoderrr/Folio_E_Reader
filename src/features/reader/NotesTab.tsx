@@ -10,16 +10,28 @@ import { countNotes, filterNotes, isFiltered, NO_FILTER } from '../notes/noteTex
 import styles from '../notes/notes.module.css';
 import type { ReaderSession } from './session/ReaderSession';
 
-/** By chapter, in the order of the text; what has no place in it comes last. */
-function groupsOf(rows: readonly Annotation[], lost: ReadonlySet<string>): NoteGroup[] {
+/** By chapter, in the order of the text; what has no place in it, or none yet, comes last. */
+function groupsOf(
+  rows: readonly Annotation[],
+  lost: ReadonlySet<string>,
+  unread: ReadonlySet<string>,
+): NoteGroup[] {
   const groups: (NoteGroup & { rows: Annotation[] })[] = [];
   for (const row of rows) {
-    if (lost.has(row.id)) continue;
+    if (lost.has(row.id) || unread.has(row.id)) continue;
     const title = row.anchor.chapterTitle ?? 'Before the first chapter';
     const last = groups.at(-1);
     if (last?.title === title) last.rows.push(row);
     else groups.push({ key: row.id, title, rows: [row] });
   }
+  const waiting = rows.filter((r) => unread.has(r.id));
+  if (waiting.length)
+    groups.push({
+      key: 'unread',
+      title: 'Not found yet',
+      hint: 'Part of the book could not be read, and these passages may be in it. Folio will look again. Choose one to look now.',
+      rows: waiting,
+    });
   const away = rows.filter((r) => lost.has(r.id));
   if (away.length)
     groups.push({
@@ -34,7 +46,7 @@ function groupsOf(rows: readonly Annotation[], lost: ReadonlySet<string>): NoteG
 
 /** The sidebar's Notes tab. */
 export function NotesTab({ session }: { session: ReaderSession }) {
-  const { status, rows, lost, filter, opened } = useSyncExternalStore(
+  const { status, rows, lost, unread, filter, opened } = useSyncExternalStore(
     session.notes.subscribe,
     session.notes.getState,
   );
@@ -42,7 +54,7 @@ export function NotesTab({ session }: { session: ReaderSession }) {
   const panel = useRef<HTMLElement>(null);
   const highlightKey = useShortcut('annotation.highlight');
   const found = useMemo(() => filterNotes(rows, filter), [rows, filter]);
-  const groups = useMemo(() => groupsOf(found, lost), [found, lost]);
+  const groups = useMemo(() => groupsOf(found, lost, unread), [found, lost, unread]);
   const { setFilter } = session.notes;
 
   if (status === 'error')

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BookSource } from '../book/BookSource';
 import { buildSectionText } from '../renderers/flow/sectionText';
-import { findPlaces, holds, quoteAt, readText, squash, wanted } from './anchor';
+import { contextOf, findPlaces, holds, readText, squash, thePlace, wanted, type Found } from './anchor';
 
 const page = (html: string) => new DOMParser().parseFromString(`<html><body>${html}</body></html>`, 'text/html');
 const book = (...sections: string[]): BookSource => ({
@@ -33,8 +33,11 @@ function note(html: string, quote: string, nth = 0) {
     want: wanted({ quote, prefix: text.slice(Math.max(0, at - 64), at), suffix: text.slice(end, end + 64) }),
   };
 }
-const find = async (source: BookSource, ...wants: ReturnType<typeof wanted>[]) =>
+const candidates = async (source: BookSource, ...wants: ReturnType<typeof wanted>[]) =>
   (await findPlaces(source, wants, new AbortController().signal)).found;
+/** Where nothing is known of the place in the book it was at. */
+const find = async (...args: Parameters<typeof candidates>) =>
+  (await candidates(...args)).map((places) => thePlace(places, () => 0));
 /** The text a found place covers. */
 const at = (source: string[], place: { sectionIndex: number; startChar: number; endChar: number } | null) =>
   place && squash(raw(source[place.sectionIndex]!).slice(place.startChar, place.endChar));
@@ -64,27 +67,35 @@ describe('a place in the text', () => {
   });
 });
 
-describe('the words of a new highlight', () => {
-  const quote = (html: string, from: string, to: string) => {
+describe('what stands around a new highlight', () => {
+  const around = (html: string, from: string, to: string) => {
     const doc = page(html);
-    const text = buildSectionText(doc);
-    const startChar = raw(html).indexOf(from);
-    const endChar = raw(html).indexOf(to) + to.length;
-    const words = quoteAt(doc, text, startChar, endChar)!;
-    expect(holds(readText(doc), { startChar, endChar }, wanted(words))).toBe(true);
-    return words;
+    return contextOf(doc, buildSectionText(doc), raw(html).indexOf(from), raw(html).indexOf(to) + to.length);
   };
-  it('are what is on the reading line, with what stands around them', () => {
-    expect(quote('<p>前文<ruby>漢<rt>かん</rt></ruby>字<a href="#n1" role="doc-noteref">1</a>と後文</p><p>次</p>', '漢', 'と')).toEqual({
-      quote: '漢字と', prefix: '前文', suffix: '後文\n次',
+  it('is what is on the reading line', () => {
+    expect(around('<p>前文<ruby>漢<rt>かん</rt></ruby>字<a href="#n1" role="doc-noteref">1</a>と後文</p><p>次</p>', '漢', 'と')).toEqual({
+      prefix: '前文', suffix: '後文\n次',
     });
   });
-  it('keep the paragraphs apart', () => {
-    expect(quote('<p>One.</p><p>Two.</p><p>Three.</p>', 'One.', 'Two.')).toEqual({ quote: 'One.\nTwo.', prefix: '', suffix: '\nThree.' });
+  it('keeps the paragraphs apart', () => {
+    expect(around('<p>One.</p><p>Two.</p><p>Three.</p>', 'One.', 'Two.')).toEqual({ prefix: '', suffix: '\nThree.' });
   });
-  it('are nothing where only a picture or space is selected', () => {
-    const doc = page('<p>a</p> <p>b</p>');
-    expect(quoteAt(doc, buildSectionText(doc), 1, 2)).toBeNull();
+});
+
+describe('a quotation without words that only a style hides', () => {
+  const html = '<p>What came before it.</p><p>Visible <span class="gone">INVISIBLE </span>words here.</p><p>And what comes after.</p>';
+  const text = raw(html);
+  const anchor = { startChar: text.indexOf('Visible'), endChar: text.indexOf('here.') + 5 };
+  const around = contextOf(page(html), buildSectionText(page(html)), anchor.startChar, anchor.endChar);
+  const held = (quote: string) => holds(readText(page(html)), anchor, wanted({ quote, ...around }));
+  it('is still at its place where the file is read without the style', () => {
+    expect(held('Visible words here.')).toBe(true);
+    expect(held('Visible INVISIBLE words here.')).toBe(true);
+  });
+  it('but no other words are', () => {
+    expect(held('Visible word here.')).toBe(false);
+    expect(held('words here. Visible')).toBe(false);
+    expect(held('Visible')).toBe(true); // the rest could be hidden, for all that can be known here
   });
 });
 
@@ -114,6 +125,24 @@ describe('finding a passage again', () => {
   it('leaves it alone where two places look the same', async () => {
     expect(await find(book(A, A), note(A, '他笑了。').want)).toEqual([null]);
   });
+  it('takes the copy that is where the passage was in the book', async () => {
+    const [places] = await candidates(book(A, A), note(A, '他笑了。').want);
+    const was = (progress: number) =>
+      thePlace(places!, (at: Found) => Math.abs(at.sectionIndex / 2 - progress))?.sectionIndex;
+    expect(was(0.02)).toBe(0);
+    expect(was(0.49)).toBe(1);
+    expect(was(0.3)).toBeUndefined();
+  });
+  it('does not prefer a copy only because nothing comes after it', async () => {
+    const song = '月落乌啼霜满天，江枫渔火对愁眠。姑苏城外寒山寺，';
+    const line = `<p>他抬头唱道：${song}夜半钟声到客船。</p>`;
+    const rest = '<p>众人听罢都叹息不已，纷纷离席而去，再没有人说话。</p>';
+    const { want } = note(line + rest, '夜半钟声到客船。');
+    const now = [`${line}<h2>插入的标题</h2>${rest}`, line];
+    expect(await find(book(...now), want)).toEqual([null]);
+    const [places] = await candidates(book(...now), want);
+    expect(thePlace(places!, (at) => at.sectionIndex)?.sectionIndex).toBe(0);
+  });
   it('leaves it alone where only the words are the same', async () => {
     expect(await find(book(B), note(A, '他笑了。').want)).toEqual([null]);
   });
@@ -122,6 +151,6 @@ describe('finding a passage again', () => {
   });
   it('is not certain of anything while a section cannot be read', async () => {
     const result = await findPlaces(book(A, 'broken'), [note(A, '天下大势').want], new AbortController().signal);
-    expect(result).toEqual({ found: [null], complete: false });
+    expect(result.unread).toEqual([1]);
   });
 });

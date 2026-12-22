@@ -5,7 +5,7 @@ import type { BookSource } from '../../../engine/book/BookSource';
 import { noteEditor } from '../../notes/noteEditor';
 import { noteStore } from '../../notes/noteStore';
 import { noteRow } from '../../notes/testRows';
-import { ReaderNotes } from './readerNotes';
+import { ReaderNotes, type ReaderNotesHooks } from './readerNotes';
 
 const { ipc, toast, painted } = vi.hoisted(() => ({
   ipc: {
@@ -80,6 +80,8 @@ const marked = (
 let rows: Annotation[];
 let notes: ReaderNotes;
 let surface: HTMLElement;
+/** What the session answers, where a test needs something else. */
+let hooks: Partial<ReaderNotesHooks>;
 const open = async (...list: Annotation[]) => {
   rows = list;
   notes = new ReaderNotes('b'.repeat(32), surface, {
@@ -91,6 +93,10 @@ const open = async (...list: Annotation[]) => {
     }),
     cfi: () => 'epubcfi(/6/2)',
     shows: () => true,
+    start: () => null,
+    match: () => null,
+    taken: () => false,
+    ...hooks,
   });
   await notes.load();
 };
@@ -124,6 +130,7 @@ function select(doc: Document, from: string, to = from) {
 const lastPaint = (title: number) => painted.findLast((p) => p.title === String(title))?.ids;
 
 beforeEach(() => {
+  hooks = {};
   vi.useFakeTimers();
   vi.resetAllMocks();
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -165,6 +172,95 @@ describe('highlights in a text that changes', () => {
       chapterTitle: 'Chapter 1',
     });
     expect(notes.getState().lost.size).toBe(0);
+  });
+  it('stay where they were found: the place on the old pages is not written over it', async () => {
+    // On the new pages the old place is in another chapter, and at another point of the book.
+    hooks = {
+      describe: ({ sectionIndex, charOffset }) => ({
+        chapter: `New ${sectionIndex}`,
+        progress: Math.min(1, sectionIndex / 2 + charOffset / 1000),
+        sure: true,
+      }),
+    };
+    const row = marked('1', 1, TWO, 'He laughed.');
+    await open(row);
+    notes.useSource(
+      source('txt', ONE + TWO, '<p>Something else that is long enough to have this.</p>'),
+    );
+    notes.mounted();
+    await checked();
+    const startChar = plain(ONE + TWO).lastIndexOf('He laughed.');
+    const place = { sectionIndex: 0, startChar, chapterTitle: 'New 0', progress: startChar / 1000 };
+    expect(ipc.annotationUpdate).toHaveBeenCalledOnce();
+    expect(ipc.annotationUpdate.mock.lastCall![1]).toMatchObject({ anchor: place });
+    expect(notes.getState().rows[0]!.anchor).toMatchObject(place);
+  });
+  it('do not go to the other copy of a chapter that got the number of theirs', async () => {
+    const row = marked('1', 1, ONE, 'He laughed.', {});
+    await open({ ...row, anchor: { ...row.anchor, progress: 0.01 } });
+    notes.useSource(source('txt', ONE, ONE));
+    mount(1, ONE);
+    expect(lastPaint(1)).toBeUndefined(); // not even for a moment
+    notes.mounted();
+    await checked();
+    expect(notes.getState().rows[0]!.anchor).toMatchObject({ sectionIndex: 0, progress: 0 });
+    expect(notes.getState().lost.size).toBe(0);
+  });
+  it('are not gone to before their places are known', async () => {
+    await open(marked('1', 0, ONE, 'He laughed.'));
+    notes.useSource(source('txt', TWO, ONE));
+    notes.mounted();
+    expect(notes.locatorOf('1')).toBeNull();
+    await checked();
+    expect(notes.locatorOf('1')).toMatchObject({ sectionIndex: 1 });
+  });
+  it('are looked for again, not called lost, while a part of the text cannot be read', async () => {
+    let broken = true;
+    await open(marked('1', 0, ONE, 'He laughed.'));
+    const book = source('txt', TWO, ONE);
+    const read = book.sections[1]!.createDocument;
+    book.sections[1]!.createDocument = async () => {
+      if (broken) throw new Error('disk');
+      return read();
+    };
+    notes.useSource(book);
+    notes.mounted();
+    await checked();
+    expect(notes.getState()).toMatchObject({ lost: new Set(), unread: new Set(['1']) });
+    expect(notes.locatorOf('1')).toBeNull();
+    expect(ipc.annotationUpdate).not.toHaveBeenCalled();
+    broken = false;
+    await vi.advanceTimersByTimeAsync(6000);
+    await noteStore.settled();
+    expect(notes.getState().unread.size).toBe(0);
+    expect(notes.locatorOf('1')).toMatchObject({ sectionIndex: 1 });
+  });
+  it('are looked for at once when the part that could not be read is on the page', async () => {
+    let broken = true;
+    await open(marked('1', 0, ONE, 'He laughed.'));
+    const book = source('txt', TWO, ONE);
+    const read = book.sections[1]!.createDocument;
+    book.sections[1]!.createDocument = async () => {
+      if (broken) throw new Error('disk');
+      return read();
+    };
+    notes.useSource(book);
+    notes.mounted();
+    await checked();
+    broken = false;
+    mount(1, ONE);
+    await vi.advanceTimersByTimeAsync(700);
+    await noteStore.settled();
+    expect(lastPaint(1)).toEqual(['1']);
+  });
+  it('are not called lost when the place that was found could not be stored', async () => {
+    await open(marked('1', 0, ONE, 'He laughed.'));
+    ipc.annotationUpdate.mockRejectedValue({ code: 'DB_ERROR', message: '' });
+    notes.useSource(source('txt', TWO, ONE));
+    notes.mounted();
+    await checked();
+    expect(ipc.annotationUpdate).toHaveBeenCalledOnce();
+    expect(notes.getState()).toMatchObject({ lost: new Set(), unread: new Set(['1']) });
   });
   it('keep their anchor while their words are nowhere, and are back when the text is', async () => {
     const row = marked('1', 0, ONE, 'He laughed.', { note: 'mine' });
@@ -246,6 +342,113 @@ describe('highlighting selected text', () => {
     }
     expect(notes.getState().rows.map((r) => r.color)).toEqual(['rose']);
   });
+  it('makes one highlight however often it is asked before the first is written', async () => {
+    const doc = mount(0, ONE);
+    select(doc, 'bright cold');
+    await Promise.all([notes.highlight('green'), notes.highlight('green')]);
+    expect(ipc.annotationAdd).toHaveBeenCalledOnce();
+    expect(ipc.annotationUpdate).not.toHaveBeenCalled();
+    select(doc, 'He laughed.');
+    await Promise.all([notes.highlight('green'), notes.highlight('rose'), notes.write()]);
+    expect(ipc.annotationAdd).toHaveBeenCalledTimes(2);
+    expect(notes.getState().rows.map((r) => r.color)).toEqual(['green', 'rose']);
+    expect(noteEditor.get()).toMatchObject({ row: { id: '101' } });
+  });
+  it('makes one highlight of all that it runs over, and takes it apart again', async () => {
+    const doc = mount(0, ONE);
+    select(doc, 'a bright');
+    await notes.highlight('amber');
+    await noteStore.update('100', { note: 'First' });
+    select(doc, 'day in');
+    await notes.highlight('green');
+    await noteStore.update('101', { note: 'Second' });
+    select(doc, 'bright cold day');
+    await notes.highlight('blue');
+    expect(notes.getState().rows).toMatchObject([
+      { quote: 'a bright cold day in', color: 'blue', note: 'First\n\nSecond' },
+    ]);
+    expect(notes.getState().rows[0]!.prefix).toBe('It was ');
+    const { action } = toast.mock.lastCall![1] as { action: { onClick(): void } };
+    action.onClick();
+    await noteStore.settled();
+    expect(notes.getState().rows).toMatchObject([
+      { quote: 'a bright', color: 'amber', note: 'First' },
+      { quote: 'day in', color: 'green', note: 'Second' },
+    ]);
+  });
+  it('colours the highlight that the selection is a part of', async () => {
+    const doc = mount(0, ONE);
+    select(doc, 'a bright cold day');
+    await notes.highlight('amber');
+    select(doc, 'cold');
+    await notes.highlight('rose');
+    expect(notes.getState().rows).toMatchObject([{ quote: 'a bright cold day', color: 'rose' }]);
+    expect(ipc.annotationAdd).toHaveBeenCalledOnce();
+  });
+  it('keeps the highlights as they were when they cannot be joined', async () => {
+    const doc = mount(0, ONE);
+    select(doc, 'a bright');
+    await notes.highlight('amber');
+    ipc.annotationRemove.mockRejectedValueOnce({ code: 'DB_ERROR', message: '' });
+    select(doc, 'bright cold');
+    await notes.highlight('blue');
+    expect(notes.getState().rows).toMatchObject([{ quote: 'a bright', color: 'amber' }]);
+    expect(doc.getSelection()!.toString()).toBe('bright cold');
+    expect(toast.error).toHaveBeenCalledOnce();
+  });
+  it('writes a note for all that the selection runs over, and joins when it is saved', async () => {
+    const doc = mount(0, ONE);
+    select(doc, 'a bright');
+    await notes.highlight('amber');
+    await noteStore.update('100', { note: 'First' });
+    select(doc, 'bright cold');
+    await notes.write();
+    expect(noteEditor.get()).toMatchObject({ quote: 'a bright cold', text: 'First' });
+    expect(noteEditor.changed()).toBe(false);
+    expect(notes.getState().rows).toHaveLength(1);
+    noteEditor.edit({ text: 'First, and more' });
+    await noteEditor.save();
+    expect(notes.getState().rows).toMatchObject([
+      { quote: 'a bright cold', note: 'First, and more' },
+    ]);
+  });
+  it('saves what is being written before its highlight is joined', async () => {
+    const doc = mount(0, ONE);
+    select(doc, 'a bright');
+    await notes.write();
+    noteEditor.edit({ text: 'Typed' });
+    select(doc, 'bright cold');
+    await notes.highlight('green');
+    expect(noteEditor.get()).toBeNull();
+    expect(notes.getState().rows).toMatchObject([
+      { quote: 'a bright cold', color: 'green', note: 'Typed' },
+    ]);
+  });
+  it('takes the match of a search where nothing is selected', async () => {
+    const at = plain(ONE).indexOf('cold day');
+    hooks = { match: () => ({ sectionIndex: 0, charOffset: at, length: 8 }) };
+    notes.dispose();
+    await open();
+    notes.useSource(source('epub', ONE));
+    notes.mounted();
+    mount(0, ONE);
+    await notes.highlight('green');
+    expect(notes.getState().rows).toMatchObject([{ quote: 'cold day', color: 'green' }]);
+    expect(toast).toHaveBeenCalledWith('Highlighted', expect.anything());
+    await notes.write();
+    expect(noteEditor.get()).toMatchObject({ row: { quote: 'cold day' } });
+  });
+  it('leaves out of the quotation what a style hides', async () => {
+    const body = '<p>Visible <span style="display:none">INVISIBLE </span>words\nhere.</p>';
+    const doc = mount(0, body);
+    const nodes = doc.querySelector('p')!.childNodes;
+    doc.getSelection()!.setBaseAndExtent(nodes[0]!, 0, nodes[2]!, 11);
+    await notes.highlight();
+    expect(notes.getState().rows).toMatchObject([
+      { quote: 'Visible words here.', anchor: { startChar: 0, endChar: 29 } },
+    ]);
+    expect(lastPaint(0)).toEqual(['100']);
+  });
   it('keeps the selection when it cannot be saved', async () => {
     const doc = mount(0, ONE);
     select(doc, 'bright cold');
@@ -274,6 +477,10 @@ describe('highlighting selected text', () => {
       expect.anything(),
     );
     expect(doc.getSelection()!.toString()).toBe('laughed.');
+    // Made shorter with the keyboard, it is one inside the chapter, also before the bar is back.
+    select(doc, 'laughed');
+    await notes.highlight('green');
+    expect(notes.getState().rows).toMatchObject([{ quote: 'laughed' }]);
   });
   it('shows the bar only when the button is up, and not between the clicks of a double click', async () => {
     const doc = mount(0, ONE);
@@ -315,6 +522,7 @@ describe('a highlight that is clicked', () => {
     expect(notes.getState().strip).toMatchObject({
       id: '1',
       lines: [{ left: 10, top: 100, right: 60, bottom: 120 }],
+      at: { x: 20, y: 110 },
     });
     surface.dispatchEvent(new Event('pointerdown'));
     expect(notes.getState().strip).toBeNull();

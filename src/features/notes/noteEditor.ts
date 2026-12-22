@@ -7,7 +7,7 @@ import type { Annotation, AnnotationAddArgs, AnnotationColor } from '@contract/t
 import { toast } from 'sonner';
 import { errorCopy } from '../../ipc/errorCopy';
 import type { Box } from './beside';
-import { noteStore } from './noteStore';
+import { noteStore, tellJoined } from './noteStore';
 
 export interface NoteDraft {
   /** Another number for every note that is opened. */
@@ -17,6 +17,10 @@ export interface NoteDraft {
   /** The highlight it belongs to; null while there is none: it is made together with the note. */
   row: Annotation | null;
   add: AnnotationAddArgs | null;
+  /** Highlights that the new one runs over: it takes their place. */
+  over: readonly Annotation[];
+  /** The id of its highlight, if that was removed meanwhile: Undo may bring it back. */
+  gone: string | null;
   text: string;
   color: AnnotationColor;
   /** The lines of the passage in the window when it was opened: the editor stays clear of them. */
@@ -42,7 +46,9 @@ const noteOf = (text: string) => (text.trim() ? text.trimEnd() : null);
 
 /** Something would be lost if it were closed now. The colour of a highlight still to be made is not. */
 const changed = (d: NoteDraft | null = draft): boolean =>
-  !!d && (noteOf(d.text) !== (d.row?.note ?? null) || (d.row !== null && d.color !== d.row.color));
+  !!d &&
+  (noteOf(d.text) !== ((d.row ?? d.add)?.note ?? null) ||
+    (d.row !== null && d.color !== d.row.color));
 
 async function write(): Promise<boolean> {
   const d = draft;
@@ -50,7 +56,9 @@ async function write(): Promise<boolean> {
   const note = noteOf(d.text);
   patch({ saving: true, asking: false, problem: null });
   try {
-    if (d.add) await noteStore.add({ ...d.add, color: d.color, note });
+    if (d.add && d.over.length)
+      tellJoined(await noteStore.join({ ...d.add, color: d.color, note }, d.over));
+    else if (d.add) await noteStore.add({ ...d.add, color: d.color, note });
     else if (d.row && changed(d))
       await noteStore.update(d.row.id, {
         ...(note !== d.row.note ? { note } : {}),
@@ -65,6 +73,9 @@ async function write(): Promise<boolean> {
   }
 }
 
+/** What a note is written for: a highlight, or one that is made with it. */
+export type Noted = { row: Annotation } | { add: AnnotationAddArgs; over?: readonly Annotation[] };
+
 export const noteEditor = {
   get: (): NoteDraft | null => draft,
   subscribe(fn: () => void): () => void {
@@ -72,19 +83,20 @@ export const noteEditor = {
     return () => void listeners.delete(fn);
   },
   changed: (): boolean => changed(),
-  /** Another note that was changed is saved first; if that fails, it stays and this one waits. */
-  async open(
-    what: { row: Annotation } | { add: AnnotationAddArgs },
-    near: readonly Box[] = [],
-  ): Promise<void> {
+  /** Before another is begun, one that was changed is saved. If that fails, it stays: false. */
+  async free(): Promise<boolean> {
     if (changed() && !(await this.save())) {
       // It may belong to another book, where it is not on the screen.
       toast.error('The note you wrote before could not be saved, so this one has to wait.', {
         id: 'note-draft',
         action: { label: 'Discard it', onClick: () => set(null) },
       });
-      return;
+      return false;
     }
+    return true;
+  },
+  async open(what: Noted, near: readonly Box[] = []): Promise<void> {
+    if (!(await this.free())) return;
     const row = 'row' in what ? what.row : null;
     const { bookId, quote, note, color } = 'row' in what ? what.row : what.add;
     set({
@@ -93,6 +105,8 @@ export const noteEditor = {
       quote,
       row,
       add: 'add' in what ? what.add : null,
+      over: ('add' in what && what.over) || [],
+      gone: null,
       text: note ?? '',
       color,
       near,
@@ -133,14 +147,17 @@ export const noteEditor = {
 };
 
 noteStore.subscribe((change) => {
-  const row = draft?.row;
-  if (!draft || !row) return;
+  if (!draft) return;
+  const { row } = draft;
   if (change.kind === 'gone') {
-    if (change.row.id !== row.id) return;
+    if (change.row.id !== row?.id) return;
     if (!changed()) return set(null);
     // The words that were typed outlive the highlight: saved, they make it again.
-    const { bookId, anchor, quote, prefix, suffix, color, note } = row;
-    set({ ...draft, row: null, add: { bookId, anchor, quote, prefix, suffix, color, note } });
-  } else if (change.row.id === row.id && !draft.saving)
+    const { bookId, anchor, quote, prefix, suffix, color, note } = change.row;
+    const add = { bookId, anchor, quote, prefix, suffix, color, note };
+    set({ ...draft, row: null, add, gone: row.id });
+  } else if (change.was !== undefined && change.was === draft.gone && !draft.saving)
+    set({ ...draft, row: change.row, add: null, gone: null });
+  else if (change.row.id === row?.id && !draft.saving)
     patch({ row: change.row, ...(draft.color === row.color ? { color: change.row.color } : {}) });
 });

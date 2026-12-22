@@ -233,6 +233,7 @@ pub enum ActionId {
     #[serde(rename = "book.end")] BookEnd,
     #[serde(rename = "toc.toggle")] TocToggle,
     #[serde(rename = "bookmarks.show")] BookmarksShow,
+    #[serde(rename = "notes.show")] NotesShow,
     #[serde(rename = "bookmark.toggle")] BookmarkToggle,
     #[serde(rename = "appearance.toggle")] AppearanceToggle,
     #[serde(rename = "chrome.toggle")] ChromeToggle,

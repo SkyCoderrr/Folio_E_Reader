@@ -4,29 +4,47 @@
  * (Shift and the arrows) counts once it pauses.
  */
 export interface SelectionHooks {
-  /** `crossed`: the pointer was let go over the text of another section, where no selection reaches. */
-  onSettled(crossed: boolean): void;
+  onSettled(): void;
   /** Nothing is selected any more, or something else is about to be. */
   onGone(): void;
 }
 
 const CLICKS_MS = 220;
 
-export function watchSelection(doc: Document, iframe: HTMLIFrameElement, on: SelectionHooks): void {
+/**
+ * The answer tells, at any time, whether the selection was let go over the text of another section,
+ * where no selection reaches. Changed after that, with the keyboard, it is one inside this section.
+ */
+export function watchSelection(
+  doc: Document,
+  iframe: HTMLIFrameElement,
+  on: SelectionHooks,
+): () => boolean {
   // The listeners go with the document.
   const win = doc.defaultView!;
   let down = false;
-  let crossed = false;
+  /** The selection that was let go over another section. */
+  let crossed: Range | null = null;
   let timer = 0;
   let was = false;
   const selected = () => {
     const s = doc.getSelection();
     return !!s && !s.isCollapsed && s.toString().trim() !== '';
   };
+  const same = (kept: Range) => {
+    const s = doc.getSelection();
+    const now = s?.rangeCount ? s.getRangeAt(0) : null;
+    return (
+      now?.startContainer === kept.startContainer &&
+      now.startOffset === kept.startOffset &&
+      now.endContainer === kept.endContainer &&
+      now.endOffset === kept.endOffset
+    );
+  };
   const later = () => {
     window.clearTimeout(timer);
     timer = window.setTimeout(() => {
-      if (!down && doc.defaultView && selected()) on.onSettled(crossed);
+      if (!down && doc.defaultView && selected()) on.onSettled();
     }, CLICKS_MS);
   };
   win.addEventListener(
@@ -34,7 +52,7 @@ export function watchSelection(doc: Document, iframe: HTMLIFrameElement, on: Sel
     (e) => {
       window.clearTimeout(timer);
       down = e.button === 0 && e.pointerType !== 'touch'; // a finger scrolls; it selects by holding
-      crossed = false;
+      crossed = null;
       on.onGone();
     },
     true,
@@ -46,8 +64,10 @@ export function watchSelection(doc: Document, iframe: HTMLIFrameElement, on: Sel
       down = false;
       const frame = iframe.getBoundingClientRect();
       const under = document.elementFromPoint?.(frame.left + e.clientX, frame.top + e.clientY);
-      crossed = under?.localName === 'iframe' && under !== iframe;
-      if (selected()) later();
+      if (!selected()) return;
+      const over = under?.localName === 'iframe' && under !== iframe;
+      crossed = over ? doc.getSelection()!.getRangeAt(0).cloneRange() : null;
+      later();
     },
     true,
   );
@@ -72,4 +92,5 @@ export function watchSelection(doc: Document, iframe: HTMLIFrameElement, on: Sel
     else if (was) on.onGone();
     was = now;
   });
+  return () => crossed !== null && same(crossed);
 }

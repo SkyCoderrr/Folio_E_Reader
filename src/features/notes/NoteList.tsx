@@ -1,4 +1,12 @@
-import { memo, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { NotebookPen, Pencil, Search, Trash2, X } from 'lucide-react';
 import { ANNOTATION_COLORS, type Annotation } from '@contract/types';
 import { bookPercent } from '../toc/bookPercent';
@@ -11,6 +19,11 @@ export interface NoteActions {
   onRemove(row: Annotation): void;
 }
 interface RowProps extends NoteActions {
+  /** All of a long passage or note is shown. */
+  whole: boolean;
+  onWhole(id: string, whole: boolean): void;
+  /** Of the list: another width breaks the lines in other places. */
+  width: number;
   row: Annotation;
   current: boolean;
   /** Its place in the text is not known: it can be read, edited and removed, but not gone to. */
@@ -18,12 +31,39 @@ interface RowProps extends NoteActions {
 }
 
 /** A passage with its colour, its note and its place. */
-const Row = memo(function Row({ row, current, lost, onOpen, onEdit, onRemove }: RowProps) {
+const Row = memo(function Row({
+  row,
+  current,
+  lost,
+  whole,
+  width,
+  onOpen,
+  onEdit,
+  onRemove,
+  onWhole,
+}: RowProps) {
+  const main = useRef<HTMLButtonElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    if (whole) return; // it was cut, and says so until it is again
+    const texts = [...main.current!.querySelectorAll('[data-cut]')];
+    setCut(texts.some((el) => el.scrollHeight > el.clientHeight + 1));
+  }, [row.quote, row.note, whole, width]);
   const color = COLOR_NAMES[row.color];
   const kind = row.note ? 'highlight and note' : 'highlight';
   return (
-    <li className={styles.row} data-note-color={row.color}>
+    <li
+      className={styles.row}
+      data-note-color={row.color}
+      data-whole={whole ? '' : undefined}
+      onKeyDown={(e) => {
+        if (e.key !== (whole ? 'ArrowLeft' : 'ArrowRight') || !cut || e.ctrlKey || e.altKey) return;
+        e.preventDefault();
+        onWhole(row.id, !whole);
+      }}
+    >
       <button
+        ref={main}
         type="button"
         className={styles.main}
         data-note-row={row.id}
@@ -32,13 +72,13 @@ const Row = memo(function Row({ row, current, lost, onOpen, onEdit, onRemove }: 
         onClick={() => !lost && onOpen(row)}
       >
         <span className={styles.bar} title={color} aria-hidden />
-        <span className={styles.quote} dir="auto">
+        <span className={styles.quote} dir="auto" data-cut="">
           {row.quote}
         </span>
         {row.note && (
           <span className={styles.note} dir="auto">
             <NotebookPen size={14} strokeWidth={1.5} aria-label="Note:" />
-            <span>{row.note}</span>
+            <span data-cut="">{row.note}</span>
           </span>
         )}
         <span className={styles.place}>
@@ -46,6 +86,16 @@ const Row = memo(function Row({ row, current, lost, onOpen, onEdit, onRemove }: 
           {bookPercent(row.anchor.progress)}
         </span>
       </button>
+      {cut && (
+        <button
+          type="button"
+          className={styles.more}
+          aria-expanded={whole}
+          onClick={() => onWhole(row.id, !whole)}
+        >
+          {whole ? 'Show less' : 'Show more'}
+        </button>
+      )}
       <span className={styles.rowActions}>
         <button
           type="button"
@@ -96,6 +146,7 @@ function firstRows(groups: readonly NoteGroup[], max: number): readonly NoteGrou
 /**
  * The list, grouped. Up and Down go through the rows, Enter goes to the passage, Delete removes it
  * and F2 opens its note, as elsewhere in Windows; Up from the first row leads to the search field.
+ * Right shows all of a row that is cut off, Left takes it back.
  */
 export function NoteList({
   groups,
@@ -120,6 +171,23 @@ export function NoteList({
   const more = () => {
     if (max < all) setMax((n) => Math.max(n, at + PAGE_ROWS / 2) + PAGE_ROWS);
   };
+
+  const [whole, setWhole] = useState<ReadonlySet<string>>(() => new Set());
+  const [onWhole] = useState(() => (id: string, on: boolean) => {
+    setWhole((now) => {
+      const next = new Set(now);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  });
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return; // jsdom
+    const watch = new ResizeObserver(() => setWidth(list.current?.clientWidth ?? 0));
+    watch.observe(list.current!);
+    return () => watch.disconnect();
+  }, []);
 
   // Back in the list: at the row that was opened last.
   useEffect(() => {
@@ -217,6 +285,9 @@ export function NoteList({
                 row={row}
                 current={row.id === current}
                 lost={!!g.lost}
+                whole={whole.has(row.id)}
+                onWhole={onWhole}
+                width={width}
                 {...stable}
               />
             ))}

@@ -124,6 +124,12 @@ export class ReaderSearch {
     this.#made.earlier?.leave();
   }
 
+  /** The current match, while it is marked on the page shown. */
+  marked(visible: (hit: SearchHit) => boolean): SearchHit | null {
+    const hit = this.#shown === 'none' ? null : this.#controller?.getState().active;
+    return hit && visible(hit) ? hit : null;
+  }
+
   /** Escape: takes away the mark left by keepCurrent. False when there was none to be seen. */
   dismissMark(visible: (hit: SearchHit) => boolean): boolean {
     const hit = this.#shown === 'current' && this.#controller?.getState().active;

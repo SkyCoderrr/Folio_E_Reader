@@ -32,13 +32,20 @@ beforeEach(() => {
 afterEach(() => act(async () => root.render(null)));
 
 it('says how many highlights and notes go with the books', async () => {
+  const said = () => document.querySelector('[role=dialog] strong')!.closest('p')!.textContent;
   ipc.annotationsCount.mockResolvedValue([
     { bookId: A, highlights: 10, notes: 1 },
     { bookId: B, highlights: 2, notes: 0 },
   ]);
   await show(books);
   expect(ipc.annotationsCount).toHaveBeenCalledWith([A, B]);
-  expect(text()).toContain('12 highlights and 1 note go with them.');
+  expect(said()).toBe('12 highlights and 1 note go with them.');
+  ipc.annotationsCount.mockResolvedValue([{ bookId: A, highlights: 1, notes: 1 }]);
+  await show(books.slice(0, 1));
+  expect(said()).toBe('1 highlight and 1 note go with it.');
+  ipc.annotationsCount.mockResolvedValue([{ bookId: B, highlights: 1, notes: 0 }]);
+  await show(books.slice(1));
+  expect(said()).toBe('1 highlight goes with it.');
 });
 it('says nothing of them when there are none', async () => {
   ipc.annotationsCount.mockResolvedValue([]);

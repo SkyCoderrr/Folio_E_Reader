@@ -28,6 +28,8 @@ export interface MarkColors {
   current: string;
   others: string;
   underline: string;
+  /** The text on them. */
+  ink: string;
 }
 
 const CURRENT_TINT = 45;
@@ -38,20 +40,27 @@ const KEEP = 0.75;
 /**
  * Marks for a reading theme: tints of its accent, which text in its own colour stays readable on.
  * An accent that is too close to the text or to the page gives a fainter tint, or a clearer one.
+ * They are mixed with the page here, not by the browser: a match can lie in a highlight
+ * (annotations/paint.ts), and two tints on top of each other would leave the text unreadable.
  */
 export function searchMarks(theme: { background: string; text: string; accent: string }): MarkColors {
   const [page, text, chosen] = [theme.background, theme.text, theme.accent].map(parseHex);
   if (!page || !text || !chosen) throw new Error('A reading theme has #RRGGBB colours');
   const accent = readable(chosen, [page], 3, farthest(page));
   const enough = Math.min(4.5, contrast(text, page) * KEEP);
+  const at = (percent: number) => toHex(mix(page, accent, percent / 100));
   // Each on its own: a fainter tint can lie closer to the text than a strong one that is past it.
   const clear = (tint: number) => {
-    while (tint > FAINTEST && contrast(text, mix(page, accent, tint / 100)) < enough) tint--;
+    while (tint > FAINTEST && contrast(text, parseHex(at(tint))!) < enough) tint--;
     return tint;
   };
   const current = clear(CURRENT_TINT);
-  const at = (percent: number) => `color-mix(in srgb, ${toHex(accent)} ${percent}%, transparent)`;
-  return { current: at(current), others: at(clear(Math.round(current / 2))), underline: toHex(accent) };
+  return {
+    current: at(current),
+    others: at(clear(Math.round(current / 2))),
+    underline: toHex(accent),
+    ink: toHex(text),
+  };
 }
 
 interface HighlightWindow {
@@ -99,12 +108,13 @@ export function paintSearchHits(
   }
   const style = doc.createElementNS('http://www.w3.org/1999/xhtml', 'style');
   style.id = STYLE_ID;
-  // Text keeps its own colour: a tint is readable on every theme, a solid block is not. The
-  // underline marks the current match without relying on colour alone.
+  // The colour of the text, also for links: it is the one the tints were made for. The underline
+  // marks the current match without relying on colour alone.
+  const { others: faint, current: clear, underline, ink } = paint.colors;
   style.textContent =
-    `::highlight(${OTHERS}) { background-color: ${paint.colors.others}; }\n` +
-    `::highlight(${CURRENT}) { background-color: ${paint.colors.current}; ` +
-    `text-decoration: underline 2px ${paint.colors.underline}; }`;
+    `::highlight(${OTHERS}) { background-color: ${faint}; color: ${ink}; }\n` +
+    `::highlight(${CURRENT}) { background-color: ${clear}; color: ${ink}; ` +
+    `text-decoration: underline 2px ${underline}; }`;
   // First in <head>: the renderers keep their own style elements last.
   (doc.head ?? doc.documentElement).prepend(style);
   return true;

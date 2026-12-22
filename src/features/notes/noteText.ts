@@ -73,10 +73,34 @@ const inChapters = (rows: readonly Annotation[]) => {
   return parts;
 };
 
+const LIST_ITEM = /^ {0,3}(?:[-*+]|(\d{1,9})[.)])[ \t]/;
+/** Headings, quotations, tables and code: they end at the line, or show their lines as they are. */
+const OWN_LINE = /^ {0,3}(?:#{1,6}(?:[ \t]|$)|>|\||```|~~~)/;
+/**
+ * A note as Markdown: the reader's own, only that a line that ends in the note ends in the document
+ * too. Markdown would run it on into the next, and a poem or a list of names would be one paragraph.
+ */
+function noteMarkdown(note: string): string {
+  const lines = note.trim().split(/\r?\n/);
+  let code = false;
+  return lines
+    .map((line, i) => {
+      const next = lines[i + 1];
+      if (/^ {0,3}(?:```|~~~)/.test(line)) code = !code;
+      if (code || !line.trim() || !next?.trim() || OWN_LINE.test(line) || OWN_LINE.test(next))
+        return line;
+      const item = LIST_ITEM.exec(next);
+      // A list begins under a line of text only at 1.
+      if (item && (!item[1] || Number(item[1]) === 1 || LIST_ITEM.test(line))) return line;
+      return / {2}$|\\$/.test(line) ? line : `${line.trimEnd()}  `;
+    })
+    .join('\n');
+}
+
 /**
  * One document for all of it: a heading for each book and chapter, each passage as a quotation with
- * its place and colour under it, and then the note. The note is the reader's own text and may hold
- * Markdown, so it is left as it was typed.
+ * its place and colour under it, and then the note. That is the reader's own text and may hold
+ * Markdown, so nothing in it is escaped.
  */
 export function notesMarkdown(books: readonly NotesOfBook[]): string {
   const many = books.length > 1;
@@ -95,7 +119,7 @@ export function notesMarkdown(books: readonly NotesOfBook[]): string {
             .map((p) => `> ${p}`)
             .join('\n>\n'),
         );
-        if (note) out.push(note.trim());
+        if (note) out.push(noteMarkdown(note));
       }
     }
   }

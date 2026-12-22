@@ -12,6 +12,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   'book.end': 'End of book',
   'toc.toggle': 'Show or hide contents',
   'bookmarks.show': 'Show bookmarks',
+  'notes.show': 'Show highlights and notes',
   'bookmark.toggle': 'Add or remove bookmark',
   'appearance.toggle': 'Appearance panel',
   'chrome.toggle': 'Keep toolbar visible',

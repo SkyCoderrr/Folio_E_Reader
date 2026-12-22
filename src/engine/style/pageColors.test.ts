@@ -1,6 +1,7 @@
 /** What Folio draws on the book page itself: search marks, and the notice for a missing chapter. */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { noteMarks } from '../annotations/colors';
 import { placeholderCss } from '../renderers/paged/placeholderFrame';
 import { searchMarks } from '../search/highlight';
 import { contrast, mix, parseHex } from './color';
@@ -15,10 +16,12 @@ const THEMES: Theme[] = [
 ];
 const rgb = (hex: string) => parseHex(hex)!;
 const name = (t: Theme) => `${t.background} ${t.text} ${t.accent}`;
-/** The mark over the page, from its color-mix(in srgb, #hex N%, transparent). */
-const painted = (mark: string, page: string) => {
-  const [, hex, percent] = /(#[0-9a-f]{6}) (\d+)%/.exec(mark)!;
-  return mix(rgb(page), rgb(hex!), Number(percent) / 100);
+/** A colour of #RRGGBB or #RRGGBBAA over what is below it. */
+const over = (below: string, color: string) =>
+  mix(rgb(below), rgb(color), color.length > 7 ? parseInt(color.slice(7), 16) / 255 : 1);
+const selected = (t: Theme & { selection?: string }) => {
+  const colors = { ...DEFAULT_READING_STYLE.colors, ...t, selection: t.selection ?? `${t.accent}52` };
+  return /::selection \{ background-color: (#[0-9a-f]+)/.exec(compileStyle({ ...DEFAULT_READING_STYLE, colors }).css)![1]!;
 };
 
 describe('search marks', () => {
@@ -28,9 +31,19 @@ describe('search marks', () => {
       const { current, others } = searchMarks(t);
       // A theme with text that cannot be told from its page has nothing to protect.
       if (plain < 1.5) return false;
-      return [current, others].some((m) => contrast(rgb(t.text), painted(m, t.background)) < Math.min(4.5, plain * 0.75) - 0.01);
+      return [current, others].some((m) => contrast(rgb(t.text), over(t.background, m)) < Math.min(4.5, plain * 0.75) - 0.01);
     });
     expect(bad.map(name)).toEqual([]);
+  });
+
+  it('and the selection cost the text no more in a highlight than on the page', () => {
+    for (const t of THEMES) {
+      const { current, others } = searchMarks(t);
+      const on = (below: string, color: string) => contrast(rgb(t.text), over(below, color));
+      for (const { fill } of Object.values(noteMarks(t)))
+        for (const [what, color] of Object.entries({ current, others, selection: selected(t) }))
+          expect(Math.abs(on(fill, color) - on(t.background, color)), `${what} on ${fill}, ${name(t)}`).toBeLessThan(0.1);
+    }
   });
 
   it('underline the current match at 3:1, and follow the accent', () => {

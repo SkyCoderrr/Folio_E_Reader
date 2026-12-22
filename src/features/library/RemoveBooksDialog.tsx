@@ -90,8 +90,8 @@ export function RemoveBooksDialog({
       ) : highlights ? (
         <div className={styles.notes}>
           <p>
-            <strong>{countNotes(highlights, written)}</strong> {highlights === 1 ? 'goes' : 'go'}{' '}
-            with {one ? 'it' : 'them'}. too.
+            <strong>{countNotes(highlights, written)}</strong>{' '}
+            {highlights + written === 1 ? 'goes' : 'go'} with {one ? 'it' : 'them'}.
           </p>
           <Button variant="secondary" onClick={() => void exportFirst()}>
             Export first…
