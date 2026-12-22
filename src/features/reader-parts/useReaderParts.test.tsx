@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The parts together: what is open, and what happens to it when the reader moves on. */
-import { act } from 'react';
+import { act, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookSource } from '../../engine/book/BookSource';
@@ -24,7 +24,7 @@ let read: () => void;
 const onNavigate = vi.fn();
 
 function Reader() {
-  parts = useReaderParts({
+  const now = useReaderParts({
     theme: { background: 'white', text: 'black', accent: 'red' },
     onNavigate,
     onOpenUrl: vi.fn(),
@@ -34,7 +34,8 @@ function Reader() {
     onAppearance: vi.fn(),
     focusHome: () => surface,
   });
-  return parts.element;
+  useLayoutEffect(() => void (parts = now));
+  return now.element;
 }
 const rect = (left: number, top: number, width: number, height: number) =>
   ({ left, top, width, height, right: left + width, bottom: top + height }) as DOMRect;
