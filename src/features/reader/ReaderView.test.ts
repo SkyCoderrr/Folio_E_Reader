@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   effectivePages: 1,
   minSpread: vi.fn(),
   rect: vi.fn(),
+  anchorCfi: vi.fn(),
   scrollBy: vi.fn(),
   window: null as { fullscreen: boolean } | null,
   events: new Map<string, (event: never) => void>(),
@@ -108,6 +109,7 @@ vi.mock('../../engine/renderers/createRenderer', async (original) => ({
       };
       scrollBy = mocks.scrollBy;
       getLocatorRect = mocks.rect;
+      getAnchorCfi = mocks.anchorCfi;
       isAtEnd = () => mocks.atEnd;
       getViewportHeight = () => 800;
       cancelScrollAnimation = vi.fn();
@@ -225,6 +227,7 @@ beforeEach(() => {
   unsavedPlaces.reset();
   mocks.window = null;
   mocks.rect.mockReturnValue(null);
+  mocks.anchorCfi.mockReturnValue(null);
   mocks.pages = null;
   mocks.getLocator.mockImplementation(() => mocks.current);
   mocks.listeners.clear();
@@ -2684,6 +2687,7 @@ it('Ctrl+D twice on one page adds and removes, also while the first write is und
 const movingTxt = async (encoding = 'gb18030') => {
   const original = mocks.invoke.getMockImplementation()!;
   let prepared = 0;
+  useSettings.setState({ settings: structuredClone(disk) }); // what the test before set is no change
   mocks.saved = { ...mocks.current, ...chars(1000) };
   mocks.invoke.mockImplementation(async (command: string, args: never) => {
     if (command === 'txt_prefs_set') return { encoding };
@@ -2727,16 +2731,126 @@ it('reading on while a TXT is decoded anew: the offsets of the old text are not 
   await release();
   expect((mocks.mount.mock.calls.at(-1)![3] as Locator).charOffset).toBe(1100);
 });
-it('Ctrl+D while a TXT gets new pages marks the place on the new ones', async () => {
+it('Ctrl+D while a TXT is decoded anew marks the place on the new pages', async () => {
   const left = bookmarkStore([]);
   await movingTxt();
   const release = holding('txt_prepare');
   await pickEncoding();
   await key('KeyD', { ctrlKey: true });
-  expect(left()).toEqual([]);
-  mocks.getLocator.mockReturnValue({ ...mocks.current, ...chars(1100) });
+  expect(left()).toEqual([1000]); // stored at once, whatever happens to the book
   await release();
   expect(left()).toEqual([1100]);
+});
+it('a bookmark on a page that has no counterpart in the new text is taken back, and says so', async () => {
+  const left = bookmarkStore([]);
+  await movingTxt();
+  const release = holding('txt_prepare');
+  await pickEncoding();
+  await relocate(chars(5000));
+  await key('KeyD', { ctrlKey: true });
+  await release();
+  expect(left()).toEqual([]);
+  expect(mocks.toast.error).toHaveBeenCalledWith(expect.stringContaining('bookmark'), expect.anything());
+});
+/** A global setting changes how the open TXT is cut; the text stays the same. */
+const recut = () => act(async () => {
+  useSettings.getState().patch({ txt: { fallbackChunkChars: 5000 } });
+  await useSettings.getState().flush();
+});
+it.each([['before', true], ['after', false]])(
+  'Ctrl+D while a TXT is cut anew belongs to the page it was pressed on (%s the backend moved the places)',
+  async (_, before) => {
+    const left = bookmarkStore([mark('1', 9000)]);
+    await movingTxt('utf-8');
+    followView();
+    const release = holding('txt_prepare', before);
+    await recut();
+    await relocate(chars(5000));
+    await key('KeyD', { ctrlKey: true });
+    await relocate(chars(9000)); // a page with a bookmark
+    await release();
+    expect(mocks.mount).toHaveBeenCalledTimes(2);
+    expect(left()).toEqual([5000, 9000]);
+  });
+it('Ctrl+D on a bookmarked page while a TXT is cut anew removes that one', async () => {
+  const left = bookmarkStore([mark('1', 5000), mark('2', 9000)]);
+  await movingTxt('utf-8');
+  followView();
+  const release = holding('txt_prepare');
+  await recut();
+  await relocate(chars(5000));
+  await key('KeyD', { ctrlKey: true });
+  await relocate(chars(9000));
+  await release();
+  expect(left()).toEqual([9000]);
+});
+it('a bookmark made while a TXT is cut anew is kept when the book is closed before the new pages are up', async () => {
+  const left = bookmarkStore([]);
+  await movingTxt('utf-8');
+  const release = holding('txt_prepare');
+  await recut();
+  await relocate(chars(5000));
+  await key('KeyD', { ctrlKey: true });
+  await key('KeyW', { ctrlKey: true });
+  await act(async () => root.render(null));
+  await release();
+  expect(back).toHaveBeenCalledOnce();
+  expect(left()).toEqual([5000]);
+});
+it('bookmarks that wait for a slow one are still written after the book is closed', async () => {
+  const left = bookmarkStore([]);
+  await open();
+  const release = holding('bookmark_add', true);
+  await relocate(chars(1000));
+  await key('KeyD', { ctrlKey: true });
+  await relocate(chars(5000));
+  await key('KeyD', { ctrlKey: true });
+  await relocate(chars(7000));
+  await key('KeyD', { ctrlKey: true });
+  await key('KeyD', { ctrlKey: true }); // and off again
+  await act(async () => root.render(null));
+  await release();
+  expect(left()).toEqual([1000, 5000]);
+});
+it('a bookmark that could not be written says so, also when the book is closed by then', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  await open();
+  rejecting('bookmark_add');
+  const release = holding('bookmark_add', true);
+  await key('KeyD', { ctrlKey: true });
+  await act(async () => root.render(null));
+  await release();
+  expect(mocks.toast.error).toHaveBeenCalledOnce();
+});
+it('a bookmark written past the backend move is listed and opened by the sections as they are now', async () => {
+  const row = { ...mark('1', 0), locator: { ...mocks.current, sectionIndex: 0, charOffset: 5000, globalCharOffset: 5000 } };
+  bookmarkStore([row]);
+  await movingTxt('utf-8');
+  const store = mocks.invoke.getMockImplementation()!;
+  const [first] = txtExample.result.sections;
+  const manifest = { ...txtExample.result, totalChars: 8000, sections: [
+    { ...first, chars: 4000 }, { ...first, index: 1, title: 'Second', startChar: 4000, chars: 4000 },
+  ] };
+  mocks.invoke.mockImplementation(async (command: string, args: never) => (command === 'txt_prepare' ? manifest : store(command, args)));
+  await recut();
+  await key('KeyB', { ctrlKey: true });
+  await act(async () => container.querySelector<HTMLElement>('ul[aria-label="Bookmarks"] li > button:first-child')!.click());
+  expect(mocks.goTo.mock.calls.at(-1)![0]).toMatchObject({ sectionIndex: 1, charOffset: 1000, globalCharOffset: 5000 });
+});
+it('Ctrl+D at the end of a book that closes with a picture removes the bookmark an older version made there', async () => {
+  const cfi = 'epubcfi(/6/4!/4/2)';
+  const old = { ...mark('1', 0), locator: { ...mocks.current, cfi, charOffset: 0, progress: 1, snippet: '' }, progress: 1 };
+  const left = bookmarkStore([old]);
+  mocks.anchorCfi.mockReturnValue(cfi);
+  const frame = controlledFrames();
+  await open();
+  await relocate({ cfi: null, charOffset: 0, progress: 1, snippet: '' });
+  await frame();
+  expect(button('Remove bookmark')).toBeDefined();
+  await key('KeyD', { ctrlKey: true });
+  expect(left()).toEqual([]);
+  await key('KeyD', { ctrlKey: true });
+  expect(left()).toEqual([0]);
 });
 it('a place that is stored late is moved with the new pages of its TXT, not written over them', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);

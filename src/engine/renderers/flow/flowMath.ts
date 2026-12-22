@@ -93,6 +93,14 @@ export const PICTURE_CHARS = 1000;
  */
 export const sectionWeights = (chars: readonly number[]): number[] => chars.map((n) => (n > 0 ? n : PICTURE_CHARS));
 
+/** Characters of text before a fraction of the book: pictures move the progress on, but nobody reads them. */
+export function textBefore(chars: readonly number[], progress: number): number {
+  const { index, fraction } = locateProgress(sectionWeights(chars), progress);
+  let before = 0;
+  for (let i = 0; i < index; i++) before += chars[i]!;
+  return before + fraction * (chars[index] ?? 0);
+}
+
 /** Inverse of bookProgress: which section and how far into it. */
 export function locateProgress(sizes: ArrayLike<number>, progress: number): { index: number; fraction: number } {
   const n = sizes.length;

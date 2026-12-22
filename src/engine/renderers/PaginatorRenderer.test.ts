@@ -401,7 +401,8 @@ describe('page turn slide, paged + 1 (t20u #5)', () => {
     expect(first.progress).toBeLessThan(0.995);
     await r.goToSectionEdge(3, 'end');
     const end = r.getLocator();
-    expect(end.progress).toBe(1);
+    expect(end).toMatchObject({ progress: 1, cfi: null });
+    expect(r.getAnchorCfi()).toMatch(/^epubcfi\(\/6\/8!/); // the picture itself, to know its bookmarks by
     await r.goTo({ ...first, progress: 1 }); // as older versions saved it
     expect(pos(r).index).toBe(1);
     await r.goTo(end);

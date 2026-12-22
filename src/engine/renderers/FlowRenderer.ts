@@ -18,6 +18,7 @@ import {
   isBookEnd,
   hrefPlacement,
   locatorAttempts,
+  anchorCfi,
   locatorOf,
   restoreTarget,
   textAnchorOf,
@@ -220,6 +221,9 @@ export class FlowRenderer implements Renderer {
       };
     }
     return this.#locator(slots, this.#anchor(slots, style));
+  }
+  getAnchorCfi(): string | null {
+    return this.#slots && this.#style && anchorCfi(this.#anchor(this.#slots, this.#style), this.#opts.locatorBridge);
   }
 
   /** Immediate scroll; sub-pixel remainders are accumulated so slow auto-scroll still moves. */

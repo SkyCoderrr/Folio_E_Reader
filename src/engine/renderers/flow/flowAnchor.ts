@@ -134,6 +134,11 @@ export function textAnchorOf(a: Anchor): TextAnchor | null {
   return top === null ? null : { index: a.index, range: a.range, docY: top };
 }
 
+/** CFI of the first text or picture of the view; null where it is not known. */
+export function anchorCfi(a: Anchor, bridge?: LocatorBridge): string | null {
+  return a.range && (bridge?.cfiFromRange?.(a.index, a.range) ?? null);
+}
+
 /** Text length per section, once the bridge knows it for this book. */
 function knownChars(sizes: ArrayLike<number>, bridge?: LocatorBridge): readonly number[] | null {
   const chars = bridge?.sectionChars?.();
@@ -172,7 +177,7 @@ export function locatorOf(
     snippet = snippetAt(text, charOffset);
     // In a section that counts as empty (a picture) the white space passed says nothing.
     fraction = text.total > 0 && chars?.[a.index] !== 0 ? charOffset / text.total : 0;
-    cfi = bridge?.cfiFromRange?.(a.index, a.range) ?? null;
+    cfi = anchorCfi(a, bridge);
   } else if (chars) {
     charOffset = Math.round(fraction * Math.max(0, chars[a.index] ?? 0));
   }
