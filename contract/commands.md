@@ -866,18 +866,18 @@ Example (`examples/annotations_list.json`):
         "id": "7",
         "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
         "anchor": {
-          "sectionIndex": 2,
-          "startChar": 212,
-          "endChar": 236,
+          "sectionIndex": 3,
+          "startChar": 14,
+          "endChar": 65,
           "cfi": "epubcfi(/6/8!/4/4/1:0)",
-          "progress": 0.09,
-          "chapterTitle": "The Pool of Tears"
+          "progress": 0.01,
+          "chapterTitle": "I. The Period"
         },
-        "quote": "Curiouser and curiouser!",
-        "prefix": "The Pool of Tears ",
-        "suffix": " cried Alice (she was so much surprised, that for the moment she",
+        "quote": "It was the best of times, it was the worst of times",
+        "prefix": "I. The Period ",
+        "suffix": ", it was the age of wisdom, it was the age of foolishness, it wa",
         "color": "blue",
-        "note": "Her English slips as she grows.",
+        "note": "The whole book in one sentence.",
         "createdAt": 1794268800000,
         "updatedAt": 1794268860000
       }
@@ -905,16 +905,16 @@ Example (`examples/annotation_add.json`):
   "args": {
     "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
     "anchor": {
-      "sectionIndex": 2,
-      "startChar": 212,
-      "endChar": 236,
+      "sectionIndex": 3,
+      "startChar": 14,
+      "endChar": 65,
       "cfi": "epubcfi(/6/8!/4/4/1:0)",
-      "progress": 0.09,
-      "chapterTitle": "The Pool of Tears"
+      "progress": 0.01,
+      "chapterTitle": "I. The Period"
     },
-    "quote": "Curiouser and curiouser!",
-    "prefix": "The Pool of Tears ",
-    "suffix": " cried Alice (she was so much surprised, that for the moment she",
+    "quote": "It was the best of times, it was the worst of times",
+    "prefix": "I. The Period ",
+    "suffix": ", it was the age of wisdom, it was the age of foolishness, it wa",
     "color": "amber",
     "note": null,
     "createdAt": 1794268800000
@@ -923,16 +923,16 @@ Example (`examples/annotation_add.json`):
     "id": "7",
     "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
     "anchor": {
-      "sectionIndex": 2,
-      "startChar": 212,
-      "endChar": 236,
+      "sectionIndex": 3,
+      "startChar": 14,
+      "endChar": 65,
       "cfi": "epubcfi(/6/8!/4/4/1:0)",
-      "progress": 0.09,
-      "chapterTitle": "The Pool of Tears"
+      "progress": 0.01,
+      "chapterTitle": "I. The Period"
     },
-    "quote": "Curiouser and curiouser!",
-    "prefix": "The Pool of Tears ",
-    "suffix": " cried Alice (she was so much surprised, that for the moment she",
+    "quote": "It was the best of times, it was the worst of times",
+    "prefix": "I. The Period ",
+    "suffix": ", it was the age of wisdom, it was the age of foolishness, it wa",
     "color": "amber",
     "note": null,
     "createdAt": 1794268800000,
@@ -955,25 +955,25 @@ Example (`examples/annotation_update.json`):
     "expectedUpdatedAt": 1794268800000,
     "patch": {
       "color": "blue",
-      "note": "Her English slips as she grows."
+      "note": "The whole book in one sentence."
     }
   },
   "result": {
     "id": "7",
     "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
     "anchor": {
-      "sectionIndex": 2,
-      "startChar": 212,
-      "endChar": 236,
+      "sectionIndex": 3,
+      "startChar": 14,
+      "endChar": 65,
       "cfi": "epubcfi(/6/8!/4/4/1:0)",
-      "progress": 0.09,
-      "chapterTitle": "The Pool of Tears"
+      "progress": 0.01,
+      "chapterTitle": "I. The Period"
     },
-    "quote": "Curiouser and curiouser!",
-    "prefix": "The Pool of Tears ",
-    "suffix": " cried Alice (she was so much surprised, that for the moment she",
+    "quote": "It was the best of times, it was the worst of times",
+    "prefix": "I. The Period ",
+    "suffix": ", it was the age of wisdom, it was the age of foolishness, it wa",
     "color": "blue",
-    "note": "Her English slips as she grows.",
+    "note": "The whole book in one sentence.",
     "createdAt": 1794268800000,
     "updatedAt": 1794268860000
   }
@@ -1027,10 +1027,10 @@ Example (`examples/text_export.json`):
 ```json
 {
   "args": {
-    "suggestedName": "Alice's Adventures in Wonderland – notes.md",
-    "text": "# Alice's Adventures in Wonderland\n\n> Curiouser and curiouser!\n\nHer English slips as she grows.\n"
+    "suggestedName": "A Tale of Two Cities – notes.md",
+    "text": "# A Tale of Two Cities\n\n> It was the best of times, it was the worst of times\n\nThe whole book in one sentence.\n"
   },
-  "result": "C:\\Users\\Dany\\Documents\\Alice's Adventures in Wonderland – notes.md"
+  "result": "C:\\Users\\Dany\\Documents\\A Tale of Two Cities – notes.md"
 }
 ```
 

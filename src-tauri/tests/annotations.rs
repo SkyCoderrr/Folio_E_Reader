@@ -257,7 +257,7 @@ fn a_stale_change_is_refused_with_the_row_as_it_is() {
         assert_eq!(stale.details, Some(json!({"annotation":next})));
         now = next;
     }
-    assert_eq!(all(&db), [now.clone()]);
+    assert_eq!(all(&db), std::slice::from_ref(&now));
     // The clock was set back a day.
     let ahead = now.updated_at + 86_400_000;
     db.with(|c| {
