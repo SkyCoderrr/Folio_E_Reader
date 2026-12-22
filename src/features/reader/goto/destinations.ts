@@ -2,7 +2,7 @@
  * What the "Go to" field offers for what is typed in it. Pure: nothing here moves the book.
  *
  *   37, 37.5%      a place in the book, shown between the chapters around it
- *   #128           a contents entry by its number, the one the reader's readout counts with
+ *   #12            a contents entry by its number, the one the reader's readout counts with
  *   @, @garden     bookmarks
  *   anything else  chapter titles
  */
