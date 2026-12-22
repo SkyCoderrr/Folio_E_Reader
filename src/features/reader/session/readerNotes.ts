@@ -318,6 +318,7 @@ export class ReaderNotes {
         },
       }),
     };
+    this.#prune();
     this.#docs.set(index, entry);
     let frame = 0;
     doc.addEventListener('pointermove', (e) => {
@@ -357,7 +358,11 @@ export class ReaderNotes {
     return this.#source?.format !== 'txt' || this.#away(anchor)(anchor) < MOVED;
   }
   #isHere(entry: Mounted, row: Marking): boolean {
-    return this.#holds(entry, row) && (this.#placed || this.#stayed(row));
+    if (!this.#holds(entry, row)) return false;
+    if (this.#source?.format !== 'txt') return true;
+    const { lost, unread } = this.#state;
+    // Until all of them have been looked at, what is known of the others is from the text before.
+    return this.#placed ? !lost.has(row.id) && !unread.has(row.id) : this.#stayed(row);
   }
   /** How far places are from where an anchor was in the book. */
   #away =
@@ -535,11 +540,13 @@ export class ReaderNotes {
   /** Brings the marks up to date in every mounted section (also after a change of the theme). */
   paint = (): void => {
     if (this.#disposed) return;
-    for (const [index, entry] of this.#docs) {
-      if (entry.doc.defaultView) this.#paintIn(index, entry);
-      else this.#docs.delete(index);
-    }
+    this.#prune();
+    for (const [index, entry] of this.#docs) this.#paintIn(index, entry);
   };
+  /** Lets go of the sections that have left the page: a long book has hundreds of them. */
+  #prune(): void {
+    for (const [index, { doc }] of this.#docs) if (!doc.defaultView) this.#docs.delete(index);
+  }
   #paintIn(index: number, entry: Mounted): void {
     const { marks, ink } = this.#hooks.look();
     let astray = false;
@@ -583,6 +590,19 @@ export class ReaderNotes {
       );
     });
     return under.sort(onTop)[0] ?? null;
+  }
+  /** The highlight that has exactly these words, where they are now. */
+  markOf(sectionIndex: number, startChar: number, endChar: number): Annotation | null {
+    const entry = this.#docs.get(sectionIndex);
+    if (!entry) return null;
+    const row = this.#state.rows.find(
+      (r) =>
+        r.anchor.sectionIndex === sectionIndex &&
+        r.anchor.startChar === startChar &&
+        r.anchor.endChar === endChar &&
+        this.#isHere(entry, r),
+    );
+    return row ?? null;
   }
   /** The highlight at a point of the app window, in one of the sections. */
   hitAt(sectionIndex: number, x: number, y: number): Annotation | null {
@@ -791,14 +811,27 @@ export class ReaderNotes {
       }
       // The mark of the search hides the colour.
       if (found) toast('Highlighted', { id: SELECT_FIRST, duration: 2000 });
-      meant.doc.getSelection()?.removeAllRanges();
-      this.closeStrip();
+      this.#done(meant);
     } catch (error) {
       failed(
-        'The highlight could not be saved. The text is still selected: try again.',
+        `The highlight could not be saved. ${
+          found || this.#isSelected(meant)
+            ? 'The text is still selected: try again.'
+            : 'Select the text again to try once more.'
+        }`,
         'note-write',
       )(error);
     }
+  }
+  #isSelected({ doc, startChar, endChar }: Marked): boolean {
+    const now = this.#selected();
+    return now?.doc === doc && now.startChar === startChar && now.endChar === endChar;
+  }
+  /** Takes away the selection and the bar of what was marked, not those of what came after it. */
+  #done(meant: Marked): void {
+    if (this.#isSelected(meant)) meant.doc.getSelection()!.removeAllRanges();
+    else if (this.#selected()) return;
+    this.closeStrip();
   }
   /** The note that is being written belongs to a highlight that a new one would run over. */
   #isWritten({ add: { anchor }, over }: Extract<Plan, { over: unknown }>): boolean {
@@ -824,20 +857,21 @@ export class ReaderNotes {
     const id = this.#state.strip?.id;
     const lines = this.#state.strip?.lines ?? [];
     if (id) return this.edit(id, lines);
+    // What is meant now: by the time an earlier highlight is written, something else can be selected.
+    const nothing = !this.#selected() && !this.#match();
+    const meant = this.#meant();
     await this.#making;
-    if (!this.#selected() && !this.#match() && this.#recent) {
+    if (nothing && this.#recent) {
       const at = this.locatorOf(this.#recent);
       if (at && this.#hooks.shows(at)) return this.edit(this.#recent);
     }
-    const meant = this.#meant();
     if (typeof meant === 'string') return void toast(meant, { id: SELECT_FIRST });
     const near = this.#linesOf(meant);
     if (!(await noteEditor.free())) return;
     const plan = this.#plan(meant, noteStore.color());
     if (typeof plan === 'string') return void toast(plan, { id: SELECT_FIRST });
     await noteEditor.open('same' in plan ? { row: plan.same } : plan, near);
-    meant.doc.getSelection()?.removeAllRanges();
-    this.closeStrip();
+    this.#done(meant);
   };
   edit = async (id: string, near?: readonly Box[]): Promise<void> => {
     const row = this.#state.rows.find((r) => r.id === id);

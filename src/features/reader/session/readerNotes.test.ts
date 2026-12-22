@@ -3,8 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Annotation, AnnotationAddArgs, AnnotationPatch } from '@contract/types';
 import type { BookSource } from '../../../engine/book/BookSource';
 import { noteEditor } from '../../notes/noteEditor';
+import { noteMenu } from '../../notes/noteMenu';
 import { noteStore } from '../../notes/noteStore';
 import { noteRow } from '../../notes/testRows';
+import type { ReaderSession } from './ReaderSession';
 import { ReaderNotes, type ReaderNotesHooks } from './readerNotes';
 
 const { ipc, toast, painted } = vi.hoisted(() => ({
@@ -354,6 +356,73 @@ describe('highlighting selected text', () => {
     expect(notes.getState().rows.map((r) => r.color)).toEqual(['green', 'rose']);
     expect(noteEditor.get()).toMatchObject({ row: { id: '101' } });
   });
+  describe('while an earlier one is still being written', () => {
+    /** What was selected when the write was asked for; the answer comes when `go` is called. */
+    const slow = () => {
+      let go!: () => void;
+      const answer = ipc.annotationAdd.getMockImplementation()!;
+      ipc.annotationAdd.mockImplementationOnce(async (args) => {
+        await new Promise<void>((done) => (go = done));
+        return answer(args);
+      });
+      return () => go();
+    };
+    it('opens the note of what was selected when it was asked for', async () => {
+      const doc = mount(0, ONE);
+      const go = slow();
+      select(doc, 'bright cold');
+      const first = notes.highlight('green');
+      await vi.advanceTimersByTimeAsync(0);
+      select(doc, 'He laughed.');
+      const second = notes.write();
+      go();
+      await Promise.all([first, second]);
+      expect(noteEditor.get()).toMatchObject({ quote: 'He laughed.', row: null });
+      expect(notes.getState().rows.map((r) => r.quote)).toEqual(['bright cold']);
+    });
+    it('leaves alone what was selected since, and the bar at it', async () => {
+      const doc = mount(0, ONE);
+      const go = slow();
+      select(doc, 'bright cold');
+      const first = notes.highlight('green');
+      await vi.advanceTimersByTimeAsync(0);
+      select(doc, 'He laughed.');
+      doc.dispatchEvent(new Event('selectionchange'));
+      await vi.advanceTimersByTimeAsync(400);
+      expect(notes.getState().strip).toMatchObject({ id: null });
+      go();
+      await first;
+      expect(doc.getSelection()!.toString()).toBe('He laughed.');
+      expect(notes.getState().strip).toMatchObject({ id: null });
+    });
+    it('leaves alone what is selected while the note before is saved', async () => {
+      const doc = mount(0, ONE);
+      select(doc, 'bright cold');
+      await notes.write();
+      noteEditor.edit({ text: 'First' });
+      const go = slow();
+      select(doc, 'April');
+      const second = notes.write();
+      await vi.advanceTimersByTimeAsync(0);
+      select(doc, 'He laughed.');
+      go();
+      await second;
+      expect(noteEditor.get()).toMatchObject({ quote: 'April' });
+      expect(doc.getSelection()!.toString()).toBe('He laughed.');
+    });
+    it('does not say that the text is still selected when it is not', async () => {
+      const doc = mount(0, ONE);
+      ipc.annotationAdd.mockRejectedValueOnce({ code: 'DB_ERROR', message: '' });
+      select(doc, 'bright cold');
+      const first = notes.highlight('green');
+      select(doc, 'He laughed.');
+      await first;
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining('Select the text again'),
+        expect.anything(),
+      );
+    });
+  });
   it('makes one highlight of all that it runs over, and takes it apart again', async () => {
     const doc = mount(0, ONE);
     select(doc, 'a bright');
@@ -540,6 +609,60 @@ describe('a highlight that is clicked', () => {
     action.onClick();
     await noteStore.settled();
     expect([...notes.getState().lost]).toEqual(['100']);
+  });
+});
+
+describe('what can be done with selected text', () => {
+  const menu = (doc: Document, words: string) => {
+    select(doc, words);
+    const { startChar, endChar, sectionIndex } = notes.current()!;
+    const { markItems } = noteMenu({ notes } as unknown as ReaderSession, {});
+    return markItems!({ sectionIndex } as never, { start: startChar, end: endChar } as never).map(
+      (item) => 'label' in item && item.label,
+    );
+  };
+  const NEW = ['Highlight', 'Add note…'];
+  const OWN = ['Edit note…', 'Remove highlight and note'];
+  const CAFE = '<p>We met in a café by the river.</p>';
+  it('is done to the highlight of these words', async () => {
+    await open(marked('1', 0, CAFE, 'café', { note: 'mine' }));
+    notes.useSource(source('txt', CAFE));
+    const doc = mount(0, CAFE);
+    expect(menu(doc, 'café')).toEqual(OWN); // also before all places are checked
+    notes.mounted();
+    await checked();
+    expect(menu(doc, 'café')).toEqual(OWN);
+    expect(menu(doc, 'river')).toEqual(NEW);
+  });
+  it('is not done to one whose words stood there in another encoding', async () => {
+    const now = CAFE.replace('é', 'й');
+    await open(marked('1', 0, CAFE, 'café', { note: 'mine' }));
+    notes.useSource(source('txt', now));
+    const doc = mount(0, now);
+    expect(menu(doc, 'cafй')).toEqual(NEW);
+    notes.mounted();
+    await checked();
+    expect([...notes.getState().lost]).toEqual(['1']);
+    expect(menu(doc, 'cafй')).toEqual(NEW);
+  });
+});
+
+describe('sections that have left the page', () => {
+  it('are let go when the next one is there', async () => {
+    await open(marked('1', 0, ONE, 'bright cold'));
+    notes.useSource(source('epub', ONE, TWO));
+    notes.mounted();
+    const asked = vi.fn();
+    const first = mount(0, ONE);
+    const view = first.defaultView!;
+    Object.defineProperty(first, 'defaultView', {
+      get: () => (asked(), view.frameElement?.isConnected ? view : null),
+    });
+    view.frameElement!.remove();
+    mount(1, TWO);
+    asked.mockClear();
+    notes.current(); // asks every section it knows
+    expect(asked).not.toHaveBeenCalled();
   });
 });
 
