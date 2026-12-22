@@ -131,7 +131,7 @@ export function ThemeBar() {
               <span className={styles.barName} title={active.name}>
                 {shortName(active)}
               </span>
-              <span className={styles.barState} role="status" data-own={own || undefined}>
+              <span className={styles.barState} aria-live="polite" data-own={own || undefined}>
                 {modified ? (own ? 'Unsaved changes' : 'Changed') : ''}
               </span>
             </div>
