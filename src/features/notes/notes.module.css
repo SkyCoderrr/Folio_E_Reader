@@ -40,9 +40,8 @@
   border-radius: 50%;
   background: var(--tint);
 }
-/* Chosen: full, with a ring around it; not told by the colour alone. */
+/* Chosen: a second ring; not told by the colour alone. */
 .dotButton[aria-pressed='true'] .dot {
-  background: var(--mark);
   outline: 2px solid var(--text-1);
   outline-offset: 2px;
 }

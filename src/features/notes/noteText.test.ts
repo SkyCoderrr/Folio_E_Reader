@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { countNotes, exportName, filterNotes, notesMarkdown, notesPlain } from './noteText';
+import { noteRow } from './testRows';
+
+const at = (progress: number, chapterTitle: string | null) => ({
+  sectionIndex: 0,
+  startChar: 0,
+  endChar: 5,
+  cfi: null,
+  progress,
+  chapterTitle,
+});
+const rows = [
+  noteRow('1', {
+    quote: '# Not a heading\nSecond *paragraph*',
+    anchor: at(0.124, 'I. The *Period*'),
+  }),
+  noteRow('2', {
+    quote: 'Café society',
+    color: 'rose',
+    note: '- my list\n- of thoughts\n',
+    anchor: at(0.5, 'I. The *Period*'),
+  }),
+  noteRow('3', { quote: '石猴出世', color: 'blue', anchor: at(0.9, null) }),
+];
+const book = { title: 'A  Tale_of_ Two', author: 'C. Dickens' };
+
+describe('which highlights are shown', () => {
+  it('looks in the passage, the note and the chapter, without case and accents', () => {
+    const ids = (text: string) => filterNotes(rows, { text, color: null }).map((r) => r.id);
+    expect(ids('cafe')).toEqual(['2']);
+    expect(ids('THOUGHTS')).toEqual(['2']);
+    expect(ids('period')).toEqual(['1', '2']);
+    expect(ids('石猴')).toEqual(['3']);
+    expect(ids('  ')).toEqual(['1', '2', '3']);
+  });
+  it('does not find words that only meet where the passage ends and the note begins', () => {
+    expect(filterNotes(rows, { text: 'society- my', color: null })).toEqual([]);
+  });
+  it('takes the colour as well', () => {
+    expect(filterNotes(rows, { text: 'period', color: 'rose' }).map((r) => r.id)).toEqual(['2']);
+  });
+});
+
+describe('highlights as text', () => {
+  it('counts in words', () => {
+    expect(countNotes(1, 0)).toBe('1 highlight');
+    expect(countNotes(12, 1)).toBe('12 highlights and 1 note');
+  });
+  it('makes a document of one book', () => {
+    expect(notesMarkdown([{ book, rows }])).toBe(
+      [
+        '# A Tale_of\\_ Two',
+        '',
+        'C. Dickens',
+        '',
+        '## I. The \\*Period\\*',
+        '',
+        '> \\# Not a heading',
+        '>',
+        '> Second \\*paragraph\\*',
+        '>',
+        '> — 12% · Amber',
+        '',
+        '> Café society',
+        '>',
+        '> — 50% · Rose',
+        '',
+        '- my list\n- of thoughts',
+        '',
+        '> 石猴出世',
+        '>',
+        '> — 90% · Blue',
+        '',
+      ].join('\n'),
+    );
+  });
+  it('puts several books one level lower, under one title', () => {
+    const text = notesMarkdown([
+      { book, rows: rows.slice(0, 1) },
+      { book: { title: 'B', author: null }, rows: rows.slice(1, 2) },
+    ]);
+    expect(text.match(/^#+ .*/gm)).toEqual([
+      '# Highlights and notes',
+      '## A Tale_of\\_ Two',
+      '### I. The \\*Period\\*',
+      '## B',
+      '### I. The \\*Period\\*',
+    ]);
+  });
+  it('copies without markup', () => {
+    expect(notesPlain([{ book, rows: rows.slice(1, 2) }])).toBe(
+      'A Tale_of_ Two\nC. Dickens\n\nI. The *Period*\n\n“Café society” (50%)\n- my list\n- of thoughts\n',
+    );
+  });
+  it('names the file after the book', () => {
+    expect(exportName([{ book, rows }])).toBe('A Tale_of_ Two – notes.md');
+    expect(
+      exportName([
+        { book, rows },
+        { book, rows },
+      ]),
+    ).toBe('Highlights and notes.md');
+  });
+});

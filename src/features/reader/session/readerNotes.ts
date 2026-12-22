@@ -500,7 +500,7 @@ export class ReaderNotes {
   #linesOf({ range, iframe }: Marked): Box[] {
     const frame = iframe.getBoundingClientRect();
     const page = this.#surface.getBoundingClientRect();
-    return Array.from(range.getClientRects())
+    return Array.from(range.getClientRects?.() ?? []) // not in jsdom
       .map((r) => ({
         left: Math.max(page.left, frame.left + r.left),
         top: Math.max(page.top, frame.top + r.top),
