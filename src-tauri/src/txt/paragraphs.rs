@@ -6,6 +6,10 @@ fn cjk(c: char) -> bool {
 fn hangul(c: char) -> bool {
     matches!(c as u32, 0x1100..=0x11ff | 0xac00..=0xd7a3)
 }
+/// Whether a character takes two columns.
+pub(crate) fn wide(c: char) -> bool {
+    !c.is_ascii() && (cjk(c) || hangul(c))
+}
 /// Marks that Chinese and Latin text share. Chinese text sets them full width.
 fn shared(c: char) -> bool {
     matches!(c, '‘' | '’' | '“' | '”' | '—' | '…' | '·')
@@ -43,6 +47,8 @@ struct Line<'a> {
     start: usize,
     indent: usize,
     width: usize,
+    /// An entry of a contents list. It is a line of its own and says nothing about the prose.
+    entry: bool,
 }
 impl Line<'_> {
     fn right(&self) -> usize {
@@ -65,7 +71,7 @@ impl Line<'_> {
         (c.is_lowercase() || c.is_uppercase()).then(|| c.is_lowercase())
     }
 }
-fn lines(text: &str, wide: bool) -> Vec<Line<'_>> {
+fn lines<'a>(text: &'a str, cjk_text: bool, entries: &[usize]) -> Vec<Line<'a>> {
     source_lines(text)
         .map(|(start, raw, _)| {
             let body = raw.trim_start_matches(BLANK);
@@ -80,15 +86,14 @@ fn lines(text: &str, wide: bool) -> Vec<Line<'_>> {
             let text = body.trim_end_matches(BLANK);
             let width = text
                 .chars()
-                .map(|c| {
-                    1 + usize::from(!c.is_ascii() && (cjk(c) || hangul(c) || wide && shared(c)))
-                })
+                .map(|c| 1 + usize::from(wide(c) || cjk_text && shared(c)))
                 .sum();
             Line {
                 text,
                 start,
                 indent,
                 width,
+                entry: entries.binary_search(&start).is_ok(),
             }
         })
         .collect()
@@ -135,12 +140,12 @@ pub fn sample(text: &str) -> std::borrow::Cow<'_, str> {
 }
 pub fn shape(text: &str) -> Shape {
     let cjk = east_asian(text);
-    shape_of(&lines(text, cjk), cjk, None)
+    shape_of(&lines(text, cjk, &[]), cjk, None)
 }
 /// Hand-wrapped prose has many lines of nearly the full width that stop in mid-sentence.
 /// `book` is the shape of the whole text; a chapter that is too short to tell follows it.
 fn shape_of(lines: &[Line], cjk: bool, book: Option<Shape>) -> Shape {
-    let filled: Vec<&Line> = lines.iter().filter(|l| !l.blank()).collect();
+    let filled: Vec<&Line> = lines.iter().filter(|l| !l.blank() && !l.entry).collect();
     let mut widths: Vec<usize> = filled.iter().map(|l| l.width).collect();
     widths.sort_unstable();
     // A few longer lines (a web address, a heading) do not set the wrap width.
@@ -221,6 +226,8 @@ fn starts(lines: &[Line], shape: Shape, mode: TxtParagraphMode) -> Vec<bool> {
             .then(|| inside.unwrap_or_else(|| Block::of(&lines[i..], edge)));
         out[i] = match (last, mode) {
             (None, _) => !line.blank(),
+            // In Chinese an entry fits its line, so the next line is something else.
+            (Some(last), _) if line.entry || last.entry && shape.cjk => true,
             (_, TxtParagraphMode::Blank) => false,
             (Some(last), _) if shape.join => {
                 let small = !shape.cjk && line.small() == Some(true);
@@ -260,7 +267,7 @@ fn starts(lines: &[Line], shape: Shape, mode: TxtParagraphMode) -> Vec<bool> {
 /// Byte offsets where paragraphs start, for cutting a text without headings.
 pub(crate) fn paragraph_offsets(text: &str) -> Vec<usize> {
     let cjk = east_asian(text);
-    let lines = lines(text, cjk);
+    let lines = lines(text, cjk, &[]);
     let starts = starts(&lines, shape_of(&lines, cjk, None), TxtParagraphMode::Auto);
     lines
         .iter()
@@ -273,8 +280,17 @@ pub fn paragraphs(text: &str, mode: TxtParagraphMode) -> Vec<String> {
     paragraphs_in(text, mode, None)
 }
 pub fn paragraphs_in(text: &str, mode: TxtParagraphMode, book: Option<Shape>) -> Vec<String> {
+    paragraphs_with(text, mode, book, &[])
+}
+/// `entries` are the offsets of lines that belong to a contents list.
+pub(crate) fn paragraphs_with(
+    text: &str,
+    mode: TxtParagraphMode,
+    book: Option<Shape>,
+    entries: &[usize],
+) -> Vec<String> {
     let cjk = book.map_or_else(|| east_asian(text), |b| b.cjk);
-    let lines = lines(text, cjk);
+    let lines = lines(text, cjk, entries);
     let shape = match mode {
         TxtParagraphMode::Auto => shape_of(&lines, cjk, book),
         _ => Shape {

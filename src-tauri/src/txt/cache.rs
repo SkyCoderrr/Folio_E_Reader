@@ -1,7 +1,6 @@
 use super::{
     anchor::Prepared,
     paragraphs::{Shape, sample, shape},
-    split::Section,
     *,
 };
 use crate::profile::{canonical_future, within};
@@ -121,7 +120,7 @@ impl Database {
         };
         for (i, s) in sections.iter().enumerate() {
             let path = dir.join(page_name(i));
-            let html = page(s, &text, &manifest.lang, mode, book_shape);
+            let html = html::section(s, &text, &manifest.lang, mode, book_shape);
             fs::write(&path, html).map_err(io_error)?;
             manifest.sections.push(TxtSection {
                 index: i as u32,
@@ -254,13 +253,4 @@ impl Database {
             tx.commit().map_err(db_error)
         })
     }
-}
-fn page(section: &Section, text: &str, lang: &str, mode: TxtParagraphMode, book: Shape) -> String {
-    let title = if section.continued {
-        ""
-    } else {
-        &section.title
-    };
-    let body = &text[section.heading_end..section.end];
-    html::render_in(title, body, lang, mode, book)
 }

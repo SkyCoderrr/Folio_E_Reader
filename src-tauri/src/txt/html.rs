@@ -1,4 +1,7 @@
-use super::paragraphs::{Shape, paragraphs_in};
+use super::{
+    paragraphs::{Shape, paragraphs},
+    split::Section,
+};
 use crate::contract::TxtParagraphMode;
 pub fn escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
@@ -15,17 +18,13 @@ pub fn escape(s: &str) -> String {
     out
 }
 pub fn render(title: &str, body: &str, lang: &str, mode: TxtParagraphMode) -> String {
-    page(title, &paragraphs_in(body, mode, None), lang)
+    page(title, &paragraphs(body, mode), lang)
 }
-/// `book` is the shape of the whole text, so short chapters are laid out like the others.
-pub fn render_in(
-    title: &str,
-    body: &str,
-    lang: &str,
-    mode: TxtParagraphMode,
-    book: Shape,
-) -> String {
-    page(title, &paragraphs_in(body, mode, Some(book)), lang)
+/// The page of a section. `book` is the shape of the whole text, so short chapters are laid out
+/// like the others.
+pub fn section(s: &Section, text: &str, lang: &str, mode: TxtParagraphMode, book: Shape) -> String {
+    let title = if s.continued { "" } else { &s.title };
+    page(title, &s.paragraphs(text, mode, book), lang)
 }
 /// An empty title gives no heading: the text continues the section before it.
 fn page(title: &str, paragraphs: &[String], lang: &str) -> String {

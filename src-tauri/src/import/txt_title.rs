@@ -1,7 +1,7 @@
 use crate::txt::decode;
 use std::{fs::File, io::Read, path::Path};
 
-const PAIRS: [(char, char); 7] = [
+const PAIRS: [(char, char); 9] = [
     ('《', '》'),
     ('【', '】'),
     ('[', ']'),
@@ -9,7 +9,15 @@ const PAIRS: [(char, char); 7] = [
     ('〔', '〕'),
     ('(', ')'),
     ('（', '）'),
+    ('「', '」'),
+    ('『', '』'),
 ];
+fn opening(c: char) -> bool {
+    PAIRS.iter().any(|(open, _)| *open == c)
+}
+fn closing(c: char) -> bool {
+    PAIRS.iter().any(|(_, close)| *close == c)
+}
 /// The text inside a leading bracket pair, and what follows it.
 fn leading(text: &str) -> Option<(char, &str, &str)> {
     let first = text.chars().next()?;
@@ -47,9 +55,7 @@ fn name(text: &str) -> Option<String> {
         .filter(|(_, tag, rest)| tag.chars().count() <= 4 && !rest.is_empty())
         .map_or(line, |(_, _, rest)| rest);
     let end = line
-        .find([
-            '》', '】', ']', '［', '[', '（', '(', '【', '《', '，', '；', '。', '|', '｜', '/',
-        ])
+        .find(|c| opening(c) || closing(c) || matches!(c, '，' | '；' | '。' | '|' | '｜' | '/'))
         .unwrap_or(line.len());
     let mut name = String::new();
     // Chinese names hold no spaces, so a space ends them. "J. K. Rowling" goes on.
@@ -91,39 +97,80 @@ fn by_author(stem: &str) -> Option<(&str, &str)> {
         || named && !article && (words.len() > 1 || first.contains('.') || !person.is_ascii());
     (!title.is_empty() && clear).then_some((title, person))
 }
-/// "第二部", "2" or "下册" after a title in 《》 tells the volumes of a series apart.
-fn volume(rest: &str) -> Option<&str> {
-    let word = rest.split([' ', '\u{3000}']).next()?;
-    let word = &word[..word.find(['（', '(', '【', '[']).unwrap_or(word.len())];
-    let numbered = word
-        .strip_prefix('第')
-        .is_some_and(|w| w.ends_with(['部', '卷', '册', '集', '季']));
-    let digits = !word.is_empty() && word.len() < 4 && word.bytes().all(|b| b.is_ascii_digit());
-    let half = [
-        "上", "中", "下", "上册", "中册", "下册", "上部", "中部", "下部", "上卷", "中卷", "下卷",
-    ];
-    (numbered || digits || half.contains(&word)).then_some(word)
-}
 /// Labels that file sites add around a title: 【完结】, （精校版全本）.
 fn label(tag: &str) -> bool {
     [
-        "完结", "完本", "全本", "全集", "精校", "校对", "未删", "番外", "下载", "TXT", "txt",
-        "作者", "完結", "連載", "连载",
+        "完结",
+        "完本",
+        "全本",
+        "全集",
+        "全文",
+        "全书",
+        "完整",
+        "精校",
+        "校对",
+        "未删",
+        "番外",
+        "下载",
+        "电子书",
+        "TXT",
+        "txt",
+        "www",
+        ".com",
+        "作者",
+        "完結",
+        "連載",
+        "连载",
     ]
     .iter()
     .any(|word| tag.contains(word))
 }
-fn clean(stem: &str) -> String {
-    let mut title = stem.trim();
+/// What follows a title in 《》 without labels and the author. It can tell the books of a series
+/// apart: "II绝世唐门", "第二部", "（上）".
+fn addition(mut rest: &str, author: Option<&str>) -> String {
+    let separator = |c: char| c.is_whitespace() || "-_—·.,，".contains(c);
+    let person = |s: &str| author == Some(s.trim().trim_end_matches('著').trim_end());
+    let mut out = String::new();
+    loop {
+        rest = rest.trim_start_matches(separator);
+        if rest.is_empty() || person(rest) {
+            return out;
+        }
+        let bracket = leading(rest);
+        let (part, noise, next) = if let Some((_, tag, next)) = bracket {
+            let whole = rest[..rest.len() - next.len()].trim_end();
+            (whole, label(tag) || person(tag), next)
+        } else {
+            let first = rest.chars().next().map_or(0, char::len_utf8);
+            let end = rest[first..]
+                .find(|c| opening(c) || c.is_whitespace() || c == '_')
+                .map_or(rest.len(), |i| first + i);
+            let word = &rest[..end];
+            // The extra chapters of a book can be a file of their own.
+            let noise = label(word) && !word.starts_with("番外") || person(word);
+            (word, noise, &rest[end..])
+        };
+        if !noise {
+            if bracket.is_none() {
+                out.push(' ');
+            }
+            out.push_str(part);
+        }
+        rest = next;
+    }
+}
+fn clean(stem: &str, author: Option<&str>) -> String {
+    // Cutting "三体（作者：刘慈欣）" at the author leaves an open bracket.
+    let mut title = stem.trim_end_matches(|c: char| c.is_whitespace() || opening(c));
     if let Some(open) = title.find('《')
         && let Some((_, inner, rest)) = leading(&title[open..])
         && !inner.trim().is_empty()
         && !rest.contains('《')
         && !rest.starts_with(['的', '与', '和', '有', '读', '之'])
     {
-        let inner = inner.trim();
-        return volume(rest).map_or_else(|| inner.to_owned(), |v| format!("{inner} {v}"));
+        return format!("{}{}", inner.trim(), addition(rest, author));
     }
+    title = title.trim();
     while let Some((open, inner, rest)) = leading(title) {
         if rest.is_empty() {
             // Brackets around the whole name.
@@ -179,14 +226,15 @@ pub fn read(path: &Path, stem: &str) -> (String, Option<String>) {
             None => (stem, None, None),
         },
     };
-    let title = clean(title);
+    let author = in_stem.or(in_text).or(by);
+    let title = clean(title, author.as_deref());
     (
         if title.is_empty() {
             stem.to_owned()
         } else {
             title
         },
-        in_stem.or(in_text).or(by),
+        author,
     )
 }
 
@@ -224,6 +272,28 @@ mod tests {
             ("[三体]", "三体", None),
             ("三体（英文版）", "三体（英文版）", None),
             ("三体 作者：刘慈欣（完结）", "三体", Some("刘慈欣")),
+            ("三体（作者：刘慈欣）", "三体", Some("刘慈欣")),
+            ("三体(作者:刘慈欣)", "三体", Some("刘慈欣")),
+            ("三体 [作者：刘慈欣]", "三体", Some("刘慈欣")),
+            ("三体【作者：刘慈欣】（完结）", "三体", Some("刘慈欣")),
+            ("《三体》（作者：刘慈欣）", "三体", Some("刘慈欣")),
+            ("《三体》（精校版）作者：刘慈欣", "三体", Some("刘慈欣")),
+            // What follows 》 can tell the books of a series apart.
+            ("《斗罗大陆》II绝世唐门", "斗罗大陆 II绝世唐门", None),
+            (
+                "《斗罗大陆》III龙王传说（精校版）TXT全集",
+                "斗罗大陆 III龙王传说",
+                None,
+            ),
+            ("《盗墓笔记》1七星鲁王宫", "盗墓笔记 1七星鲁王宫", None),
+            ("《三体》第二部 黑暗森林", "三体 第二部 黑暗森林", None),
+            ("《三体》2", "三体 2", None),
+            ("《三体》1-3", "三体 1-3", None),
+            ("《三体》番外", "三体 番外", None),
+            ("〔精校〕《红楼梦》（上）", "红楼梦（上）", None),
+            ("《三体》（精校版）(下)", "三体(下)", None),
+            ("《三体》_完结", "三体", None),
+            ("《三体》（", "三体", None),
             ("Stand by Me", "Stand by Me", None),
             ("Step by Step", "Step by Step", None),
             ("House by the Lake", "House by the Lake", None),
@@ -252,10 +322,23 @@ mod tests {
             ("作者：（英） J. K. Rowling\n", Some("J. K. Rowling")),
             ("作者：不详\n整理：某人\n作者：王小明\n", Some("王小明")),
             ("作者：刘慈欣 类型：科幻\n", Some("刘慈欣")),
+            ("《三体》（作者：刘慈欣）\n正文", Some("刘慈欣")),
+            ("三体(作者:刘慈欣)\n正文", Some("刘慈欣")),
             ("作者：佚名\n正文", None),
             ("Title: Emma\nAuthor: Jane Austen\n", Some("Jane Austen")),
         ] {
             assert_eq!(author_in(text.as_bytes()).as_deref(), expected, "{text}");
+        }
+        // The author's name after the title is no part of it.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("book.txt");
+        std::fs::write(&path, "作者：刘慈欣\n正文").unwrap();
+        for stem in [
+            "《三体》刘慈欣著",
+            "《三体》 - 刘慈欣",
+            "《三体》（刘慈欣）",
+        ] {
+            assert_eq!(read(&path, stem), ("三体".into(), Some("刘慈欣".into())));
         }
         let long = format!("作者：王小明\n{}", "二愣子睁大着双眼。\n".repeat(400));
         // One damaged byte, and a file that stops in the middle of a character.

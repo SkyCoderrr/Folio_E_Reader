@@ -1,6 +1,7 @@
-use super::paragraphs::{paragraph_offsets, source_lines};
+use super::paragraphs::{Shape, paragraph_offsets, paragraphs_with, source_lines, wide};
 use crate::{contract::*, db::invalid};
 use fancy_regex::Regex;
+use std::{collections::HashMap, ops::Range};
 pub struct Section {
     pub title: String,
     pub start: usize,
@@ -10,6 +11,20 @@ pub struct Section {
     pub heading_end: usize,
     /// A further piece of the chapter before it, which was too long for one document.
     pub continued: bool,
+    /// Where the lines of a contents list start in this section. They are never joined.
+    entries: Vec<usize>,
+}
+impl Section {
+    /// The paragraphs under the heading. `book` is the shape of the whole text.
+    pub fn paragraphs(&self, text: &str, mode: TxtParagraphMode, book: Shape) -> Vec<String> {
+        let entries: Vec<usize> = self
+            .entries
+            .iter()
+            .map(|at| at - self.heading_end)
+            .collect();
+        let body = &text[self.heading_end..self.end];
+        paragraphs_with(body, mode, Some(book), &entries)
+    }
 }
 pub fn regex(pattern: &str, max: u32) -> Result<Regex, AppError> {
     if !(4..=100).contains(&max) {
@@ -50,53 +65,96 @@ fn key(title: &str) -> String {
     }
     key
 }
-/// Whether two titles name one chapter: equal, or one adds a name to the same number.
-fn same(a: &str, b: &str) -> bool {
-    let (short, long) = if a.len() <= b.len() { (a, b) } else { (b, a) };
+/// Whether `short` can stand for `long`: nothing is missing, or only what follows the number.
+fn stands_for(short: &str, long: &str) -> bool {
     let word = |c: char| c.is_ascii_alphanumeric();
     long.strip_prefix(short)
         .is_some_and(|rest| !short.is_empty() && !(short.ends_with(word) && rest.starts_with(word)))
 }
+/// Whether two titles name one chapter: equal, or one adds a name to the same number.
+fn same(a: &str, b: &str) -> bool {
+    stands_for(a, b) || stands_for(b, a)
+}
+/// Finds the headings that name the same chapter. A long web novel has tens of thousands, too
+/// many to compare each with all others.
+struct Titles<'a> {
+    at: HashMap<&'a str, Vec<usize>>,
+    sorted: Vec<&'a str>,
+}
+impl<'a> Titles<'a> {
+    fn new(keys: &'a [String]) -> Self {
+        let mut at: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (i, key) in keys.iter().enumerate() {
+            at.entry(key).or_default().push(i);
+        }
+        let mut sorted: Vec<&str> = at.keys().copied().collect();
+        sorted.sort_unstable();
+        Self { at, sorted }
+    }
+    /// Whether a heading in `range` names the same chapter as `title`.
+    fn any(&self, title: &str, range: Range<usize>) -> bool {
+        let inside = |key: &str| {
+            self.at.get(key).is_some_and(|at| {
+                at.get(at.partition_point(|i| *i < range.start))
+                    .is_some_and(|i| *i < range.end)
+            })
+        };
+        let from = self.sorted.partition_point(|key| *key < title);
+        title
+            .char_indices()
+            .map(|(end, _)| &title[..end])
+            .any(|short| stands_for(short, title) && inside(short))
+            || self.sorted[from..]
+                .iter()
+                .take_while(|key| key.starts_with(title))
+                .any(|key| stands_for(title, key) && inside(key))
+    }
+}
 /// Drops the entries of a contents list, which look like headings with next to no text under
-/// them, and joins a heading that is printed twice.
-fn tidy(text: &str, mut headings: Vec<Heading>) -> Vec<Heading> {
+/// them, and joins a heading that is printed twice. Also gives where the dropped entries start.
+fn tidy(text: &str, mut headings: Vec<Heading>) -> (Vec<Heading>, Vec<usize>) {
     let keys: Vec<String> = headings.iter().map(|h| key(&h.title)).collect();
+    let titles = Titles::new(&keys);
     let under = |i: usize| {
         let end = headings.get(i + 1).map_or(text.len(), |next| next.start);
-        source_lines(&text[headings[i].body..end]).filter(|(_, line, _)| !line.trim().is_empty())
+        source_lines(&text[headings[i].body..end])
+            .map(|(_, line, _)| line.trim())
+            .filter(|line| !line.is_empty())
+    };
+    // A volume name or an entry too long for a heading may stand between two entries. That is a
+    // few short lines. A chapter can be a few lines too, but they hold more text.
+    let bare = |i: usize| {
+        const LINES: usize = 3;
+        const COLUMNS: usize = 160;
+        let columns = |line: &str| -> usize {
+            let chars = line.chars().take(COLUMNS + 1);
+            chars.map(|c| 1 + usize::from(wide(c))).sum()
+        };
+        let mut lines = under(i);
+        lines.by_ref().take(LINES).map(columns).sum::<usize>() <= COLUMNS && lines.next().is_none()
     };
     let mut keep = vec![true; headings.len()];
     let mut i = 0;
     while i < headings.len() {
-        // A list ends where text starts, or where a chapter of it comes back. A volume name or
-        // an entry too long for a heading may stand between two entries.
+        // A list ends where text starts, or where a chapter of it comes back.
         let mut end = i + 1;
-        while end < headings.len()
-            && under(end - 1).take(4).count() < 4
-            && !keys[i..end].iter().any(|k| same(k, &keys[end]))
-        {
+        while end < headings.len() && bare(end - 1) && !titles.any(&keys[end], i..end) {
             end += 1;
         }
-        // Chapters come back in the order of the list, so each search starts at the last hit.
-        let later = &keys[end..];
-        let mut hit = 0;
-        let back = keys[i..end]
-            .iter()
-            .filter(|title| {
-                let found = later[hit..]
-                    .iter()
-                    .position(|k| same(k, title))
-                    .map(|p| p + hit)
-                    .or_else(|| later[..hit].iter().position(|k| same(k, title)));
-                hit = found.map_or(hit, |p| p + 1);
-                found.is_some()
-            })
-            .count();
-        if end >= i + 3 && back * 2 > end - i {
-            keep[i..end].fill(false);
+        if end >= i + 3 {
+            let again = |key: &&String| titles.any(key, end..keys.len());
+            if keys[i..end].iter().filter(again).count() * 2 > end - i {
+                keep[i..end].fill(false);
+            }
         }
         i = end;
     }
+    let entries = headings
+        .iter()
+        .zip(&keep)
+        .filter(|(_, keep)| !**keep)
+        .map(|(h, _)| h.start)
+        .collect();
     let empty = |i: usize| i + 1 < headings.len() && under(i).next().is_none();
     let twice: Vec<bool> = (0..headings.len())
         .map(|i| keep[i] && empty(i) && keep[i + 1] && same(&keys[i], &keys[i + 1]))
@@ -114,7 +172,7 @@ fn tidy(text: &str, mut headings: Vec<Heading>) -> Vec<Heading> {
     }
     let mut keep = keep.into_iter();
     headings.retain(|_| keep.next() == Some(true));
-    headings
+    (headings, entries)
 }
 /// Where to cut `text[start..end]` into pieces of about `target` UTF-16 units: where a paragraph
 /// starts, else at a line start, and inside a line only when that line alone is far too long.
@@ -173,7 +231,7 @@ pub fn split(text: &str, pattern: &str, max: u32, chunk: u32) -> Result<Vec<Sect
             });
         }
     }
-    let mut headings = tidy(text, headings);
+    let (mut headings, entries) = tidy(text, headings);
     let chunk = chunk.max(1) as usize;
     let mut paragraphs = None;
     let mut starts = Vec::new();
@@ -233,6 +291,7 @@ pub fn split(text: &str, pattern: &str, max: u32, chunk: u32) -> Result<Vec<Sect
         .collect();
     for ((start, heading_end, title, continued), end) in starts.into_iter().zip(ends) {
         let chars = text[start..end].encode_utf16().count() as u64;
+        let at = |place: usize| entries.partition_point(|entry| *entry < place);
         result.push(Section {
             title,
             start,
@@ -241,6 +300,7 @@ pub fn split(text: &str, pattern: &str, max: u32, chunk: u32) -> Result<Vec<Sect
             chars,
             heading_end,
             continued,
+            entries: entries[at(heading_end)..at(end)].to_vec(),
         });
         global += chars;
     }

@@ -2,7 +2,7 @@
 //! generator). A locator counts characters as the page shows them, which is not quite the source:
 //! indents and line ends are gone. So a place is first found in the source, then in the new pages.
 use super::{
-    paragraphs::{Shape, paragraphs_in, source_lines},
+    paragraphs::{Shape, source_lines},
     split::Section,
 };
 use crate::contract::{Locator, TxtParagraphMode};
@@ -98,8 +98,7 @@ impl Prepared<'_> {
             page.push_str(&section.title);
         }
         let title = page.len();
-        let body = &self.text[section.heading_end..section.end];
-        page.extend(paragraphs_in(body, self.mode, Some(self.shape)));
+        page.extend(section.paragraphs(self.text, self.mode, self.shape));
         // Pages keep every character that is not a space, so counting those finds the place.
         let at = if byte < section.heading_end {
             0

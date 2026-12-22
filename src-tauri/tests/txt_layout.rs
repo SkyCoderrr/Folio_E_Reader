@@ -176,6 +176,10 @@ fn default_pattern_knows_the_common_headings() {
         "Prologue",
         "PROLOGUE",
         "Epilogue",
+        "第三回四海千山皆拱伏，九幽十類盡除名",
+        "第八章你是谁？",
+        "第八章听雨",
+        "第九章他说“好”",
     ] {
         assert!(found(heading), "missed {heading}");
     }
@@ -190,6 +194,13 @@ fn default_pattern_knows_the_common_headings() {
         "后记得给我打电话",
         "Part I played in it",
         "Book One of the series",
+        "第一回见到他，他就笑了！",
+        "第一回听说这种事！",
+        "第一回他来的时候，我没在？",
+        "第一章我已经看完了，你呢？",
+        "第一章我已经看完了，你呢？”",
+        "第二回去的时候下着雨",
+        "第三话说得不错",
     ] {
         assert!(!found(prose), "wrongly took {prose}");
     }
@@ -224,6 +235,77 @@ fn contents_list_folds_into_the_preface() {
     // Chapters that really are empty stay.
     let text = "第1章 a\n第2章 b\n第3章 c\n第4章 d\n正文";
     assert_eq!(titles(text).len(), 4);
+}
+#[test]
+fn short_chapters_of_several_volumes_are_not_a_contents_list() {
+    let long = NOVEL.replace('\n', "").repeat(6) + "\n";
+    let prose = GUTENBERG.replace('\n', " ").repeat(4) + "\n";
+    for lines in 1..=4 {
+        let mut chinese = String::new();
+        let mut english = String::new();
+        for volume in ["一", "二", "三"] {
+            chinese += &format!("第{volume}卷\n");
+            for chapter in ["一", "二", "三", "四", "五"] {
+                chinese += &format!("第{chapter}章\n{}", long.repeat(lines));
+            }
+        }
+        for part in ["ONE", "TWO"] {
+            english += &format!("PART {part}\n\n");
+            for chapter in 1..=3 {
+                english += &format!("Chapter {chapter}\n\n{}\n", prose.repeat(lines));
+            }
+        }
+        assert_eq!(titles(&chinese).len(), 18, "{lines} lines");
+        assert_eq!(titles(&english).len(), 8, "{lines} lines");
+        assert_eq!(titles(&english)[1], "Chapter 1");
+    }
+}
+#[test]
+fn a_folded_contents_list_keeps_its_lines() {
+    let names = [
+        "宴桃園豪傑三結義，斬黃巾英雄首立功",
+        "張翼德怒鞭督郵，何國舅謀誅宦豎",
+        "議溫明董卓叱丁原，饋金珠李肅說呂布",
+        "廢漢帝陳留踐位，謀董賊孟德獻刀",
+        "發矯詔諸鎮應曹公，破關兵三英戰呂布",
+        "焚金闕董卓行兇，匿玉璽孫堅背約",
+    ];
+    let heading = |i: usize| format!("第{}回：{}\n", i + 1, names[i % 6]);
+    let list: String = (0..30).map(heading).collect();
+    let long =
+        "話說天下大勢，分久必合，合久必分，這一段說的是戰國以後歷代興亡的故事，讀來令人感歎不已";
+    let line = NOVEL.replace('\n', "") + "\n";
+    let wrapped: String = NOVEL.lines().map(|l| wrap(l, 20)).collect();
+    for body in [line.repeat(8), wrapped.repeat(8)] {
+        let chapters: String = (0..30).map(|i| heading(i) + &body).collect();
+        let text = format!("三國演義\n目錄\n{list}{long}\n{chapters}");
+        let sections = split(&text, &pattern(), 40, 10_000).unwrap();
+        assert_eq!(sections.len(), 31);
+        let shape = shape(&text);
+        let preface: Vec<_> = sections[0]
+            .paragraphs(&text, TxtParagraphMode::Auto, shape)
+            .into_iter()
+            .filter(|p| !p.is_empty())
+            .collect();
+        let mut expected = vec!["三國演義".to_string(), "目錄".into()];
+        expected.extend(list.lines().map(String::from));
+        expected.push(long.into());
+        assert_eq!(preface, expected);
+    }
+}
+#[test]
+#[ignore = "performance benchmark; run with --release --ignored --nocapture"]
+fn benchmark_split_10000_chapters() {
+    let list: String = (1..=10_000).map(|i| format!("第{i}章 起点{i}\n")).collect();
+    let body: String = (1..=10_000)
+        .map(|i| format!("第{i}章 起点{i}\n{NOVEL}"))
+        .collect();
+    for text in [body.clone(), format!("书名\n目录\n{list}\n{body}")] {
+        let start = std::time::Instant::now();
+        let sections = split(&text, &pattern(), 40, 10_000).unwrap();
+        println!("{} sections: {:?}", sections.len(), start.elapsed());
+        assert!(sections.len() >= 10_000);
+    }
 }
 #[test]
 fn heading_printed_twice_is_one_chapter() {
