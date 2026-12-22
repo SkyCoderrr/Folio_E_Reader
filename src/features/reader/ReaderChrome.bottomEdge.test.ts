@@ -38,11 +38,13 @@ describe('reader frame bottom edge (fb3: no strip below the text)', () => {
   it('the frame is exactly the viewport and the reading area fills it to the bottom', () => {
     const frame = rule('.frame');
     expect(frame.height).toBe('100dvh');
-    expect(frame.overflow).toBe('hidden');
+    // clip, not hidden: opening Contents in a narrow window scrolled a hidden box by 14 px for good.
+    expect(frame.overflow).toBe('clip');
     expect(frame.background).toBe('var(--page-bg)');
     const reading = rule('.reading');
     expect(reading.position).toBe('absolute');
     expect(reading.inset).toBe('0');
+    expect(reading.overflow).toBe('clip');
     expect(reading.background).toBe('var(--page-bg)');
     for (const r of [frame, reading]) {
       for (const k of [

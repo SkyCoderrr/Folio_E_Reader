@@ -8,7 +8,7 @@
   position: relative;
   width: 100%;
   height: 100dvh;
-  overflow: hidden;
+  overflow: clip;
   background: var(--page-bg);
   color: var(--page-text);
 }
@@ -16,7 +16,8 @@
 .reading {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  /* Not hidden: a hidden box can still be scrolled by focus or scrollIntoView, and nothing scrolls it back. */
+  overflow: clip;
   background: var(--page-bg);
   color: var(--page-text);
 }
