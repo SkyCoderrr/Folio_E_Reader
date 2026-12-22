@@ -180,10 +180,16 @@
 /* Save and Cancel stay in view while the look is edited below them. */
 .themes[data-editing] {
   position: sticky;
-  top: 0;
+  top: calc(1px - var(--space-6)); /* over the pane's own padding, to the line at its edge */
   z-index: 1;
-  padding-block: var(--space-2);
+  /* as wide as a focus ring around a control that passes under it */
+  margin-inline: calc(var(--space-1) * -1);
+  padding: var(--space-2) var(--space-1);
   background: var(--surface-0);
+}
+/* A control reached with Tab stops below the bar, not under it. */
+.themes[data-editing] ~ * :is(input, button) {
+  scroll-margin-top: 64px;
 }
 .colours {
   display: flex;
@@ -419,6 +425,9 @@
   }
   .pane {
     padding: var(--space-5) var(--space-4);
+  }
+  .themes[data-editing] {
+    top: calc(var(--space-5) * -1);
   }
   .paneInner {
     gap: var(--space-5);
