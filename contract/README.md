@@ -62,7 +62,7 @@ Statuses: **stable**, **provisional** (may change after ADR-003), **temporary**,
 
 | M | Commands | Events |
 | --- | --- | --- |
-| **M0** | `app_info`, `app_quit`, `window_get_state`, `window_minimize`, `window_toggle_maximize`, `window_start_drag`, `window_start_resize`ᵖ, `window_set_caption_rects`ᵖ, `window_show_system_menu`, `open_external_url`, `app_take_open_files` | `app://close-requested`, `app://open-files`, `window://state-changed`, `window://caption-state`ᵖ |
+| **M0** | `app_info`, `app_quit`, `window_get_state`, `window_minimize`, `window_toggle_maximize`, `window_start_drag`, `window_start_resize`ᵖ, `window_set_caption_rects`ᵖ, `window_show_system_menu`, `window_set_background`, `open_external_url`, `app_take_open_files` | `app://close-requested`, `app://open-files`, `window://state-changed`, `window://caption-state`ᵖ |
 | **M1** | `window_set_fullscreen`, `kv_get`ᵗ, `kv_set`ᵗ | — |
 | **M2** | `settings_get`, `settings_patch`, `settings_set`, `fonts_list` | `settings://changed` (declared now; first emitted by M7 commands) |
 | **M3** | `dialog_pick_books`, `library_import`, `library_list`, `book_get`, `library_remove`, `book_open`, `position_get`, `position_save`, `book_set_finished` | `import://item`, `import://done`, `library://changed` |
@@ -71,7 +71,7 @@ Statuses: **stable**, **provisional** (may change after ADR-003), **temporary**,
 | M7 | `boss_get_status`, `boss_set_shortcut`, `boss_set_enabled` (stable: R lane may start after M0.1), `dialog_pick_folder`ᵈ, `library_set_folder`ᵈ | `boss://hidden`, `boss://shown`, `boss://register-failed`, `tray://open-library`, `tray://open-settings` |
 | M8 | `stats_session_save`, `stats_query`, `book_set_total_chars`, `book_set_section_chars` | — |
 
-ᵖ provisional · ᵗ temporary · ᵈ draft. Counts: M0 11, M1 3, M2 4, M3 9 (**27 M0–M3**), M4 3, M5 5, M7 5, M8 4 (**44 total, all with examples**). Events: 13.
+ᵖ provisional · ᵗ temporary · ᵈ draft. Counts: M0 12, M1 3, M2 4, M3 9 (**28 M0–M3**), M4 3, M5 5, M7 5, M8 4 (**45 total, all with examples**). Events: 13.
 
 ## Decisions (where the PRD was silent or ambiguous)
 
@@ -132,7 +132,9 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 - Owner-authorised G8/G9: book_open returns file-hash-bound EPUB section/fragment measurements and a per-book stats seed. book_set_section_chars persists complete or partial measurements; DB migration 003 adds the cache. Settings schema remains 1.
 
 ### 0.10.0 - 2026-12-22
-- Owner-authorised for the reader overhaul. New commands: `open_external_url`, `window_show_system_menu`, `app_take_open_files`, `book_set_finished` (44 commands). New events: `app://open-files`, `library://changed` (13 events). New reader actions: `search.open`, `history.back`, `history.forward`, `position.goto` (38 ids).
+- Owner-authorised for the reader overhaul. New commands: `open_external_url`, `window_show_system_menu`, `app_take_open_files`, `book_set_finished`, `window_set_background` (45 commands). New events: `app://open-files`, `library://changed` (13 events). New reader actions: `search.open`, `history.back`, `history.forward`, `position.goto` (38 ids).
 - Behaviour change: a book is finished if and only if `finishedAt` is not null. `position_save` sets it only when progress crosses 0.995 and clears it when reading resumes below 0.95 (decision 22).
+- `library_remove` deletes only book files that Folio made itself, and lists the others in the new `keptFiles`. A folder move leaves them in place.
 - The single-instance handoff also carries `.epub`/`.txt` paths. No new error codes. Settings schema stays 1.
+- `stats_query` books carry `charsLeft`, the text after the saved position; time left no longer mixes `progress` with `totalChars`.
 - TXT: `TxtSection.continued` (present only when true), four more `TxtEncoding` values (`euc-jp`, `windows-1251`, `koi8-r`, `windows-1250`), `detectedEncoding` is what Auto picks even while an encoding is forced, `lang` can be `ja`, `ko`, `ru` or `und`. `txt_prepare` moves saved positions, bookmarks and read marks to newly prepared pages, so read them after it. A new binary file named `.txt` fails at import with `TXT_DECODE_FAILED`. New default `txt.chapterRegex`; a settings file that still holds the old default gets the new one on load. DB schema 4 (migration 004, book_prefs rebuilt with its rows).

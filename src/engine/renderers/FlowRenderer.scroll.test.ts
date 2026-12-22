@@ -9,6 +9,10 @@ const state = vi.hoisted(() => ({
   mounted: new Set([0, 1]),
   reduced: false,
   doc: null as Document | null,
+  /** Sections whose height is only an estimate, and the real height each gets once it is loaded. */
+  estimated: new Map<number, number>(),
+  hooks: null as unknown as { onLayoutChanged(): void },
+  layout: null as unknown as { setContentHeight(i: number, px: number, measured: boolean): boolean },
 }));
 // Real navigation + animation + pixel writer, with deterministic mounted section geometry.
 vi.mock('./flow/flowSlots', async () => {
@@ -19,7 +23,10 @@ vi.mock('./flow/flowSlots', async () => {
       layout = new SlotLayout(3, { padTop: 0, padBottom: 0, separatorPx: 0 }, 2000);
       textAnchor = null;
       stats = {};
-      constructor(host: HTMLElement) {
+      constructor(host: HTMLElement, _book: unknown, _style: unknown, hooks: typeof state.hooks) {
+        state.hooks = hooks;
+        state.layout = this.layout;
+        for (const i of [0, 1, 2]) this.layout.setContentHeight(i, state.estimated.has(i) ? 70 : 2000, !state.estimated.has(i));
         Object.defineProperties(this.scroller, {
           clientWidth: { value: 1000 },
           clientHeight: { value: 800 },
@@ -32,6 +39,8 @@ vi.mock('./flow/flowSlots', async () => {
       }
       ensureMounted(index: number) {
         state.mounted.add(index);
+        const height = state.estimated.get(index);
+        if (height) this.layout.setContentHeight(index, height, true);
         return Promise.resolve(this.frameAt(index));
       }
       reconcile() {}
@@ -63,6 +72,7 @@ beforeEach(async () => {
   state.reduced = false;
   state.doc = null;
   state.mounted = new Set([0, 1]);
+  state.estimated.clear();
   vi.useFakeTimers();
   vi.spyOn(performance, 'now').mockImplementation(() => time);
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
@@ -174,6 +184,39 @@ it('N1: the bottom tolerates the fractional device-pixel scrollTop of a scaled d
   expect(renderer.isAtEnd()).toBe(true);
   renderer.setScrollTop(5198);
   expect(renderer.isAtEnd()).toBe(false);
+});
+
+it('the end of the book is not told from estimated heights, and is reported once they are real', () => {
+  const seen: number[] = [];
+  renderer.on('relocate', ({ locator }) => seen.push(locator.progress));
+  const loaded = (height: number) => {
+    state.layout.setContentHeight(2, height, true);
+    state.hooks.onLayoutChanged();
+    vi.advanceTimersByTime(1000);
+  };
+  state.layout.setContentHeight(2, 70, false); // a picture still to be loaded
+  renderer.scrollElement!.scrollTop = 3400;
+  renderer.scrollElement!.dispatchEvent(new Event('scroll'));
+  vi.advanceTimersByTime(1000);
+  expect(renderer.isAtEnd()).toBe(false);
+  loaded(700);
+  expect([renderer.isAtEnd(), seen]).toEqual([false, []]);
+  loaded(200);
+  expect([renderer.isAtEnd(), seen]).toEqual([true, [1]]);
+});
+
+it('going to the end first loads what shares the last screen', async () => {
+  state.estimated.set(1, 700).set(2, 200);
+  state.mounted = new Set([0]);
+  const r = new FlowRenderer();
+  const host = document.createElement('div');
+  document.body.append(host);
+  await r.mount(host, { sections: [{ size: 1 }, { size: 1 }, { size: 1 }] } as BookSource, compileStyle(DEFAULT_READING_STYLE), {
+    sectionIndex: 1, cfi: null, charOffset: 0, globalCharOffset: null, progress: 1, snippet: '',
+  });
+  expect(r.getScrollTop()).toBe(2000 + 700 + 200 - 800);
+  expect(r.isAtEnd()).toBe(true);
+  r.destroy();
 });
 
 it('animates a mounted section edge within two viewports', async () => {

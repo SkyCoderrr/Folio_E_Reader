@@ -38,3 +38,8 @@ commands.allow = ["app_take_open_files"]
 identifier = "allow-book-set-finished"
 description = "Mark a book as finished or not finished."
 commands.allow = ["book_set_finished"]
+
+[[permission]]
+identifier = "allow-window-set-background"
+description = "Set the colour of the native window parts."
+commands.allow = ["window_set_background"]

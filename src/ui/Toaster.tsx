@@ -15,6 +15,9 @@ export function Toaster() {
           '--normal-bg': 'var(--surface-2)',
           '--normal-text': 'var(--text-1)',
           '--normal-border': 'var(--border-strong)',
+          // The close button under the pointer. It overlaps the page, so its fill is opaque.
+          '--normal-bg-hover': 'var(--surface-1)',
+          '--normal-border-hover': 'var(--quiet-mark)',
           '--gray11': 'var(--text-2)', // the spinner of a running import
           fontFamily: 'var(--font-ui)',
         } as CSSProperties

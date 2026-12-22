@@ -1,7 +1,7 @@
 import type { EpubSectionChars } from '@contract/types';
 import type { BookSource } from './BookSource';
 import { readSection } from './readSection';
-import { buildSectionText } from '../renderers/flow/sectionText';
+import { buildSectionText, sectionString } from '../renderers/flow/sectionText';
 import { planTocAnchors, readTocOffsets } from '../../features/toc/tocOffsets';
 
 /** Reuse successful measurements; only missing sections are read. Partial success is durable. */
@@ -29,7 +29,8 @@ export async function measureEpubSections(
       const doc = await readSection(source, i);
       if (cancelled()) return null;
       const text = buildSectionText(doc);
-      sectionChars[i] = text.total;
+      // White space around a picture is no text (sectionWeights).
+      sectionChars[i] = /\S/.test(sectionString(text)) ? text.total : 0;
       readTocOffsets(anchors, i, doc, text, offsets);
     } catch (e) {
       if (cancelled()) return null;

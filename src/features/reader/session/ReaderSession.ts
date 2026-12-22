@@ -8,7 +8,7 @@
  * Rules that need no session live beside it: jumpHistory (the way back), places (naming and finding
  * a place), readerSearch (search in the book), bookmarksInView, chapterBounds (Home and End),
  * arrivalCue (the tick beside the line of a jump), timeLeft, screens (how much a screen holds),
- * endOfBook, openFailure, settle, frameWatch.
+ * endOfBook, openFailure, settle, frameWatch, newPages (a TXT place on pages made anew).
  */
 import { convertFileSrc } from '@tauri-apps/api/core';
 import type { ActionId, Bookmark, BookOpenResult, BookRecord, EpubSectionChars, ErrorCode, Locator, Settings, TxtManifest, TxtPrefsPatch } from '@contract/types';
@@ -19,9 +19,10 @@ import type { BookSource, TocItem } from '../../../engine/book/BookSource';
 import { createLocatorBridge, PositionPersistence } from '../../../engine/locator';
 import { chooseRenderer, createRenderer, type ScrollRenderer } from '../../../engine/renderers/createRenderer';
 import type { GoToTarget, LoadEvent, RelocateReason } from '../../../engine/renderers/Renderer';
-import { isBookEnd } from '../../../engine/renderers/flow/flowAnchor';
+import { isBookEnd, withoutFalseEnd } from '../../../engine/renderers/flow/flowAnchor';
+import { sectionWeights } from '../../../engine/renderers/flow/flowMath';
 import { measureEpubSections } from '../../../engine/book/epubMeasurements';
-import { searchMarks, type SearchHit } from '../../../engine/search';
+import { searchMarks, type SearchHit, type TextPoint } from '../../../engine/search';
 import { compileStyle } from '../../../engine/style/compileStyle';
 import { installKeyRouter, isActivationKey, keyOwner } from '../../../engine/input/keyRouter';
 import type { Scope } from '../../../engine/input/keymap';
@@ -37,32 +38,35 @@ import { useSettings, loadSettings, flushSettings } from '../../../state/setting
 import { notifySettingsError } from '../../../state/settingsNotice';
 import { overlays } from '../../../state/overlayStore';
 import { windowState } from '../../../ui/useWindowState';
-import type { SearchController } from '../../search/searchController';
+import type { BookSearch } from '../../search/searchController';
 import { hitInView, showHit } from '../../search/showHit';
 import { prepareTxtPreferences } from '../../txt/txtSettings';
 import {
   buildTocSpans,
   chapterKeyFor,
   classifyToc,
+  tocLabelAt,
   tocOrdinal,
   txtChapterKey,
   type TocBookInfo,
   type TocReading,
   type TocSpan,
 } from '../../toc/tocModel';
+import { ReferenceShelf } from '../../passages/reference';
 import { TWO_PAGES_TURN } from '../../settings/layoutCopy';
 import { contentsAnchors } from '../../toc/tocOffsets';
 import { ChapterMemory, type ChapterReadApi } from '../../toc/chapterMemory';
 import { sidebarModeFor } from '../../toc/sidebarMode';
 import { sectionChapterLabels } from '../ReaderFooter.labels';
 import { ArrivalCue, sameCue, type Cue } from './arrivalCue';
-import { bookmarksInView } from './bookmarksInView';
+import { bookmarksInView, samePlace } from './bookmarksInView';
 import { EndOfBook } from './endOfBook';
 import { watchFrames } from './frameWatch';
 import { closedHistories, JumpHistory, type JumpHistoryView } from './jumpHistory';
+import { placeOnNewPages } from './newPages';
 import { openFailureCopy } from './openFailure';
 import { chapterAt, locatorAt, positionAt, progressOf } from './places';
-import { ReaderSearch } from './readerSearch';
+import { ReaderSearch, type SearchScope } from './readerSearch';
 import { isCjk, screenChars } from './screens';
 import { chapterBounds } from './chapterBounds';
 import { settleWithin } from './settle';
@@ -112,7 +116,7 @@ export interface ReaderState {
    */
   sidebar: { open: boolean; animate: boolean; tab: SidebarTab; focus: number; field: number };
   /** The search in this book; null until it is first opened. It lives on while the sidebar is closed. */
-  search: SearchController | null;
+  search: BookSearch | null;
   appearance: { open: boolean; byKey: boolean };
   pinned: boolean;
   /** The Go to popover (Ctrl+G, or a click on the percentage). */
@@ -145,6 +149,10 @@ const chapterReadApi: ChapterReadApi = {
 
 const sameMarks = (a: readonly Mark[], b: readonly Mark[]) =>
   a.length === b.length && a.every((m, i) => m.id === b[i]!.id && m.left === b[i]!.left && m.top === b[i]!.top);
+/** What changes when the backend moves a place of a TXT to new pages. */
+const PLACE = ['sectionIndex', 'charOffset', 'globalCharOffset', 'snippet'] as const;
+/** What a bookmark shows of its line. */
+const bookmarkSnippet = (at: Locator) => Array.from(at.snippet).slice(0, 60).join('');
 /** The sessions that are running: an Undo can outlive the one that offered it. */
 const running = new Set<ReaderSession>();
 
@@ -156,6 +164,8 @@ const sameEstimates = (a: TimeLeft, b: TimeLeft) => a.chapter === b.chapter && a
 
 export class ReaderSession {
   readonly book: BookRecord;
+  /** The passage kept beside the page. */
+  readonly reference = new ReferenceShelf(() => this.openReference());
   #cb: ReaderSessionCallbacks;
   #openedData?: BookOpenResult;
   #host: HTMLElement;
@@ -174,7 +184,7 @@ export class ReaderSession {
   #auto: AutoScroller | null = null;
   #source: BookSource | null = null;
   #manifest: TxtManifest | null = null;
-  /** Stable body-text progress weights: cached/measured EPUB chars, or TXT manifest chars. */
+  /** Body text per section, the basis of the progress weights: cached/measured EPUB chars, or TXT manifest chars. */
   #sectionChars: number[] | null = null;
   #tocBook: TocBookInfo | null = null;
   #persistence: PositionPersistence | null = null;
@@ -185,7 +195,7 @@ export class ReaderSession {
   #history: JumpHistory;
   #search: ReaderSearch;
   /** The last place the renderer was sent to: whether it got there, and whether the reader moved on. */
-  #trip: { arrived: boolean; left: boolean; quiet: boolean } | null = null;
+  #trip: { arrived: boolean; left: boolean; quiet: boolean; line: Locator | null } | null = null;
   #cue = new ArrivalCue(() => this.#scheduleMarks());
   #end = new EndOfBook();
   #endAsked = false;
@@ -196,6 +206,12 @@ export class ReaderSession {
   #bossHidden = false;
   #focused = true;
   #bookmarkWrites = Promise.resolve();
+  /** Where Ctrl+D was pressed and the bookmark is still to be written. */
+  #marking = new Set<Locator>();
+  /** Bookmarks written since new pages were asked for, by ID: the backend may not have moved them. */
+  #late: Map<string, Locator> | null = null;
+  /** A TXT is getting new pages: places on the old ones are not saved, they mean nothing on the new. */
+  #repaging = false;
   #txtRevision = 0;
   #txtApplied = 0;
   #styleDirty = false;
@@ -230,6 +246,7 @@ export class ReaderSession {
       position: () => (this.#ready && this.#renderer ? this.#renderer.getLocator() : null),
       sectionChars: () => this.#sectionChars,
       colors: () => searchMarks(useSettings.getState().effectiveStyle.colors),
+      progressAt: (at) => this.placeOf(at).progress,
       changed: (search) => this.#set({ search }),
     });
     this.#tracker.configure(stats.enabled, stats.idleTimeoutSec * 1000);
@@ -318,13 +335,15 @@ export class ReaderSession {
     this.#stops.forEach((stop) => stop());
     this.#stops = [];
     this.#search.dispose();
+    this.reference.dispose();
     this.#teardownRenderer();
     this.#source?.destroy();
     this.#listeners.clear();
   }
 
   #savePosition = async (): Promise<void> => {
-    if (this.#persistence && this.#lastLocator) await this.#persistence.flush(this.#lastLocator);
+    if (this.#repaging) await this.#persistence?.flush(); // written before the new pages are asked for
+    else if (this.#persistence && this.#lastLocator) await this.#persistence.flush(this.#lastLocator);
   };
 
   /** Stop motion, then flush settings, stats and the last position. */
@@ -362,6 +381,7 @@ export class ReaderSession {
       this.#savePosition().then(() => (placeSaved = true), note),
       flushSettings().catch(notifySettingsError),
       this.#tracker.flush().catch(note),
+      this.#bookmarksWritten(), // what fails, or takes longer, is reported by the write itself
     ]);
     if (!placeSaved) {
       console.warn('[reader] position not saved', failed);
@@ -405,6 +425,8 @@ export class ReaderSession {
     if (this.#disposed) return;
     let measurement: { source: BookSource; cached: EpubSectionChars } | undefined;
     if (this.book.format === 'txt') {
+      // A place that could not be saved before is moved with the pages only once it is stored.
+      await this.#persistence.flush().catch(() => undefined);
       const manifest = await invoke('txt_prepare', { bookId: this.book.id });
       // Preparing moves the saved position when the pages are new.
       at = await this.#persistence.restore();
@@ -441,7 +463,7 @@ export class ReaderSession {
     this.#sectionChars = metrics.sectionChars.map((n) => n ?? 0);
     this.#setTocBook({ offsets: new Map(Object.entries(metrics.tocFragmentOffsets)) });
     // Re-read the live position with real weights. Treat the basis change as a jump for stats.
-    const weights = this.#sectionChars;
+    const weights = this.#weights();
     this.#history.rescale((at) => progressOf(weights, at));
     if (this.#ready && this.#renderer) this.#relocated(this.#renderer.getLocator(), 'measured');
     this.#tick();
@@ -452,6 +474,7 @@ export class ReaderSession {
   /** A new source: title/TOC and byte-size progress placeholders until a cold EPUB is measured. */
   #useSource(source: BookSource, manifest: TxtManifest | null): void {
     this.#search.useSource(source);
+    this.reference.useSource(source);
     this.#source?.destroy();
     this.#source = source;
     this.#manifest = manifest;
@@ -466,7 +489,7 @@ export class ReaderSession {
     const manifest = this.#manifest;
     this.#tocBook = {
       resolve: (href) => source.resolveHref(href)?.index ?? null,
-      weights: this.#sectionChars ?? source.sections.map((s) => s.size),
+      weights: this.#weights(),
       chapterKey: manifest
         ? (start) => txtChapterKey(manifest.encoding, manifest.sections[start]?.startChar ?? start)
         : chapterKeyFor,
@@ -524,6 +547,7 @@ export class ReaderSession {
       this.#autoChanged(state),
     );
     this.#ready = true;
+    this.#search.mounted();
     this.#set({ ready: true, effectivePages: renderer.getEffectivePagesPerView() });
     this.#visibility();
     this.#scheduleMarks();
@@ -555,9 +579,10 @@ export class ReaderSession {
     const layout = layoutOf(useSettings.getState().settings);
     if (!this.#renderer || chooseRenderer(layout) === chooseRenderer(this.#layout)) return;
     this.#stopMotion();
-    const at = this.#capture();
-    if (at) await this.#persistence?.flush(at).catch(this.#notify);
+    const saved = this.#capture();
+    if (saved) await this.#persistence?.flush(saved).catch(this.#notify);
     if (this.#disposed) return;
+    const at = this.#capture(); // the reader may have read on while it was written
     this.#teardownRenderer();
     await this.#mount(at);
   }
@@ -565,28 +590,88 @@ export class ReaderSession {
   /** TXT re-split (encoding / chapter rules), from the book's dialog or a global TXT setting. */
   async #resplit(patch?: TxtPrefsPatch): Promise<boolean> {
     if (!this.#renderer) return false;
-    await this.save();
-    const saved = this.#capture();
-    const manifest = patch
-      ? (await prepareTxtPreferences(this.book.id, patch)).manifest
-      : await invoke('txt_prepare', { bookId: this.book.id });
-    if (this.#disposed) return false;
-    // Reading may have continued while the text was prepared: take the latest position. If it did
-    // not, the saved one is better, because txt_prepare moved it exactly to the new pages.
-    let at = this.#capture();
-    if (at && at.globalCharOffset === saved?.globalCharOffset)
-      at = (await this.#persistence?.restore().catch(() => null)) ?? at;
-    if (this.#disposed) return false;
+    await this.#bookmarksWritten();
+    if (this.#disposed || !this.#renderer) return false;
+    let manifest: TxtManifest;
+    let at: Locator | null;
+    let rows: Bookmark[] | null;
+    try {
+      const saved = this.#capture();
+      const written = this.save();
+      this.#repaging = true;
+      await written;
+      await this.#bookmarksWritten(); // txt_prepare moves what is stored by now
+      this.#late = new Map();
+      manifest = patch
+        ? (await prepareTxtPreferences(this.book.id, patch)).manifest
+        : await invoke('txt_prepare', { bookId: this.book.id });
+      const sameText = manifest.encoding === this.#manifest?.encoding;
+      await this.#moveLateBookmarks(manifest, saved); // also when the book is closed by now
+      if (this.#disposed) return false;
+      // Reading may have continued while the text was prepared: take the latest position. If it did
+      // not, the saved one is better, because txt_prepare moved it exactly to the new pages. So it
+      // is in another encoding, where the offsets of the old pages lead elsewhere.
+      at = this.#capture();
+      if (at && (at.globalCharOffset === saved?.globalCharOffset || !sameText))
+        at = (await this.#persistence?.restore().catch(() => null)) ?? at;
+      // The bookmarks moved with the position. They are shown with the new pages: Ctrl+D still
+      // belongs to the old ones, and what it writes meanwhile has to be in the list.
+      let writes: Promise<void>;
+      do {
+        await this.#moveLateBookmarks(manifest, saved);
+        writes = this.#bookmarkWrites;
+        rows = await invoke('bookmarks_list', { bookId: this.book.id }).catch((e) => (this.#notify(e), null));
+        if (this.#disposed) return false;
+      } while (writes !== this.#bookmarkWrites);
+      this.#lastLocator = at; // what leaving the book before the new pages are up must save
+    } finally {
+      this.#repaging = false;
+      this.#late = null;
+    }
     this.#teardownRenderer();
     this.#useSource(txtSource(manifest, { title: this.book.title }), manifest);
-    // The bookmarks moved with the position.
-    void invoke('bookmarks_list', { bookId: this.book.id })
-      .then((list) => {
-        if (!this.#disposed) this.#setBookmarks(list ?? []);
-      })
-      .catch(this.#notify);
+    this.#setBookmarks(rows ?? [...this.#state.bookmarks]);
     await this.#mount(at);
     return !this.#disposed && this.#ready;
+  }
+
+  /**
+   * Bookmarks written after txt_prepare had moved the others still point into the old pages. They get
+   * their place on the new ones. In a text that was decoded anew it is found by its words or where it
+   * was the reading position, which moved; any other bookmark is taken back, and the reader is told.
+   */
+  async #moveLateBookmarks(manifest: TxtManifest, saved: Locator | null): Promise<void> {
+    await this.#bookmarksWritten();
+    const late = this.#late;
+    if (!late?.size) return;
+    this.#late = new Map();
+    const sameText = manifest.encoding === this.#manifest?.encoding;
+    const source = txtSource(manifest, { title: this.book.title });
+    let lost = false;
+    try {
+      for (const { id, locator, chapterTitle } of (await invoke('bookmarks_list', { bookId: this.book.id })) ?? []) {
+        const was = late.get(id);
+        if (!was || PLACE.some((key) => was[key] !== locator[key])) continue; // removed or moved
+        let to = await placeOnNewPages(source, manifest, was, sameText).catch(() => null);
+        if (!to && sameText) continue; // the offset in the text still leads there
+        if (!to && saved && samePlace(was, saved)) to = (await this.#persistence?.restore().catch(() => null)) ?? null;
+        if (to)
+          await invoke('bookmark_add', {
+            bookId: this.book.id,
+            locator: to,
+            chapterTitle: manifest.sections[to.sectionIndex]?.title ?? chapterTitle,
+            snippet: bookmarkSnippet(to),
+          });
+        else lost = true;
+        await invoke('bookmark_remove', { bookmarkId: id });
+      }
+    } catch (e) {
+      this.#bookmarkFailed(e);
+    } finally {
+      source.destroy();
+    }
+    if (lost)
+      toast.error('A bookmark could not be moved to the text in its new encoding. Please add it again.', { id: 'bookmark-lost' });
   }
 
   /** The book's Text Encoding / Chapter Detection dialog. Rejects for the dialog to show. */
@@ -632,21 +717,21 @@ export class ReaderSession {
       this.#jump || reason !== 'scroll' || !this.#ready || this.#state.measuring);
     this.#jump = false;
     if (reason === 'goto') {
-      const quiet = this.#trip && !this.#trip.arrived && this.#trip.quiet;
-      if (this.#trip) this.#trip.arrived = true;
+      const trip = this.#trip?.arrived ? null : this.#trip;
+      if (trip) trip.arrived = true;
       const far = !!before && (this.#renderer?.pagesAway(before) ?? 0) >= this.#state.effectivePages;
-      if (far && !quiet && locator.progress < 1) this.#cue.show(locator);
+      if (far && !trip?.quiet && (trip?.line || locator.progress < 1)) this.#cue.show(trip?.line ?? locator);
       else this.#cue.clear();
       this.#history.arrived(locator, before);
     } else if (reason === 'scroll') {
       this.#history.scrolled(locator);
-      this.#search.moved(this.#hitOnPage);
     }
+    this.#search.moved(reason, this.#hitOnPage);
     this.#publishHistory();
     this.#end.relocated(locator.progress >= 1);
     this.#scheduleMarks();
     this.#setPosition(locator);
-    if (this.#ready) this.#persistence?.schedule(locator);
+    if (this.#ready && !this.#repaging) this.#persistence?.schedule(locator);
   }
 
   /** An estimate, for the reading stats only: what counts as one page read. */
@@ -661,9 +746,10 @@ export class ReaderSession {
     });
   }
 
-  /** Section weights of every progress value: measured chars, or file sizes until they are known. */
+  /** Section weights of every progress value: from measured chars, or file sizes until they are known. */
   #weights(): readonly number[] {
-    return this.#sectionChars ?? this.#source?.sections.map((s) => s.size) ?? [];
+    if (this.#sectionChars) return sectionWeights(this.#sectionChars);
+    return this.#source?.sections.map((s) => s.size) ?? [];
   }
 
   /** The position and everything derived from it, computed once (#14). */
@@ -683,7 +769,7 @@ export class ReaderSession {
   navigate = (target: GoToTarget): void => {
     if (!this.#ready || !this.#renderer) return;
     this.#stopMotion();
-    this.#search.cancelStep();
+    this.#search.leave();
     this.#history.begin(this.#renderer.getLocator());
     this.#travel(this.#renderer.goTo(target), 'progress' in target && isBookEnd(target));
   };
@@ -692,9 +778,10 @@ export class ReaderSession {
    * On the way to a place. The renderer reports the arrival before `move` is over; only the edge of
    * a section close by is glided to (scroll flow), and that arrives as scrolling. No arrival at all
    * means that the place cannot be shown. `quiet`: the target needs no tick beside it (ArrivalCue).
+   * `line`: where the tick goes when the target is not the first line of the view.
    */
-  #travel(move: Promise<void>, toEdge: boolean, quiet = toEdge): void {
-    const trip = { arrived: false, left: false, quiet };
+  #travel(move: Promise<void>, toEdge: boolean, quiet = toEdge, line: Locator | null = null): void {
+    const trip = { arrived: false, left: false, quiet, line };
     this.#trip = trip;
     this.#jump = true;
     void move
@@ -728,7 +815,7 @@ export class ReaderSession {
     const renderer = this.#renderer;
     if (!this.#ready || !renderer) return;
     this.#scroller?.stop();
-    this.#search.cancelStep();
+    this.#search.leave();
     this.#history.begin(renderer.getLocator());
     this.#travel(renderer.goToSectionEdge(index, at), true);
   }
@@ -740,7 +827,7 @@ export class ReaderSession {
     const { start, end } = chapterBounds(this.#state.spans, renderer.getLocator(), renderer.sectionCount);
     if (edge === 'start' && !start.href) return this.#goToEdge(start.index, 'start');
     this.#scroller?.stop();
-    this.#search.cancelStep();
+    this.#search.leave();
     this.#history.begin(renderer.getLocator());
     if (edge === 'end') this.#travel(renderer.goToChapterEnd(start, end), true);
     else this.#travel(renderer.goTo({ href: start.href! }), false, true);
@@ -760,18 +847,50 @@ export class ReaderSession {
 
   #hitOnPage = (hit: SearchHit): boolean => !!this.#renderer?.getLocatorRect(hit.locator);
   /** The search goes to a match, unless it can be read where it is. */
-  #goToHit = (hit: SearchHit): void => {
+  #goToHit = (hit: Pick<SearchHit, 'locator'>): void => this.#goToText(hit, true);
+  #goToText(hit: Pick<SearchHit, 'locator'>, stepping: boolean): void {
     const renderer = this.#renderer;
     if (!this.#ready || !renderer) return;
     this.#stopMotion();
     if (hitInView(renderer, hit, this.#host)) return;
-    this.#history.begin(renderer.getLocator(), true);
-    this.#travel(showHit(renderer, hit, this.#host), false, true);
-  };
+    this.#history.begin(renderer.getLocator(), stepping);
+    // A match is marked itself; a passage gets the tick, wherever in the view it lands.
+    this.#travel(showHit(renderer, hit, this.#host), false, stepping, hit.locator);
+  }
   /** A row of the results: a panel that lies over the text makes way for the match. */
   openHit = (hit: SearchHit): void => {
     this.#state.search?.open(hit);
     this.#closeFloatingSidebar();
+  };
+
+  /** The place of the passage kept beside the page. */
+  goToPassage = (target: GoToTarget): void => {
+    if ('href' in target) this.navigate(target);
+    else {
+      this.#search.leave();
+      this.#goToText({ locator: target }, false);
+    }
+    this.focusText();
+  };
+  /** Whether a passage can be read on the page shown, so that there is nothing to go to. */
+  showsPassage = (target: GoToTarget): boolean =>
+    this.#ready && !!this.#renderer && !('href' in target) &&
+    hitInView(this.#renderer, { locator: target }, this.#host);
+  /** The book as a quotation names it. */
+  credits = (): { title: string; author: string | null; language: string | null } => {
+    const { author, language } = this.#source?.metadata ?? {};
+    return {
+      title: this.#state.title,
+      author: this.book.author || author || null,
+      language: language || this.book.language,
+    };
+  };
+  /** Where a piece of text is: its chapter and its progress, null while they are not known for certain. */
+  placeOf = (at: TextPoint): { chapter: string | null; progress: number | null } => {
+    if (!this.#sectionChars || this.#state.measuring) return { chapter: null, progress: null };
+    const progress = progressOf(this.#sectionChars, { ...at, progress: 0 });
+    const { currentKey } = classifyToc(this.#state.spans, { ...at, progress });
+    return { chapter: currentKey && tocLabelAt(this.#state.toc, currentKey), progress };
   };
 
   /** The progress bar and the go-to field: a fraction of the book. */
@@ -799,7 +918,7 @@ export class ReaderSession {
   stepHistory = (direction: 'back' | 'forward'): void => {
     if (!this.#ready || !this.#renderer) return;
     this.#stopMotion();
-    this.#search.cancelStep();
+    this.#search.leave();
     const to = this.#history.step(direction, this.#renderer.getLocator());
     if (to) this.#travel(this.#renderer.goTo(to), isBookEnd(to));
   };
@@ -833,6 +952,7 @@ export class ReaderSession {
     // The session so far belongs to the time shown; a slow write must not hold the panel up.
     void settleWithin(300, [this.#tracker.flush()]).then(() => {
       this.#endAsked = false;
+      if ((this.#state.position?.progress ?? 0) < 1) return; // gone back meanwhile
       this.#set({ end: { readMs: useSettings.getState().settings.stats.enabled ? this.#readMs : null } });
     });
   };
@@ -845,22 +965,38 @@ export class ReaderSession {
   // ───────────── bookmarks (N8: the locator the footer shows) ─────────────
 
   #setBookmarks(rows: Bookmark[]): void {
-    this.#set({ bookmarks: sortBookmarks(rows) });
+    const fixed = rows.map((row) => {
+      const locator = withoutFalseEnd(row.locator);
+      return locator === row.locator ? row : { ...row, locator, progress: locator.progress };
+    });
+    const bookmarks = sortBookmarks(fixed);
+    if (this.#disposed) this.#state = { ...this.#state, bookmarks }; // for the writes still to come
+    else this.#set({ bookmarks });
     this.#scheduleMarks();
   }
 
+  /** What the reader asked for is written also when the book is closed by then. */
   #enqueueBookmark(write: () => Promise<void>): void {
-    this.#bookmarkWrites = this.#bookmarkWrites
-      .then(async () => {
-        if (!this.#disposed) await write();
-      })
-      .catch(this.#notify);
+    this.#bookmarkWrites = this.#bookmarkWrites.then(write).catch(this.#bookmarkFailed);
+  }
+  #bookmarkFailed = (e: unknown): void => {
+    if (!this.#disposed) return this.#notify(e);
+    console.warn('[reader] bookmark', e);
+    toast.error(errorCopy(e), { id: 'bookmark-write' });
+  };
+
+  /** Every write asked for so far, and what is asked for until they are done. */
+  async #bookmarksWritten(): Promise<void> {
+    let last: Promise<void>;
+    do await (last = this.#bookmarkWrites);
+    while (last !== this.#bookmarkWrites);
   }
 
   async #addBookmark(args: Pick<Bookmark, 'locator' | 'chapterTitle' | 'snippet'>): Promise<void> {
     const added = await invoke('bookmark_add', { bookId: this.book.id, ...args });
+    this.#late?.set(added.id, args.locator);
     // Undo can come from the library, or after the same book was opened again.
-    for (const s of running)
+    for (const s of new Set([this, ...running]))
       if (s.book.id === this.book.id) s.#setBookmarks([...s.#state.bookmarks.filter((b) => b.id !== added.id), added]);
   }
 
@@ -883,15 +1019,16 @@ export class ReaderSession {
   }
 
   /** Undo. It stays on screen after the book is closed and works there too. */
-  async #restoreBookmarks(rows: readonly Bookmark[]): Promise<void> {
-    await this.#bookmarkWrites;
-    try {
-      for (const { locator, chapterTitle, snippet } of rows)
-        await this.#addBookmark({ locator, chapterTitle, snippet });
-    } catch (e) {
-      console.warn('[reader] bookmark undo', e);
-      toast.error('The bookmark could not be restored.', { id: 'bookmark-undo' });
-    }
+  #restoreBookmarks(rows: readonly Bookmark[]): Promise<void> {
+    return (this.#bookmarkWrites = this.#bookmarkWrites.then(async () => {
+      try {
+        for (const { locator, chapterTitle, snippet } of rows)
+          await this.#addBookmark({ locator, chapterTitle, snippet });
+      } catch (e) {
+        console.warn('[reader] bookmark undo', e);
+        toast.error('The bookmark could not be restored.', { id: 'bookmark-undo' });
+      }
+    }));
   }
 
   deleteBookmark = (id: string): void =>
@@ -900,21 +1037,35 @@ export class ReaderSession {
       if (row) await this.#removeBookmarks([row]);
     });
 
-  /** Removes what is bookmarked on this page, else bookmarks its first line. */
+  /**
+   * Removes what is bookmarked on this page, else bookmarks its first line. The page is the one on
+   * screen now: an earlier write can take long, and by then another one is shown. It is written at
+   * once also while a TXT gets new pages, so that closing the book cannot lose it.
+   */
   toggleBookmark = (): void => {
-    if (!this.#ready || !this.#renderer) return;
-    const locator = this.#renderer.getLocator();
+    const renderer = this.#renderer;
+    if (!this.#ready || !renderer) return;
+    const locator = renderer.getLocator();
+    const here = this.#withPicture(locator)!;
+    const chapterTitle = chapterAt(this.#state, locator);
+    const shown = [...this.#state.bookmarks.map((row) => row.locator), ...this.#marking].filter((at) => renderer.getLocatorRect(at));
+    this.#marking.add(locator);
     this.#enqueueBookmark(async () => {
-      const here = bookmarksInView(this.#state.bookmarks, locator, (at) => !!this.#renderer?.getLocatorRect(at));
-      if (here.length) return this.#removeBookmarks(here);
-      await this.#addBookmark({
-        locator,
-        chapterTitle: chapterAt(this.#state, locator),
-        snippet: Array.from(locator.snippet).slice(0, 60).join(''),
-      });
-      if (!this.#disposed) toast('Bookmark added', { id: 'bookmark-added', duration: 2000 });
+      try {
+        const rows = bookmarksInView(this.#state.bookmarks, here, (at) => shown.some((place) => samePlace(place, at)));
+        if (rows.length) return await this.#removeBookmarks(rows);
+        await this.#addBookmark({ locator, chapterTitle, snippet: bookmarkSnippet(locator) });
+        if (!this.#disposed) toast('Bookmark added', { id: 'bookmark-added', duration: 2000 });
+      } finally {
+        this.#marking.delete(locator);
+      }
     });
   };
+
+  /** An end of the book without text names no picture (isBookEnd). To compare places it gets the one shown. */
+  #withPicture(at: Locator | null): Locator | null {
+    return at && isBookEnd(at) && !at.cfi && !at.snippet ? { ...at, cfi: this.#renderer?.getAnchorCfi() ?? null } : at;
+  }
 
   /** Margin marks of the bookmarks on screen; published only when they change (#1). */
   #scheduleMarks = (): void => {
@@ -924,7 +1075,7 @@ export class ReaderSession {
       if (this.#disposed) return;
       const bounds = this.#host.getBoundingClientRect();
       const marks: Mark[] = [];
-      const here = bookmarksInView(this.#state.bookmarks, this.#lastLocator, () => false);
+      const here = bookmarksInView(this.#state.bookmarks, this.#withPicture(this.#lastLocator), () => false);
       for (const row of this.#state.bookmarks) {
         const rect = this.#renderer?.getLocatorRect(row.locator);
         if (rect)
@@ -961,6 +1112,7 @@ export class ReaderSession {
   #setSidebar(patch: Partial<ReaderState['sidebar']>): void {
     const before = this.#state.sidebar;
     const sidebar = { ...before, ...patch };
+    if (sidebar.open) this.reference.setOpen(false); // one thing at a time over the text
     this.#set({ sidebar });
     // A search is for a single use too: it never opens by itself with the next book.
     if (!sidebar.open || sidebar.tab !== 'search') this.#rememberSidebar(sidebar.open);
@@ -989,13 +1141,18 @@ export class ReaderSession {
     else this.showSidebar('contents', false);
   };
 
-  /** Ctrl+F, the toolbar, or `text` from the context menu: the cursor goes to the search field. */
-  openSearch = (byKey: boolean, text?: string): void => {
+  /**
+   * Ctrl+F, the toolbar, or `text` from the context menu: the cursor goes to the search field.
+   * `before`: only what comes before that place is searched (earlier mentions).
+   */
+  openSearch = (byKey: boolean, text?: string, before?: TextPoint): void => {
     if (!this.#source) return;
-    if (text !== undefined) this.#search.setQuery(text);
+    if (text !== undefined && before) this.#search.searchEarlier(text, before);
+    else if (text !== undefined) this.#search.searchBook(text);
     this.showSidebar('search', false);
     this.#setSidebar({ animate: !byKey, field: ++this.#fieldStamp });
   };
+  setSearchScope = (scope: SearchScope): void => this.#search.setScope(scope);
   /** The toolbar button. */
   toggleSearch = (): void => {
     const { open, tab } = this.#state.sidebar;
@@ -1028,6 +1185,7 @@ export class ReaderSession {
 
   toggleAppearance = (byKey: boolean): void => {
     if (this.#state.appearance.open) return this.closeAppearance(byKey);
+    this.reference.setOpen(false);
     this.#set({ appearance: { open: true, byKey } });
     overlays.open({ id: APPEARANCE, kind: 'panel', close: () => this.closeAppearance(true) });
   };
@@ -1041,10 +1199,18 @@ export class ReaderSession {
 
   /** A press on the text closes what lies over it; true = the press is consumed. */
   closePanelsOnPress = (): boolean => {
-    const sidebar = this.#closeFloatingSidebar();
-    if (!this.#state.appearance.open) return sidebar;
+    const reference = this.reference.getState().open;
+    this.reference.setOpen(false);
+    const closed = this.#closeFloatingSidebar() || reference;
+    if (!this.#state.appearance.open) return closed;
     this.closeAppearance(false);
     return true;
+  };
+
+  /** The passage kept beside the page, where it has to lie over the text. */
+  openReference = (byKey = false): void => {
+    this.closePanelsOnPress();
+    this.reference.setOpen(true, byKey);
   };
 
   setPinned = (pinned: boolean): void => this.#set({ pinned });
@@ -1288,7 +1454,7 @@ export class ReaderSession {
         ? timeLeft({
             charsPerMin: this.#tracker.speed,
             position,
-            totalChars: this.#sectionChars.reduce((a, b) => a + b, 0),
+            sectionChars: this.#sectionChars,
             spans,
             reading,
           })

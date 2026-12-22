@@ -364,6 +364,15 @@ export function createLibraryStore(settings = useSettings) {
             `Removed from the library, but the file could not be deleted from the library folder: ${bookNames(before.filter((b) => kept.has(b.id)))}.`,
             { duration: 10_000 },
           );
+        // Folio deletes only what it is sure to have made itself.
+        const left = result.keptFiles;
+        if (left.length)
+          toast(
+            left.length === 1
+              ? `Removed from the library. The file was not deleted, because it may be your only copy: ${left[0].path}`
+              : `Removed from the library. ${left.length.toLocaleString()} files were not deleted, because they may be your only copies. The first is ${left[0].path}`,
+            { duration: 15_000 },
+          );
       },
       setFinished: async (ids, finished) => {
         for (const bookId of ids) upsert(await invoke('book_set_finished', { bookId, finished }));

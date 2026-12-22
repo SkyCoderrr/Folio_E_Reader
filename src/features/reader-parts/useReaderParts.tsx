@@ -12,15 +12,19 @@ import { surfaceOf, useBookMove, type AnchorRect, type Place } from './place';
 import { ReaderContextMenu } from './ReaderContextMenu';
 import type { ReaderContext } from './readerContext';
 import { readerMenuItems, type ReaderMenuInfo } from './readerMenu';
+import type { SelectionActions } from './selectionMenu';
 import { useLast } from './useLast';
 
-export interface ReaderPartsOptions extends ReaderMenuInfo {
+export interface ReaderPartsOptions
+  extends ReaderMenuInfo, Pick<SelectionActions, 'onCopyWithSource' | 'onEarlier' | 'onKeep'> {
   theme: NoteTheme;
   /** renderer.goTo({ href }), recorded in the jump history. */
   onNavigate: (href: string) => void;
   /** invoke('open_external_url', { url }); may reject. */
   onOpenUrl: (url: string) => Promise<unknown> | void;
   onSearch: (text: string) => void;
+  /** Keep a note beside the page. */
+  onKeepNote?: (note: Footnote) => void;
   onToggleBookmark: (context: ReaderContext) => void;
   onContents: () => void;
   onAppearance: () => void;
@@ -159,6 +163,9 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
         {
           onCopy: copy,
           onCopyLink: copy,
+          onCopyWithSource: options.onCopyWithSource,
+          onEarlier: options.onEarlier,
+          onKeep: options.onKeep,
           onSearch: options.onSearch,
           onViewImage: (image) => setOpen({ kind: 'image', image }),
           onToggleBookmark: options.onToggleBookmark,
@@ -195,6 +202,13 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
             close();
             options.onNavigate(note.href);
           }}
+          onKeep={
+            options.onKeepNote &&
+            ((note) => {
+              close();
+              options.onKeepNote?.(note);
+            })
+          }
           onLink={follow}
           focusHome={focusHome}
         />

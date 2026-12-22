@@ -1,10 +1,14 @@
 import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { ArrowDown, ArrowUp, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, PanelRight, Search, X } from 'lucide-react';
 import type { SearchHit } from '../../engine/search';
 import { Button } from '../../ui/Button';
+import { Segmented } from '../../ui/Segmented';
+import { bookPercent } from '../toc/bookPercent';
 import type { SearchGroup, SearchState } from './searchController';
-import { count, statusText } from './searchStatus';
+import { count, earlierLabel, emptyText, idleHint, statusText } from './searchStatus';
 import styles from './search.module.css';
+
+export type SearchScope = 'book' | 'earlier';
 
 export interface SearchPanelProps {
   state: SearchState;
@@ -17,6 +21,12 @@ export interface SearchPanelProps {
   onRetry?: () => void;
   /** Lists the matches after (1) or before (-1) the listed ones: SearchController.showMore. */
   onShowMore?: (dir: 1 | -1) => void;
+  /** Chooses between the whole book and what comes before the page. Without it there is no choice. */
+  onScopeChange?: (scope: SearchScope) => void;
+  /** Keeps a match in view beside the page. */
+  onKeep?: (hit: SearchHit) => void;
+  /** Asked for the menu of a match, by the pointer or the menu key. */
+  onHitMenu?: (hit: SearchHit, at: { x: number; y: number }, row: HTMLElement) => void;
   /** Focuses and selects the field whenever it changes (Ctrl+F pressed again); 0 = leave focus. */
   focusStamp?: number;
 }
@@ -43,11 +53,14 @@ export function SearchPanel({
   onClose,
   onRetry,
   onShowMore,
+  onScopeChange,
+  onKeep,
+  onHitMenu,
   focusStamp = 0,
 }: SearchPanelProps) {
   const field = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const { query, status, active } = state;
+  const { query, status, active, earlier: scoped } = state;
   const activeId = active?.id ?? null;
 
   // Rows are added as the list is scrolled: a common word has a thousand of them.
@@ -119,7 +132,11 @@ export function SearchPanel({
   };
 
   const canStep = state.count > 0 && (status === 'searching' || status === 'done');
-  const empty = status === 'done' && !state.count;
+  const empty = status === 'done' && !state.count ? emptyText(state) : null;
+  // Enter goes on through the book, or further back from the page.
+  const [previous, next] = scoped
+    ? ['Later mention', 'Earlier mention']
+    : ['Previous match', 'Next match'];
   return (
     <section
       className={styles.panel}
@@ -162,6 +179,20 @@ export function SearchPanel({
             </button>
           )}
         </div>
+        {onScopeChange && (
+          <div className={styles.scope}>
+            <Segmented
+              label="Search in"
+              fill
+              value={scoped ? 'earlier' : 'book'}
+              options={[
+                { value: 'book', label: 'Whole book' },
+                { value: 'earlier', label: earlierLabel(state) },
+              ]}
+              onChange={onScopeChange}
+            />
+          </div>
+        )}
         {status !== 'idle' && (
           <div className={styles.bar}>
             <span className={styles.status} role="status">
@@ -170,8 +201,8 @@ export function SearchPanel({
             <button
               type="button"
               className={styles.icon}
-              aria-label="Previous match"
-              title="Previous match (Shift+Enter)"
+              aria-label={previous}
+              title={`${previous} (Shift+Enter)`}
               disabled={!canStep}
               onClick={() => onStep(-1)}
             >
@@ -180,8 +211,8 @@ export function SearchPanel({
             <button
               type="button"
               className={styles.icon}
-              aria-label="Next match"
-              title="Next match (Enter)"
+              aria-label={next}
+              title={`${next} (Enter)`}
               disabled={!canStep}
               onClick={() => onStep(1)}
             >
@@ -206,18 +237,16 @@ export function SearchPanel({
         {status === 'idle' && (
           <div className={styles.empty}>
             <p className={styles.emptyTitle}>Find a word or phrase</p>
-            <p>Capital letters and accents make no difference.</p>
-            <p className={styles.keys}>Enter or F3 goes to the next match, with Shift to the one before.</p>
+            <p>{idleHint(state)}</p>
+            {!state.earlier && (
+              <p className={styles.keys}>Enter or F3 goes to the next match, with Shift to the one before.</p>
+            )}
           </div>
         )}
         {empty && (
           <div className={styles.empty}>
-            <p className={styles.emptyTitle}>No matches for “{query.trim()}”</p>
-            <p>
-              {state.failed
-                ? 'Part of this book could not be read.'
-                : 'Check the spelling or try fewer words.'}
-            </p>
+            <p className={styles.emptyTitle}>{empty.title}</p>
+            <p>{empty.hint}</p>
           </div>
         )}
         {earlier && (
@@ -233,7 +262,10 @@ export function SearchPanel({
             // The chapter goes on outside the list: its number is not the whole of it.
             cut={(earlier && i === 0) || (later && i === state.groups.length - 1)}
             activeId={activeId}
+            sure={!state.failed}
             onOpen={onOpen}
+            onKeep={onKeep}
+            onHitMenu={onHitMenu}
           />
         ))}
         {later && status === 'done' && max >= listedCount && (
@@ -242,14 +274,16 @@ export function SearchPanel({
               Matches {count(listedFrom + 1)} to {count(listedFrom + listedCount)} of{' '}
               {count(state.count)}
             </p>
-            <Button onClick={() => showMore(1)}>Show later matches</Button>
+            <Button onClick={() => showMore(1)}>
+              {scoped ? 'Show older mentions' : 'Show later matches'}
+            </Button>
           </div>
         )}
         {status === 'done' && state.failed > 0 && (
           <div className={styles.note} role="alert">
             <p>
-              {state.failed === 1 ? 'One section' : `${count(state.failed)} sections`} of this book
-              could not be searched.
+              {state.failed === 1 ? 'One section' : `${count(state.failed)} sections`} of{' '}
+              {scoped ? 'the earlier text' : 'this book'} could not be searched.
             </p>
             {onRetry && <Button onClick={onRetry}>Try again</Button>}
           </div>
@@ -262,47 +296,92 @@ export function SearchPanel({
 const row = (list: HTMLElement | null, id: string) =>
   list?.querySelector<HTMLElement>(`[data-hit="${id}"]`);
 
+interface GroupProps {
+  group: SearchGroup;
+  total: number;
+  cut: boolean;
+  /** Every section was read: the first match is the first appearance. */
+  sure: boolean;
+  activeId: string | null;
+  onOpen: (hit: SearchHit) => void;
+  onKeep: SearchPanelProps['onKeep'];
+  onHitMenu: SearchPanelProps['onHitMenu'];
+}
+
 /** Memoised by group: opening a match or finding more renders only the groups that change. */
 const Group = memo(
-  function Group({
-    group,
-    total,
-    cut,
-    activeId,
-    onOpen,
-  }: {
-    group: SearchGroup;
-    total: number;
-    cut: boolean;
-    activeId: string | null;
-    onOpen: (hit: SearchHit) => void;
-  }) {
-    const title = group.chapter ?? `Section ${group.hits[0]!.locator.sectionIndex + 1}`;
+  function Group({ group, total, cut, sure, activeId, onOpen, onKeep, onHitMenu }: GroupProps) {
+    const { role } = group;
+    const hit = group.hits[0];
+    const title = group.chapter ?? (hit ? `Section ${hit.locator.sectionIndex + 1}` : '');
+    const name = role === 'latest' ? 'Latest' : sure ? 'First appearance' : 'Earliest found';
     return (
-      <section aria-label={title}>
-        <h3 className={styles.groupHead} title={title}>
-          <span className={styles.groupTitle}>{title}</span>
-          <span className={styles.groupCount}>{cut ? `${total}+` : total}</span>
-        </h3>
-        <ul className={styles.hits}>
-          {group.hits.map((h) => (
-            <li key={h.id}>
-              <button
-                type="button"
-                data-hit={h.id}
-                className={styles.hit}
-                aria-current={h.id === activeId ? 'true' : undefined}
-                onClick={() => onOpen(h)}
-              >
-                <span className={styles.excerpt} dir="auto">
-                  {h.excerpt.before}
-                  <mark className={styles.match}>{h.excerpt.match}</mark>
-                  {h.excerpt.after}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
+      <section aria-label={role ? name : title} data-role={role}>
+        {role ? (
+          <h3 className={styles.mention}>
+            <span className={styles.mentionName}>{name}</span>
+            {hit && <span className={styles.groupCount}>{bookPercent(hit.locator.progress)}</span>}
+            <span className={styles.mentionChapter} title={title}>
+              {title}
+            </span>
+          </h3>
+        ) : (
+          <h3 className={styles.groupHead} title={title}>
+            <span className={styles.groupTitle}>{title}</span>
+            <span className={styles.groupCount}>{cut ? `${total}+` : total}</span>
+          </h3>
+        )}
+        {hit ? (
+          <ul className={styles.hits}>
+            {group.hits.map((h) => (
+              <li key={h.id} className={styles.row}>
+                <button
+                  type="button"
+                  data-hit={h.id}
+                  className={styles.hit}
+                  aria-current={h.id === activeId ? 'true' : undefined}
+                  onClick={() => onOpen(h)}
+                  onContextMenu={
+                    onHitMenu &&
+                    ((e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      const row = e.currentTarget;
+                      const box = row.getBoundingClientRect();
+                      const byKey = e.button < 0 || (!e.clientX && !e.clientY);
+                      onHitMenu(
+                        h,
+                        byKey
+                          ? { x: box.left + 12, y: box.bottom }
+                          : { x: e.clientX, y: e.clientY },
+                        row,
+                      );
+                    })
+                  }
+                >
+                  <span className={styles.excerpt} dir="auto">
+                    {h.excerpt.before}
+                    <mark className={styles.match}>{h.excerpt.match}</mark>
+                    {h.excerpt.after}
+                  </span>
+                </button>
+                {onKeep && (
+                  <button
+                    type="button"
+                    className={styles.keep}
+                    aria-label="Keep beside the page"
+                    title="Keep beside the page"
+                    onClick={() => onKeep(h)}
+                  >
+                    <PanelRight size={16} strokeWidth={1.5} aria-hidden />
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={styles.looking}>Looking further back…</p>
+        )}
       </section>
     );
   },
@@ -310,7 +389,10 @@ const Group = memo(
     a.group === b.group &&
     a.total === b.total &&
     a.cut === b.cut &&
+    a.sure === b.sure &&
     a.onOpen === b.onOpen &&
+    a.onKeep === b.onKeep &&
+    a.onHitMenu === b.onHitMenu &&
     (a.activeId === b.activeId ||
       !b.group.hits.some((h) => h.id === a.activeId || h.id === b.activeId)),
 );

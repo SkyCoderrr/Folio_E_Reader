@@ -105,6 +105,52 @@ fn books_left_by_a_lost_profile_can_be_imported_again() {
     assert_eq!(again.file_path, first.file_path);
     assert_eq!(names(&db.library_dir()), [format!("{}.txt", first.id)]);
 }
+/// A library whose folder came from a lost profile, with `text` as its only book file.
+fn recovered(text: &str) -> (tempfile::TempDir, Database, PathBuf) {
+    let (temp, db) = database();
+    let id = blake3::hash(text.as_bytes()).to_hex()[..32].to_string();
+    fs::create_dir_all(db.library_dir()).unwrap();
+    let file = db.library_dir().join(format!("{id}.txt"));
+    fs::write(&file, text).unwrap();
+    (temp, db, file)
+}
+#[test]
+fn removing_a_recovered_book_leaves_the_file_that_was_added() {
+    let (_temp, db, file) = recovered("only copy");
+    let book = add(&db, &file);
+    let result = db.remove(std::slice::from_ref(&book.id)).unwrap();
+    assert_eq!(result.removed_ids, [book.id]);
+    assert!(result.file_errors.is_empty());
+    assert_eq!(fs::read(&file).unwrap(), b"only copy");
+    // The same when the book was added from elsewhere, or by another name of that file.
+    let other = db.profile.root.with_file_name("other.txt");
+    fs::hard_link(&file, &other).unwrap();
+    let book = add(&db, &other);
+    db.remove(&[book.id]).unwrap();
+    assert_eq!(fs::read(&file).unwrap(), b"only copy");
+}
+#[test]
+fn a_copy_that_folio_made_goes_with_the_book() {
+    let (temp, db) = database();
+    let source = temp.path().join("source.txt");
+    fs::write(&source, "source").unwrap();
+    let book = add(&db, &source);
+    db.remove(&[book.id]).unwrap();
+    assert!(!Path::new(&book.file_path).exists());
+    assert!(source.exists());
+}
+#[test]
+fn a_library_file_that_the_user_adds_again_is_no_longer_deleted() {
+    let (temp, db) = database();
+    let source = temp.path().join("source.txt");
+    fs::write(&source, "source").unwrap();
+    let book = add(&db, &source);
+    let copy = Path::new(&book.file_path);
+    let (outcome, _) = import::pipeline::item(&db, &mut Journal::load(&db).unwrap(), copy).unwrap();
+    assert_eq!(outcome, ImportOutcome::Duplicate);
+    db.remove(&[book.id]).unwrap();
+    assert!(copy.exists());
+}
 #[test]
 fn a_truncated_copy_is_reported_and_importing_the_book_again_repairs_it() {
     let (temp, db) = database();

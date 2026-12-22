@@ -97,9 +97,9 @@ export interface Locator {
   cfi: string | null;
   /** UTF-16 code units from section start to the first visible character. Integer ≥ 0. */
   charOffset: number;
-  /** TXT only: UTF-16 code units from the start of the decoded text. null for EPUB. Integer ≥ 0. */
+  /** UTF-16 code units from the start of the text (TXT: the decoded file). null in an EPUB until it is measured. Integer ≥ 0. */
   globalCharOffset: number | null;
-  /** 0..1 over the whole book (by characters). */
+  /** 0..1 over the whole book (by characters; a section without text counts as a page). 1 only at the end. */
   progress: number;
   /** ~32 chars at the anchor for fuzzy re-anchoring. ≤ 200 chars. May be "". */
   snippet: string;
@@ -178,6 +178,10 @@ export interface WindowStartResizeArgs {
 export interface WindowSetCaptionRectsArgs {
   /** null = the title bar is not visible (reader chrome hidden), so no caption hit-testing. */
   rects: CaptionRects | null;
+}
+export interface WindowSetBackgroundArgs {
+  /** #RRGGBB, no alpha. */
+  color: string;
 }
 export interface WindowSetFullscreenArgs {
   fullscreen: boolean;
@@ -589,11 +593,18 @@ export interface FileError {
   bookId: BookId;
   message: string;
 }
+/** A book file that Folio did not make itself, or cannot tell: it may be the user's only copy. */
+export interface KeptFile {
+  bookId: BookId;
+  path: AbsPath;
+}
 export interface LibraryRemoveResult {
   /** Unique ids whose DB rows were deleted, in input order. */
   removedIds: BookId[];
   /** Copy/cover/cache cleanup failures, one aggregated error per book (rows remain removed). */
   fileErrors: FileError[];
+  /** Book files that were left where they are, for the user to be told. */
+  keptFiles: KeptFile[];
 }
 
 /** UTF-16 body-text measurements, bound to the full BLAKE3 file hash. */
@@ -814,6 +825,8 @@ export interface StatsBook {
   lastReadAt: UnixMs | null;
   charsPerMin: number | null;
   finished: boolean;
+  /** Characters of text after the saved position, for time left; null until the book is measured. */
+  charsLeft: number | null;
 }
 export interface StatsTotals {
   activeMs: number;
@@ -844,6 +857,7 @@ export interface Commands {
   window_start_resize: { args: WindowStartResizeArgs; result: null };
   window_set_caption_rects: { args: WindowSetCaptionRectsArgs; result: null };
   window_show_system_menu: { args: EmptyArgs; result: null };
+  window_set_background: { args: WindowSetBackgroundArgs; result: null };
   open_external_url: { args: OpenExternalUrlArgs; result: null };
   app_take_open_files: { args: EmptyArgs; result: AbsPath[] };
   // M1

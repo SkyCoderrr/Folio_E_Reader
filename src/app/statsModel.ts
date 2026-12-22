@@ -45,7 +45,7 @@ export function statsModel(
         finished: b.finished,
         charsPerMin: b.charsPerMin,
         language: rec?.language ?? null,
-        timeLeftMs: b.finished ? null : timeLeftMs({ ...b, totalChars: rec?.totalChars ?? null }),
+        timeLeftMs: b.finished ? null : timeLeftMs(b),
         lastReadAt: b.lastReadAt === null ? null : new Date(b.lastReadAt).toISOString(),
       };
     });
@@ -63,7 +63,7 @@ export function timeLeftByBook(result: StatsQueryResult, library: BookRecord[]) 
   const out: Record<string, number> = {};
   for (const rec of library) {
     const b = stats.get(rec.id);
-    const v = b ? timeLeftMs({ ...b, totalChars: rec.totalChars }) : null;
+    const v = b ? timeLeftMs(b) : null;
     if (v !== null) out[rec.id] = v;
   }
   return out;

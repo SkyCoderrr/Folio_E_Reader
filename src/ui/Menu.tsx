@@ -3,6 +3,7 @@ import { Menu as BaseMenu } from '@base-ui/react/menu';
 import clsx from 'clsx';
 import { useOverlay } from '../state/overlayStore';
 import { closeFocus, fromKeyboard } from './closeFocus';
+import { useScrollEdges } from './scrollEdges';
 import styles from './kit.module.css';
 
 export type MenuEntry =
@@ -30,6 +31,7 @@ export function Menu({
 }) {
   const [open, setOpen] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
+  const popupRef = useScrollEdges(popup);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const openedByKeyboard = useRef(false);
   const finalFocus = useCallback(
@@ -61,7 +63,7 @@ export function Menu({
       <BaseMenu.Portal>
         <BaseMenu.Positioner className={styles.positioner} sideOffset={4}>
           <BaseMenu.Popup
-            ref={popup}
+            ref={popupRef}
             className={clsx(styles.popup, styles.menuPopup)}
             finalFocus={finalFocus}
           >

@@ -58,9 +58,9 @@ describe('stats formats', () => {
     expect(formatSpeed(1100, 'en')).toBe('200 words/min');
     expect(formatSpeed(1100, 'zh-Hans')).toBe('1,100 chars/min');
     expect(
-      timeLeftMs({ charsPerMin: null, progress: 0.5, totalChars: 10_000 }),
+      timeLeftMs({ charsPerMin: null, charsLeft: 5_000 }),
     ).toBeNull();
-    expect(timeLeftMs({ charsPerMin: 600, progress: 0.5, totalChars: 12_000 })).toBe(600_000);
+    expect(timeLeftMs({ charsPerMin: 600, charsLeft: 6_000 })).toBe(600_000);
     const days = [{ day: '2026-10-30', activeMs: 20_000, chars: 500 }];
     const html = renderToStaticMarkup(
       <StatsPage

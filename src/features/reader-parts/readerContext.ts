@@ -8,6 +8,7 @@ import {
   offsetOfBoundary,
 } from '../../engine/renderers/flow/sectionText';
 import { readingBlocks } from '../../engine/search';
+import { readPassage, type Passage } from '../passages/passage';
 import { outsideUrl } from './externalUrl';
 import type { ViewerImage } from './ImageViewer';
 import { hostRect, placeOf, type AnchorRect, type Place } from './place';
@@ -23,6 +24,8 @@ export interface ReaderContext {
   selection: string;
   /** The selection as the search reads it; '' when it runs over several paragraphs. */
   searchText: string;
+  /** The selection as it reads, and where it is; null when it holds no text. */
+  passage?: Passage | null;
   image: ViewerImage | null;
   /** Link under the pointer: the address when it leads out of the book, else the raw href. */
   link: string | null;
@@ -138,7 +141,7 @@ export function readerContext(
       y: frame.top + e.clientY,
       sectionIndex,
       charOffset: at ? offsetOfBoundary(buildSectionText(doc), at.node, at.offset) : null,
-      ...selectionOf(doc, range),
+      ...selectionOf(doc, range, sectionIndex),
       image: imageAt(target),
       link: linkOf(target),
     },
@@ -196,7 +199,7 @@ export function pageContext(
       charOffset: range
         ? offsetOfBoundary(buildSectionText(doc), range.startContainer, range.startOffset)
         : null,
-      ...selectionOf(doc, range),
+      ...selectionOf(doc, range, sections.get(iframe)!),
       image: imageAt(largestPicture(pages, page)),
       link: link ? linkOf(a) : null,
     },
@@ -231,12 +234,13 @@ function selectedRange(doc: Document): Range | null {
   const s = doc.getSelection();
   return s && !s.isCollapsed && s.rangeCount ? s.getRangeAt(0) : null;
 }
-function selectionOf(doc: Document, range: Range | null) {
-  if (!range) return { selection: '', searchText: '' };
+function selectionOf(doc: Document, range: Range | null, sectionIndex: number) {
+  if (!range) return { selection: '', searchText: '', passage: null };
   const blocks = readingBlocks(doc, range);
   return {
     selection: doc.getSelection()!.toString().trim(),
     searchText: blocks.length === 1 ? blocks[0]! : '',
+    passage: readPassage(doc, range, sectionIndex),
   };
 }
 function linkOf(target: EventTarget | null): string | null {

@@ -44,6 +44,7 @@ const mocks = vi.hoisted(() => ({
   effectivePages: 1,
   minSpread: vi.fn(),
   rect: vi.fn(),
+  anchorCfi: vi.fn(),
   scrollBy: vi.fn(),
   window: null as { fullscreen: boolean } | null,
   events: new Map<string, (event: never) => void>(),
@@ -110,6 +111,7 @@ vi.mock('../../engine/renderers/createRenderer', async (original) => ({
       };
       scrollBy = mocks.scrollBy;
       getLocatorRect = mocks.rect;
+      getAnchorCfi = mocks.anchorCfi;
       isAtEnd = () => mocks.atEnd;
       getViewportHeight = () => 800;
       cancelScrollAnimation = vi.fn();
@@ -227,6 +229,7 @@ beforeEach(() => {
   unsavedPlaces.reset();
   mocks.window = null;
   mocks.rect.mockReturnValue(null);
+  mocks.anchorCfi.mockReturnValue(null);
   mocks.pages = null;
   mocks.getLocator.mockImplementation(() => mocks.current);
   mocks.listeners.clear();
@@ -2269,7 +2272,11 @@ const bookmarkStore = (rows: Bookmark[]) => {
   mocks.invoke.mockImplementation(async (command: string, args: never) => {
     const a = args as { bookmarkId: string } & Pick<Bookmark, 'locator' | 'snippet' | 'chapterTitle' | 'bookId'>;
     if (command === 'bookmarks_list') return [...rows];
-    if (command === 'bookmark_remove') return void (rows = rows.filter((b) => b.id !== a.bookmarkId));
+    if (command === 'bookmark_remove') {
+      const at = rows.findIndex((b) => b.id === a.bookmarkId);
+      if (at < 0) throw { code: 'BOOKMARK_NOT_FOUND', message: 'gone' };
+      return void rows.splice(at, 1);
+    }
     if (command === 'bookmark_add') {
       const row: Bookmark = { ...a, id: String(id++), progress: a.locator.progress, createdAt: 2 };
       rows.push(row);
@@ -2518,6 +2525,38 @@ it('Contents replaces the search in the sidebar and closes when asked for again;
   expect(shown()).toBeNull();
 });
 
+it('before this page: nothing after the page is listed once the reader is back from a look ahead', async () => {
+  bookWithText();
+  await open();
+  const hits = () => [...container.querySelectorAll('[data-hit]')].map((h) => h.getAttribute('data-hit'));
+  const status = () => sidebar().querySelector('[role="status"]')?.textContent;
+  const scope = () => [...sidebar().querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent);
+  await relocate({ sectionIndex: 1, charOffset: 12, progress: 0.97 }, 'goto');
+  await key('KeyF', { ctrlKey: true });
+  await typeQuery('fox');
+  const before = [...sidebar().querySelectorAll('button')].find((b) => b.textContent === 'Before this page')!;
+  await act(async () => before.click());
+  await typeQuery('foxes');
+  await typeQuery('fox');
+  expect(hits()).toEqual(['0:2', '1:4']);
+  await inField('Escape');
+  await relocate({ sectionIndex: 0, charOffset: 5, progress: 0.1 }, 'goto');
+  await key('KeyF', { ctrlKey: true });
+  expect(container.innerHTML).not.toMatch(/data-hit="1:/); // at once, before any search has run
+  await typeQuery('one');
+  expect(hits()).toEqual([]);
+  expect(sidebar().textContent).toContain('It does not appear before this page.');
+  await typeQuery('fox');
+  expect(hits()).toEqual(['0:2']);
+  // On a visit to a match the place stays, and the panel names it.
+  await inField('Enter');
+  await relocate({ sectionIndex: 0, charOffset: 0, progress: 0 }, 'goto');
+  mocks.rect.mockReturnValue(null);
+  await relocate({ sectionIndex: 0, charOffset: 1, progress: 0.01 });
+  expect(status()).toMatch(/^1 of 1/);
+  expect(scope()).not.toContain('Before this page');
+});
+
 // ── notes, links and the context menu in the book ──
 /** A section document in the reading surface, reported as loaded. */
 async function loadSection(body: string): Promise<Document> {
@@ -2561,6 +2600,41 @@ it('the context menu of the text marks the page and opens Contents and Appearanc
   expect(tabNow()).toBe('Contents');
   await choose('Appearance');
   expect(overlays.snapshot().some((o) => o.id === 'reader.appearance')).toBe(true);
+});
+
+it('a kept passage that lies open over the text makes way for the sidebar and Appearance, and they for it', async () => {
+  window.innerWidth = 480;
+  const box = { left: 0, right: 480, top: 0, bottom: 700, width: 480, height: 700, x: 0, y: 0 };
+  const rects = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(box as DOMRect);
+  try {
+    bookWithText();
+    await open();
+    const doc = await loadSection('<p>some text</p>');
+    doc.getSelection()!.selectAllChildren(doc.querySelector('p')!);
+    await act(async () =>
+      void doc.querySelector('p')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })));
+    await act(async () => popup('[role="menuitem"]', 'Keep beside the page').click());
+    const card = () => container.querySelector('aside[data-floating]');
+    const show = () => act(async () => popup('aside button', 'Reference').click());
+    expect(card()).toBeNull();
+    const text = () => act(async () => surface().focus());
+    for (const [code, init] of [['KeyF', { ctrlKey: true }], ['KeyT', {}], ['KeyA', {}]] as const) {
+      await show();
+      expect(card()).not.toBeNull();
+      await text();
+      await key(code, init);
+      expect(card()).toBeNull();
+      await text();
+      await key('Escape'); // one is enough
+      expect(overlays.snapshot()).toEqual([]);
+    }
+    await key('KeyT');
+    await show();
+    expect(card()).not.toBeNull();
+    expect(sidebar().getAttribute('data-open')).toBe('false');
+  } finally {
+    rects.mockRestore();
+  }
 });
 
 // ── The keyboard belongs to the text (DESIGN.md: focus is never on the page body) ──
@@ -2672,4 +2746,277 @@ it('the way back names its chapter', async () => {
   await relocate({ sectionIndex: 1, charOffset: 9000, progress: 0.9 }, 'goto');
   const pill = container.querySelector('[aria-label="Return to where you were"] button')!;
   expect(pill.getAttribute('title')).toContain('First chapter (Alt+');
+});
+
+it('a picture that an older version saved at 100% opens as that picture, not as the end of the book', async () => {
+  const picture = { ...mocks.current, cfi: 'epubcfi(/6/4!/4/2)', charOffset: 0, progress: 1, snippet: '' };
+  mocks.saved = picture;
+  withBookmarks([{ ...mark('1', 0), locator: picture, progress: 1 }]);
+  await open();
+  const { progress } = mocks.mount.mock.calls[0]![3] as Locator;
+  expect(progress).toBeLessThan(1);
+  await relocate({ ...picture, progress }, 'mount');
+  expect(container.textContent).not.toContain('End of book');
+  await key('KeyB', { ctrlKey: true });
+  expect(container.querySelector('ul[aria-label="Bookmarks"]')!.textContent).toContain('99%');
+  expect(container.textContent).not.toContain('100%');
+});
+
+/** The next answer to `command` waits for the function returned; `before`: the work itself waits, too. */
+const holding = (command: string, before = false) => {
+  const original = mocks.invoke.getMockImplementation()!;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  mocks.invoke.mockImplementation(async (name: string, args: never) => {
+    if (name !== command) return original(name, args);
+    if (before) await gate;
+    const result = await original(name, args);
+    await gate;
+    return result;
+  });
+  return () => act(async () => release());
+};
+const inSight = { left: 260, right: 270, top: 200, bottom: 224, marginLeft: 100 };
+/** Bookmarks within a screen of the reader's place are visible. */
+const followView = () => mocks.rect.mockImplementation((at: Locator) => {
+  const here = mocks.getLocator() as Locator;
+  return at.charOffset >= here.charOffset && at.charOffset < here.charOffset + 500 ? inSight : null;
+});
+
+it('Ctrl+D belongs to the page it was pressed on, however long an earlier write takes', async () => {
+  const left = bookmarkStore([mark('1', 100), mark('2', 9000), mark('3', 9100)]);
+  followView();
+  await open();
+  await relocate(chars(100));
+  const release = holding('bookmark_remove', true);
+  await key('KeyD', { ctrlKey: true }); // removes the first one, slowly
+  await relocate(chars(5000));
+  await key('KeyD', { ctrlKey: true });
+  await relocate(chars(9000)); // a page with two bookmarks
+  await release();
+  expect(left()).toEqual([5000, 9000, 9100]);
+});
+it('Ctrl+D twice on one page adds and removes, also while the first write is under way and the page moved a line', async () => {
+  const left = bookmarkStore([]);
+  followView();
+  await open();
+  await relocate(chars(5000));
+  const release = holding('bookmark_add', true);
+  await key('KeyD', { ctrlKey: true });
+  await relocate(chars(4900));
+  await key('KeyD', { ctrlKey: true });
+  await release();
+  expect(left()).toEqual([]);
+});
+
+/** A backend that moves the place and the bookmarks 100 characters on whenever a TXT gets new pages. */
+const movingTxt = async (encoding = 'gb18030') => {
+  const original = mocks.invoke.getMockImplementation()!;
+  let prepared = 0;
+  useSettings.setState({ settings: structuredClone(disk) }); // what the test before set is no change
+  mocks.saved = { ...mocks.current, ...chars(1000) };
+  mocks.invoke.mockImplementation(async (command: string, args: never) => {
+    if (command === 'txt_prefs_set') return { encoding };
+    if (command !== 'txt_prepare') return original(command, args);
+    if (prepared++) mocks.saved = { ...mocks.saved!, ...chars(mocks.saved!.charOffset + 100) };
+    return prepared > 1 ? { ...txtExample.result, encoding } : txtExample.result;
+  });
+  mocks.getLocator.mockReturnValue({ ...mocks.current, ...chars(1000) });
+  await act(async () =>
+    root.render(createElement(ReaderView, {
+      book: { ...openExample.result.book, format: 'txt' } as BookRecord, onBack: back, onQuit: quit, saveRef,
+    })));
+};
+const pickEncoding = async () => {
+  await act(async () => button('Text encoding…').click());
+  await act(async () => button('Pick test encoding').click());
+};
+it('leaving while a TXT gets its new pages keeps the place that moved with them', async () => {
+  await movingTxt();
+  mocks.mount.mockImplementationOnce(() => new Promise(() => undefined));
+  await pickEncoding();
+  expect(mocks.mount).toHaveBeenCalledTimes(2); // the new pages are not up yet
+  await act(async () => saveRef.current!());
+  expect(mocks.saved!.charOffset).toBe(1100);
+});
+it('leaving after the backend made the new pages, but before it answered, keeps it as well', async () => {
+  await movingTxt();
+  const release = holding('txt_prepare');
+  await pickEncoding();
+  await relocate(chars(1000), 'resize');
+  await act(async () => saveRef.current!());
+  expect(mocks.saved!.charOffset).toBe(1100);
+  await release();
+  expect((mocks.mount.mock.calls.at(-1)![3] as Locator).charOffset).toBe(1100);
+});
+it('reading on while a TXT is decoded anew: the offsets of the old text are not used in the new one', async () => {
+  await movingTxt();
+  const release = holding('txt_prepare');
+  await pickEncoding();
+  await relocate(chars(1040));
+  await release();
+  expect((mocks.mount.mock.calls.at(-1)![3] as Locator).charOffset).toBe(1100);
+});
+it('Ctrl+D while a TXT is decoded anew marks the place on the new pages', async () => {
+  const left = bookmarkStore([]);
+  await movingTxt();
+  const release = holding('txt_prepare');
+  await pickEncoding();
+  await key('KeyD', { ctrlKey: true });
+  expect(left()).toEqual([1000]); // stored at once, whatever happens to the book
+  await release();
+  expect(left()).toEqual([1100]);
+});
+it('a bookmark on a page that has no counterpart in the new text is taken back, and says so', async () => {
+  const left = bookmarkStore([]);
+  await movingTxt();
+  const release = holding('txt_prepare');
+  await pickEncoding();
+  await relocate(chars(5000));
+  await key('KeyD', { ctrlKey: true });
+  await release();
+  expect(left()).toEqual([]);
+  expect(mocks.toast.error).toHaveBeenCalledWith(expect.stringContaining('bookmark'), expect.anything());
+});
+/** A global setting changes how the open TXT is cut; the text stays the same. */
+const recut = () => act(async () => {
+  useSettings.getState().patch({ txt: { fallbackChunkChars: 5000 } });
+  await useSettings.getState().flush();
+});
+it.each([['before', true], ['after', false]])(
+  'Ctrl+D while a TXT is cut anew belongs to the page it was pressed on (%s the backend moved the places)',
+  async (_, before) => {
+    const left = bookmarkStore([mark('1', 9000)]);
+    await movingTxt('utf-8');
+    followView();
+    const release = holding('txt_prepare', before);
+    await recut();
+    await relocate(chars(5000));
+    await key('KeyD', { ctrlKey: true });
+    await relocate(chars(9000)); // a page with a bookmark
+    await release();
+    expect(mocks.mount).toHaveBeenCalledTimes(2);
+    expect(left()).toEqual([5000, 9000]);
+  });
+it('Ctrl+D on a bookmarked page while a TXT is cut anew removes that one', async () => {
+  const left = bookmarkStore([mark('1', 5000), mark('2', 9000)]);
+  await movingTxt('utf-8');
+  followView();
+  const release = holding('txt_prepare');
+  await recut();
+  await relocate(chars(5000));
+  await key('KeyD', { ctrlKey: true });
+  await relocate(chars(9000));
+  await release();
+  expect(left()).toEqual([9000]);
+});
+it('a bookmark made while a TXT is cut anew is kept when the book is closed before the new pages are up', async () => {
+  const left = bookmarkStore([]);
+  await movingTxt('utf-8');
+  const release = holding('txt_prepare');
+  await recut();
+  await relocate(chars(5000));
+  await key('KeyD', { ctrlKey: true });
+  await key('KeyW', { ctrlKey: true });
+  await act(async () => root.render(null));
+  await release();
+  expect(back).toHaveBeenCalledOnce();
+  expect(left()).toEqual([5000]);
+});
+it('bookmarks that wait for a slow one are still written after the book is closed', async () => {
+  const left = bookmarkStore([]);
+  await open();
+  const release = holding('bookmark_add', true);
+  await relocate(chars(1000));
+  await key('KeyD', { ctrlKey: true });
+  await relocate(chars(5000));
+  await key('KeyD', { ctrlKey: true });
+  await relocate(chars(7000));
+  await key('KeyD', { ctrlKey: true });
+  await key('KeyD', { ctrlKey: true }); // and off again
+  await act(async () => root.render(null));
+  await release();
+  expect(left()).toEqual([1000, 5000]);
+});
+it('a bookmark that could not be written says so, also when the book is closed by then', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  await open();
+  rejecting('bookmark_add');
+  const release = holding('bookmark_add', true);
+  await key('KeyD', { ctrlKey: true });
+  await act(async () => root.render(null));
+  await release();
+  expect(mocks.toast.error).toHaveBeenCalledOnce();
+});
+it('a bookmark written after the backend moved the others gets its place on the new pages, down to the word', async () => {
+  const rows: Bookmark[] = [];
+  bookmarkStore(rows);
+  await movingTxt('utf-8');
+  const store = mocks.invoke.getMockImplementation()!;
+  const [first] = txtExample.result.sections;
+  const manifest = { ...txtExample.result, totalChars: 8000, sections: [
+    { ...first, chars: 4000 }, { ...first, index: 1, title: 'Second', startChar: 4000, chars: 4000 },
+  ] };
+  mocks.invoke.mockImplementation(async (command: string, args: never) => (command === 'txt_prepare' ? manifest : store(command, args)));
+  vi.stubGlobal('fetch', async () => new Response(`<h2>Second</h2><p>${'x'.repeat(1200)} the words of the page ${'y'.repeat(1700)}</p>`));
+  const release = holding('txt_prepare');
+  await recut();
+  await relocate({ ...chars(5000), sectionIndex: 0, snippet: 'the words of the page' });
+  await key('KeyD', { ctrlKey: true });
+  await release();
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ chapterTitle: 'Second', locator: { sectionIndex: 1, charOffset: 1207, globalCharOffset: 5207, snippet: 'the words of the page' } });
+});
+it('Ctrl+D at the end of a book that closes with a picture removes the bookmark an older version made there', async () => {
+  const cfi = 'epubcfi(/6/4!/4/2)';
+  const old = { ...mark('1', 0), locator: { ...mocks.current, cfi, charOffset: 0, progress: 1, snippet: '' }, progress: 1 };
+  const left = bookmarkStore([old]);
+  mocks.anchorCfi.mockReturnValue(cfi);
+  const frame = controlledFrames();
+  await open();
+  await relocate({ cfi: null, charOffset: 0, progress: 1, snippet: '' });
+  await frame();
+  expect(button('Remove bookmark')).toBeDefined();
+  await key('KeyD', { ctrlKey: true });
+  expect(left()).toEqual([]);
+  await key('KeyD', { ctrlKey: true });
+  expect(left()).toEqual([0]);
+});
+it('a place that is stored late is moved with the new pages of its TXT, not written over them', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  await movingTxt();
+  const works = mocks.invoke.getMockImplementation()!;
+  rejecting('position_save');
+  await relocate(chars(2000));
+  await act(async () => saveRef.current!());
+  await act(async () => root.render(null));
+  mocks.invoke.mockImplementation(works);
+  await act(async () =>
+    root.render(createElement(ReaderView, {
+      book: { ...openExample.result.book, format: 'txt' } as BookRecord, onBack: back, onQuit: quit, saveRef,
+    })));
+  expect((mocks.mount.mock.calls.at(-1)![3] as Locator).charOffset).toBe(2100);
+});
+it('a layout switch keeps the page the reader went on to while the place was being saved', async () => {
+  await open();
+  await relocate(chars(1000));
+  const release = holding('position_save', true);
+  await key('KeyM');
+  await relocate(chars(3000));
+  await release();
+  expect(mocks.mount).toHaveBeenCalledTimes(2);
+  expect((mocks.mount.mock.calls[1]![3] as Locator).charOffset).toBe(3000);
+});
+it('the end panel stays away when the reader goes back before it is up', async () => {
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  await open();
+  await relocate({ charOffset: 9000, progress: 1 });
+  now = 1000;
+  await act(async () => {
+    emit('pastEnd', null);
+    emit('relocate', { locator: { ...mocks.current, charOffset: 8000, progress: 0.8 }, reason: 'scroll' });
+  });
+  await act(async () => new Promise((resolve) => setTimeout(resolve, 350)));
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
 });

@@ -174,6 +174,15 @@ export function installDevBackend() {
     };
   }
 
+  /** As the backend counts it (db/stats.rs): the pictures of an EPUB move its progress, but are no text. */
+  const charsLeft = (b: BookRecord): number | null => {
+    const measured = b.format === 'epub' ? metrics.get(b.id)?.sectionChars : undefined;
+    const total = measured?.every((n) => n !== null) ? measured.reduce((sum, n) => sum! + n!, 0) : b.totalChars;
+    const at = b.format === 'epub' ? positions.get(b.id)?.globalCharOffset : undefined;
+    if (total === null || total === undefined) return null;
+    return b.progress >= 1 ? 0 : Math.max(0, Math.round(typeof at === 'number' ? total - at : total * (1 - b.progress)));
+  };
+
   const patchSettings = (patch: unknown) => {
     const regex = (patch as { txt?: { chapterRegex?: string | null } }).txt?.chapterRegex;
     try {
@@ -212,6 +221,8 @@ export function installDevBackend() {
     // The browser has no native overlay, so the buttons use their own click handlers.
     window_set_caption_rects: () => fail('NOT_IMPLEMENTED', 'No native frame in the browser'),
     window_show_system_menu: () => null,
+    window_set_background: ({ color }) =>
+      /^#[0-9a-f]{6}$/i.test(String(color)) ? null : fail('INVALID_ARGUMENT', 'Expected #RRGGBB'),
     open_external_url: () => null, // recorded in __folioDev.calls
     app_take_open_files: () => [],
     window_set_fullscreen: ({ fullscreen }) => (setWindow({ fullscreen: !!fullscreen }), null),
@@ -253,7 +264,7 @@ export function installDevBackend() {
       const removedIds = books.filter((b) => ids.has(b.id)).map((b) => b.id);
       books = books.filter((b) => !ids.has(b.id));
       bookmarks = bookmarks.filter((b) => !ids.has(b.bookId));
-      return { removedIds, fileErrors: [] };
+      return { removedIds, fileErrors: [], keptFiles: [] };
     },
     book_open: ({ bookId }) => {
       const b = book(bookId);
@@ -350,6 +361,7 @@ export function installDevBackend() {
           bookId: b.id, title: b.title, activeMs: (i + 1) * 47 * 60_000, chars: (i + 1) * 42_000,
           progress: b.progress, lastReadAt: b.lastOpenedAt, finished: b.finishedAt !== null,
           charsPerMin: (/^(zh|ja|ko)/.test(b.language ?? '') ? 430 : 1300) + i * 17,
+          charsLeft: charsLeft(b),
         })),
         totals: {
           activeMs: days.reduce((a, d) => a + d.activeMs, 0),

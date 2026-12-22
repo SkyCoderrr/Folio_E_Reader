@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Locator } from '@contract/types';
 import defaults from '../../../contract/settings.defaults.json';
 import type { BookSource } from '../book/BookSource';
+import { createLocatorBridge } from '../locator';
 import { AutoScroller } from '../input/autoScroller';
 import { SmoothScroller } from '../input/smoothScroller';
 import { compileStyle } from '../style/compileStyle';
@@ -389,6 +390,23 @@ describe('page turn slide, paged + 1 (t20u #5)', () => {
     });
     expect(r.isAtEnd()).toBe(true);
     expect(r.getLocator().progress).toBe(1);
+  });
+
+  it('pictures after the last text: only the last page is the end, and an old 100% opens at its picture', async () => {
+    state.docs = [makeDoc(0, 8), ...[1, 2, 3].map((i) => makeDoc(i, 0))];
+    const locatorBridge = createLocatorBridge(4, () => [state.docs[0]!.body.textContent!.length, 0, 0, 0]);
+    const { r } = await mount(1, undefined, style(), undefined, { locatorBridge });
+    await r.goToSectionEdge(1, 'start');
+    const first = r.getLocator();
+    expect(first.progress).toBeLessThan(0.995);
+    await r.goToSectionEdge(3, 'end');
+    const end = r.getLocator();
+    expect(end).toMatchObject({ progress: 1, cfi: null });
+    expect(r.getAnchorCfi()).toMatch(/^epubcfi\(\/6\/8!/); // the picture itself, to know its bookmarks by
+    await r.goTo({ ...first, progress: 1 }); // as older versions saved it
+    expect(pos(r).index).toBe(1);
+    await r.goTo(end);
+    expect(r.isAtEnd()).toBe(true);
   });
 
   it('stops at the book edges', async () => {

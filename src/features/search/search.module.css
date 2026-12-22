@@ -65,6 +65,9 @@
 .icon:disabled {
   color: var(--quiet-mark);
 }
+.scope {
+  margin-block-start: var(--space-2);
+}
 .bar {
   display: flex;
   align-items: center;
@@ -135,10 +138,70 @@
   font-weight: var(--fw-regular);
   font-variant-numeric: tabular-nums;
 }
+/* The first appearance and the latest mention: each has its place in the book beside its name. */
+.mention {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-1) calc(var(--space-2) + var(--space-3));
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: var(--fw-regular);
+}
+.mentionName {
+  color: var(--text-1);
+  font-weight: var(--fw-strong);
+}
+.mentionChapter {
+  grid-column: 1 / -1;
+  min-height: var(--lh-caption);
+  overflow: hidden;
+  color: var(--text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* As tall as the excerpt that takes its place, so that the list does not move under the pointer. */
+.looking {
+  min-height: calc(3 * var(--lh-body) + 2 * var(--space-2));
+  margin: 0;
+  padding: var(--space-2) calc(var(--space-2) + var(--space-3));
+  color: var(--text-3);
+}
+[data-role='latest'] {
+  padding-block-end: var(--space-2);
+  border-block-end: 1px solid var(--border);
+}
 .hits {
   margin: 0;
   padding: 0 var(--space-2);
   list-style: none;
+}
+.row {
+  position: relative;
+}
+.keep {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-end: var(--space-1);
+  display: inline-grid;
+  place-items: center;
+  width: var(--icon-button-dense);
+  height: var(--icon-button-dense);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  cursor: default;
+  opacity: 0;
+}
+/* It has its own room at the end of every row: the excerpt never runs under it. */
+.row:has(> .keep) .hit {
+  padding-inline-end: calc(var(--icon-button-dense) + 2 * var(--space-1));
+}
+.row:focus-within .keep {
+  opacity: 1;
 }
 .hit {
   display: block;
@@ -176,12 +239,20 @@
   color: var(--accent-text);
 }
 .icon:focus-visible,
+.keep:focus-visible,
 .hit:focus-visible {
   outline: var(--focus-ring) solid var(--accent);
   outline-offset: -2px;
 }
 @media (hover: hover) and (pointer: fine) {
   .icon:hover:not(:disabled) {
+    background: var(--active-tint);
+    color: var(--text-1);
+  }
+  .row:hover .keep {
+    opacity: 1;
+  }
+  .keep:hover {
     background: var(--active-tint);
     color: var(--text-1);
   }

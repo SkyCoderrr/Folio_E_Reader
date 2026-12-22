@@ -3,7 +3,7 @@
 use super::same_path;
 use crate::{
     contract::*,
-    db::Database,
+    db::{Database, OwnFiles},
     import::FileAccess,
     profile::Profile,
     storage::{atomic_write, holds_book, io_error, rename_new},
@@ -28,8 +28,8 @@ pub(super) struct Pending {
     pub from: Vec<PathBuf>,
     pub to: PathBuf,
     /// Ids of books whose complete copy was in the new folder before Folio moved anything
-    /// there. Their old files stay: other software may keep the two folders the same, and it
-    /// would repeat a deletion in the new folder.
+    /// there. Their old files stay, whatever becomes of the new ones: other software may keep the
+    /// two folders the same, and it would repeat a deletion in the new folder.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<String>,
 }
@@ -74,9 +74,25 @@ impl Pending {
             .chain([&self.to])
             .any(|f| same_path(f, folder))
     }
-    /// Whether the old files of a book stay where they are, now that it is in the library.
-    fn keeps(&self, id: &str, target: &Path) -> bool {
-        target.is_file() && self.kept.iter().any(|kept| kept == id)
+}
+
+/// What a move may do with the old files of one book. A file that it may not move is copied, and
+/// stays where it is.
+pub(super) struct Rights {
+    own: OwnFiles,
+    kept: bool,
+}
+impl Rights {
+    pub fn of(db: &Database, id: &str, kept: &[String]) -> Result<Self, AppError> {
+        Ok(Self {
+            own: db.own_files(id)?,
+            kept: kept.iter().any(|kept| kept == id),
+        })
+    }
+    /// A file that Folio did not make stays with the user. Where nothing is known about the files of
+    /// a book, they move as they always did: the book is still there after that.
+    fn may_move(&self, path: &Path) -> bool {
+        !self.kept && (is_staged(path) || !self.own.recorded() || self.own.has(path))
     }
 }
 
@@ -174,14 +190,12 @@ pub fn resume(
                 other => other?,
             };
             let waiting = !target.exists();
-            if pending.keeps(&book.id, &target) {
-                return Ok(true);
-            }
-            if let Err(e) = settle(db, &old, &target, &book.id, false, closing) {
+            let rights = Rights::of(db, &book.id, &pending.kept)?;
+            if let Err(e) = settle(db, &old, &target, &book.id, &rights, false, closing) {
                 log::warn!("resumed move of {}: {e}", book.id);
             }
             *changed |= waiting && target.exists();
-            unfinished |= remains(&old, &target);
+            unfinished |= remains(&old, &target, &rights);
             Ok(true)
         })?;
         if !current {
@@ -228,29 +242,46 @@ pub(crate) fn fetch(db: &Database, book: &BookRecord) -> Result<(), AppError> {
             &Old::look(&pending.from, &pending.to).map_err(io_error)?,
             target,
             &book.id,
+            &Rights::of(db, &book.id, &pending.kept)?,
             false,
             &AtomicBool::new(false),
         ),
         _ => Ok(()),
     }
 }
-/// Copies of a book outside its place in the library that an unfinished move left behind, and
-/// the old folders that cannot be searched now.
-pub(crate) fn leftovers(profile: &Profile, book: &BookRecord) -> (Vec<PathBuf>, Vec<PathBuf>) {
-    let Some(pending) = Pending::load(profile) else {
-        return Default::default();
+/// Files of a book outside its place in the library that an unfinished move left behind.
+#[derive(Default)]
+pub(crate) struct Leftovers {
+    pub copies: Vec<PathBuf>,
+    /// What an interrupted copy or deletion left under a temporary name.
+    pub unfinished: Vec<PathBuf>,
+    /// Old folders that cannot be searched now.
+    pub unreachable: Vec<PathBuf>,
+}
+/// Nothing while the library is in a folder that the move is not about: then the user chose to
+/// leave the books of the old folders there. Nor for a book whose old files the move had to keep.
+pub(crate) fn leftovers(db: &Database, book: &BookRecord) -> Leftovers {
+    let Some(pending) = Pending::load(&db.profile)
+        .and_then(|p| p.active(&db.library_dir()))
+        .filter(|p| !p.kept.contains(&book.id))
+    else {
+        return Leftovers::default();
     };
-    let kept = pending.keeps(&book.id, Path::new(&book.file_path));
-    let from = if kept { Vec::new() } else { pending.from };
-    let (reachable, gone): (Vec<_>, Vec<_>) = from.into_iter().partition(|f| f.is_dir());
-    let mut files: Vec<_> = reachable
+    let (reachable, unreachable): (Vec<_>, Vec<_>) =
+        pending.from.into_iter().partition(|f| f.is_dir());
+    let mut copies: Vec<_> = reachable
         .iter()
         .map(|folder| folder.join(file_name(book)))
-        .flat_map(|path| [staged(&path), path])
         .collect();
-    files.push(staged(&pending.to.join(file_name(book))));
-    files.retain(|path| path.is_file());
-    (files, gone)
+    let mut unfinished: Vec<_> = copies.iter().map(|path| staged(path)).collect();
+    unfinished.push(staged(&pending.to.join(file_name(book))));
+    copies.retain(|path| path.is_file());
+    unfinished.retain(|path| path.is_file());
+    Leftovers {
+        copies,
+        unfinished,
+        unreachable,
+    }
 }
 
 pub(super) fn file_name(book: &BookRecord) -> &std::ffi::OsStr {
@@ -276,19 +307,23 @@ fn copies(from: &[PathBuf], target: &Path) -> Vec<PathBuf> {
         .collect()
 }
 /// Whether an old folder still has the book, or is on a drive that may come back with it.
-pub(super) fn remains(old: &Old, target: &Path) -> bool {
-    !copies(&old.folders, target).is_empty()
+pub(super) fn remains(old: &Old, target: &Path, rights: &Rights) -> bool {
+    copies(&old.folders, target)
+        .iter()
+        .any(|copy| !target.is_file() || rights.may_move(copy))
         || !target.is_file()
             && (!old.all_answered() || old.folders.iter().any(|folder| !folder.is_dir()))
 }
 
 /// Brings a book to `target` from the first old folder that has it intact, then deletes what
-/// the old folders still hold of it. Folders that could not be checked are left alone. `verified`: the target is known to be a complete copy.
+/// the old folders still hold of it, as far as `rights` go. Folders that could not be checked are
+/// left alone. `verified`: the target is known to be a complete copy.
 pub(super) fn settle(
     db: &Database,
     old: &Old,
     target: &Path,
     id: &str,
+    rights: &Rights,
     verified: bool,
     stop: &AtomicBool,
 ) -> Result<(), AppError> {
@@ -299,23 +334,22 @@ pub(super) fn settle(
     }
     db.managed_path(target)?;
     let arrived = target.try_exists().map_err(io_error)?;
-    if arrived && copies.is_empty() {
+    let movable: Vec<_> = copies.iter().filter(|copy| rights.may_move(copy)).collect();
+    if arrived && movable.is_empty() {
         return Ok(());
     }
+    let mut own = rights.own.clone();
     if !arrived {
         if copies.is_empty() && !stage.is_file() && !old.all_answered() {
             return Err(io_error(
                 "The old library folder cannot be reached right now",
             ));
         }
-        move_book(
-            choose(&copies, id).map_err(io_error)?,
-            target,
-            &stage,
-            id,
-            stop,
-        )
-        .map_err(io_error)?;
+        let source = choose(&copies, id).map_err(io_error)?;
+        let stays = source.is_some_and(|source| !rights.may_move(source));
+        move_book(source, target, &stage, id, stays, stop).map_err(io_error)?;
+        own.add(target);
+        record(db, id, &mut own, &movable);
         // No copy was intact: keep the others, one may be worth more than the one chosen.
         if copies.len() > 1 && !holds_book(target, id).map_err(io_error)? {
             return Ok(());
@@ -324,17 +358,32 @@ pub(super) fn settle(
         return Err(io_error("Destination contains a conflicting book file"));
     }
     // Unfinished copies first, because discard needs their name.
-    let (unfinished, complete): (Vec<_>, Vec<_>) = copies.iter().partition(|copy| is_staged(copy));
+    let (unfinished, complete): (Vec<&PathBuf>, Vec<&PathBuf>) =
+        movable.iter().copied().partition(|copy| is_staged(copy));
     for copy in unfinished {
         if let Err(e) = fs::remove_file(copy) {
             log::warn!("unfinished copy left at {}: {e}", copy.display());
         }
     }
-    for copy in complete {
-        discard(copy, target, distinct)?;
-    }
+    let discarded = complete
+        .into_iter()
+        .try_for_each(|copy| discard(copy, target, distinct));
+    record(db, id, &mut own, &movable);
+    discarded?;
     let _ = fs::remove_file(&stage);
     Ok(())
+}
+/// Notes what became of the files that a move could touch. Should that fail, some file is not
+/// known to be Folio's, and stays when the book is removed.
+fn record(db: &Database, id: &str, own: &mut OwnFiles, movable: &[&PathBuf]) {
+    for copy in movable {
+        if matches!(copy.try_exists(), Ok(false)) {
+            own.drop(copy);
+        }
+    }
+    if let Err(e) = db.set_own_files(id, own) {
+        log::warn!("files of {id}: {e}");
+    }
 }
 /// Prefers a copy whose content is right. A damaged one still moves along when it is all there
 /// is, but an interrupted copy never does.
@@ -359,6 +408,7 @@ fn move_book(
     target: &Path,
     stage: &Path,
     id: &str,
+    stays: bool,
     stop: &AtomicBool,
 ) -> io::Result<()> {
     let Some(source) = source else {
@@ -371,6 +421,9 @@ fn move_book(
             "The book file was not found",
         ));
     };
+    if stays {
+        return copy_across(source, target, stage, id, stop);
+    }
     match rename_new(source, target) {
         Ok(()) => return Ok(()),
         // Only a move to another volume needs a copy.
@@ -380,8 +433,8 @@ fn move_book(
     }
     copy_across(source, target, stage, id, stop)
 }
-/// Copies to a temporary name first: the final name only ever holds a complete book. The
-/// caller deletes the source.
+/// Copies to a temporary name first: the final name only ever holds a complete book. Whether the
+/// source goes then is up to the caller.
 fn copy_across(
     source: &Path,
     target: &Path,
@@ -524,6 +577,17 @@ mod tests {
     fn look(db: &Database, from: &[PathBuf]) -> Old {
         Old::look(from, &db.library_dir()).unwrap()
     }
+    fn rights(db: &Database, id: &str) -> Rights {
+        Rights::of(db, id, &[]).unwrap()
+    }
+    /// As the import or a move would have recorded it.
+    fn made(db: &Database, id: &str, files: &[&Path]) {
+        let mut own = OwnFiles::none();
+        for file in files {
+            own.add(file);
+        }
+        db.set_own_files(id, &own).unwrap();
+    }
     fn run(db: &Database) {
         resume(
             db,
@@ -632,15 +696,33 @@ mod tests {
         fs::hard_link(&target, &source).unwrap();
         assert!(!distinct(&source, &target));
         let old = look(&db, &[source.parent().unwrap().to_owned()]);
-        settle(&db, &old, &target, &id, true, &AtomicBool::new(false)).unwrap();
+        settle(
+            &db,
+            &old,
+            &target,
+            &id,
+            &rights(&db, &id),
+            true,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         discard(&source, &target, distinct).unwrap();
         assert!(source.exists() && target.exists());
-        assert!(!remains(&old, &target));
+        assert!(!remains(&old, &target, &rights(&db, &id)));
         // A real second copy is.
         fs::remove_file(&source).unwrap();
         fs::write(&source, "book").unwrap();
-        assert!(distinct(&source, &target) && remains(&old, &target));
-        settle(&db, &old, &target, &id, false, &AtomicBool::new(false)).unwrap();
+        assert!(distinct(&source, &target) && remains(&old, &target, &rights(&db, &id)));
+        settle(
+            &db,
+            &old,
+            &target,
+            &id,
+            &rights(&db, &id),
+            false,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         assert!(!source.exists() && target.exists());
         assert!(!staged(&source).exists());
     }
@@ -675,14 +757,41 @@ mod tests {
         fs::create_dir(&away).unwrap();
         let file = away.join(source.file_name().unwrap());
         fs::write(&file, "book").unwrap();
-        settle(&db, &old, &target, &id, false, &AtomicBool::new(false)).unwrap_err();
-        assert!(file.exists() && remains(&old, &target));
+        settle(
+            &db,
+            &old,
+            &target,
+            &id,
+            &rights(&db, &id),
+            false,
+            &AtomicBool::new(false),
+        )
+        .unwrap_err();
+        assert!(file.exists() && remains(&old, &target, &rights(&db, &id)));
         fs::write(&target, "book").unwrap();
-        settle(&db, &old, &target, &id, false, &AtomicBool::new(false)).unwrap();
-        assert!(file.exists() && remains(&old, &target));
+        settle(
+            &db,
+            &old,
+            &target,
+            &id,
+            &rights(&db, &id),
+            false,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(file.exists() && remains(&old, &target, &rights(&db, &id)));
         let old = look(&db, &old.folders);
-        settle(&db, &old, &target, &id, false, &AtomicBool::new(false)).unwrap();
-        assert!(!file.exists() && target.exists() && !remains(&old, &target));
+        settle(
+            &db,
+            &old,
+            &target,
+            &id,
+            &rights(&db, &id),
+            false,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
+        assert!(!file.exists() && target.exists() && !remains(&old, &target, &rights(&db, &id)));
     }
     #[test]
     fn a_damaged_or_partial_copy_loses_to_an_intact_one() {
@@ -698,14 +807,32 @@ mod tests {
         let intact = older.join(source.file_name().unwrap());
         fs::write(&intact, "book").unwrap();
         let from = look(&db, &[first.clone(), older]);
-        settle(&db, &from, &target, &id, false, &AtomicBool::new(false)).unwrap();
+        settle(
+            &db,
+            &from,
+            &target,
+            &id,
+            &rights(&db, &id),
+            false,
+            &AtomicBool::new(false),
+        )
+        .unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"book");
         assert_eq!(fs::read_dir(&first).unwrap().count(), 0);
         assert!(!intact.exists());
         // An interrupted copy alone is never published.
         fs::remove_file(&target).unwrap();
         fs::write(staged(&source), "boo").unwrap();
-        settle(&db, &from, &target, &id, false, &AtomicBool::new(false)).unwrap_err();
+        settle(
+            &db,
+            &from,
+            &target,
+            &id,
+            &rights(&db, &id),
+            false,
+            &AtomicBool::new(false),
+        )
+        .unwrap_err();
         assert!(!target.exists() && temp.path().exists());
     }
     #[test]
@@ -718,10 +845,51 @@ mod tests {
         let neighbour = source.with_file_name("notes.txt");
         fs::write(&neighbour, "mine").unwrap();
         pending(&db);
+        made(&db, &id, &[&source]);
         let result = db.remove(std::slice::from_ref(&id)).unwrap();
-        assert!(result.file_errors.is_empty());
+        assert!(result.file_errors.is_empty() && result.kept_files.is_empty());
         assert!(!source.exists() && !staged(&source).exists() && !staged(&target).exists());
         assert!(neighbour.exists());
+    }
+    #[test]
+    fn a_waiting_book_with_unknown_files_is_moved_but_never_deleted() {
+        let (_temp, db, id) = setup(b"book");
+        let (source, target) = paths(&db, &id);
+        fs::write(&source, "book").unwrap();
+        pending(&db);
+        run(&db);
+        assert!(target.exists() && !source.exists());
+        let result = db.remove(std::slice::from_ref(&id)).unwrap();
+        assert!(target.exists() && result.file_errors.is_empty());
+        let path = target.to_string_lossy().into_owned();
+        assert_eq!(result.kept_files, [KeptFile { book_id: id, path }]);
+    }
+    #[test]
+    fn a_move_leaves_the_files_that_folio_did_not_make() {
+        let (_temp, db, id) = setup(b"book");
+        let (source, target) = paths(&db, &id);
+        fs::write(&source, "book").unwrap();
+        pending(&db);
+        made(&db, &id, &[]);
+        run(&db);
+        assert!(target.exists() && source.exists());
+        assert!(!staged(&target).exists() && !Pending::path(&db.profile).exists());
+        assert!(db.remove(&[id]).unwrap().kept_files.is_empty());
+        assert!(!target.exists() && source.exists());
+    }
+    #[test]
+    fn a_new_file_under_the_name_of_a_moved_one_is_not_folios() {
+        let (_temp, db, id) = setup(b"book");
+        let (source, target) = paths(&db, &id);
+        fs::write(&source, "book").unwrap();
+        pending(&db);
+        made(&db, &id, &[&source]);
+        run(&db);
+        assert!(target.exists() && !source.exists());
+        fs::rename(&target, &source).unwrap();
+        db.set_library_dir(source.parent().unwrap().to_owned());
+        assert_eq!(db.remove(&[id]).unwrap().kept_files.len(), 1);
+        assert!(source.exists());
     }
     #[test]
     fn removing_a_book_reports_an_old_folder_it_cannot_reach() {

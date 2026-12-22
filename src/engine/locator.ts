@@ -3,6 +3,7 @@ import * as CFI from '../../vendor/foliate-js/epubcfi.js';
 import type { Locator } from '@contract/types';
 import { invoke } from '../ipc/commands';
 import type { LocatorBridge } from './renderers/FlowRenderer';
+import { withoutFalseEnd } from './renderers/flow/flowAnchor';
 import { buildSectionText, offsetOfBoundary, rangeAtOffset } from './renderers/flow/sectionText';
 
 /** Uses the identical UTF-16 body-text definition as FlowRenderer. */
@@ -83,14 +84,14 @@ export function parseLocator(value: unknown): Locator | undefined {
     Array.from(p.snippet).length > 200
   )
     return;
-  return {
+  return withoutFalseEnd({
     sectionIndex: p.sectionIndex,
     cfi: p.cfi,
     charOffset: p.charOffset,
     globalCharOffset: p.globalCharOffset,
     progress: p.progress,
     snippet: p.snippet,
-  };
+  });
 }
 /** Content identity is stable across filenames and satisfies the KV key grammar. */
 export async function positionKey(file: Blob): Promise<string> {

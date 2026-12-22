@@ -1,5 +1,6 @@
 use super::*;
 use rusqlite::{OptionalExtension, params};
+use std::path::Path;
 
 pub struct NewBook {
     pub id: String,
@@ -231,9 +232,10 @@ impl Database {
                 }
                 match get(&tx, self, id) {
                     Ok(book) => {
+                        let own = super::own_files::read(&tx, id)?;
                         tx.execute("DELETE FROM books WHERE id=?1", [id])
                             .map_err(db_error)?;
-                        books.push(book);
+                        books.push((book, own));
                     }
                     Err(e) if e.code == ErrorCode::BookNotFound => {}
                     Err(e) => return Err(e),
@@ -245,25 +247,39 @@ impl Database {
         let mut result = LibraryRemoveResult {
             removed_ids: Vec::new(),
             file_errors: Vec::new(),
+            kept_files: Vec::new(),
         };
-        for book in books {
+        for (book, own) in books {
             let mut failures = Vec::new();
             let mut paths = vec![
-                PathBuf::from(&book.file_path),
                 self.profile.covers.join(format!("{}.jpg", book.id)),
                 self.profile.cache.join("txt").join(&book.id),
             ];
             // While a move to another folder is unfinished, the copy may still be in an old one.
-            let (leftovers, unreachable) = crate::library_folder::leftovers(&self.profile, &book);
-            if !paths[0].is_file() {
-                failures.extend(unreachable.iter().map(|folder| {
+            let old = crate::library_folder::leftovers(self, &book);
+            let file = PathBuf::from(&book.file_path);
+            let in_library = file.is_file();
+            if !in_library {
+                failures.extend(old.unreachable.iter().map(|folder| {
                     format!(
                         "A copy may remain in {}, which is unavailable",
                         folder.display()
                     )
                 }));
             }
-            paths.extend(leftovers);
+            if own.recorded() {
+                paths.extend(old.unfinished);
+            }
+            for path in [file].into_iter().chain(old.copies) {
+                if own.has(&path) {
+                    paths.push(path);
+                } else if path.is_file() && (!in_library || path == Path::new(&book.file_path)) {
+                    result.kept_files.push(KeptFile {
+                        book_id: book.id.clone(),
+                        path: path.to_string_lossy().into_owned(),
+                    });
+                }
+            }
             for path in paths {
                 let remove = self.managed_path(&path).and_then(|_| {
                     let result = if path.is_dir() {

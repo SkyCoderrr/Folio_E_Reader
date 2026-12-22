@@ -297,6 +297,29 @@
 .menuPopup {
   max-height: var(--available-height);
   overflow-y: auto;
+  scroll-padding-block: var(--space-5); /* an item reached by key is clear of the fade */
+}
+/* It says so: the entries fade out where more of them follow (ui/scrollEdges.ts). */
+.menuPopup[data-more-above]::before,
+.menuPopup[data-more-below]::after {
+  content: '';
+  position: sticky;
+  z-index: 1;
+  display: block;
+  height: var(--space-6);
+  margin-inline: calc(var(--space-2) * -1);
+  background: linear-gradient(var(--fade), var(--surface-float), transparent);
+  pointer-events: none;
+}
+.menuPopup[data-more-above]::before {
+  --fade: to bottom;
+  top: calc(var(--space-2) * -1);
+  margin-block: calc(var(--space-2) * -1) calc(var(--space-2) - var(--space-6));
+}
+.menuPopup[data-more-below]::after {
+  --fade: to top;
+  bottom: calc(var(--space-2) * -1);
+  margin-block: calc(var(--space-2) - var(--space-6)) calc(var(--space-2) * -1);
 }
 .menuPopup:focus-visible {
   outline-offset: calc(var(--focus-ring) * -1);
