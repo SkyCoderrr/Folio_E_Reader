@@ -21,7 +21,13 @@ it('replaces every neutral colour of Sonner with a token, those under the pointe
   root = createRoot(host);
   await act(async () => root!.render(<Toaster />));
   await act(async () => void toast('Added 1 book', { closeButton: true, duration: Infinity }));
-  const { style, dataset } = document.querySelector<HTMLElement>('[data-sonner-toaster]')!;
+  // Sonner shows a toast from a timer.
+  const { style, dataset } = await vi.waitFor(async () => {
+    await act(async () => new Promise((r) => setTimeout(r, 10)));
+    const list = document.querySelector<HTMLElement>('[data-sonner-toaster]');
+    if (!list) throw new Error('no toast yet');
+    return list;
+  });
 
   const sonner = readFileSync('node_modules/sonner/dist/styles.css', 'utf8');
   const names = new Set(
