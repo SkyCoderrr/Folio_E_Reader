@@ -7,20 +7,11 @@ import { errorCopy } from '../ipc/errorCopy';
 import { useOverlay } from '../state/overlayStore';
 import { useSettings } from '../state/settingsStore';
 import { Button } from '../ui/kit';
+import { returnFocus } from '../ui/returnFocus';
 import { statsModel, statsRange } from './statsModel';
 
-const focusHeading = () =>
-  document.querySelector<HTMLElement>('[data-stats-heading]')?.focus({ preventScroll: true });
-
-/** The way in is gone with the screen; the library list (or the book) takes focus, never <body>. */
-function returnFocus() {
-  requestAnimationFrame(() => {
-    if (document.activeElement !== document.body) return;
-    document
-      .querySelector<HTMLElement>('[data-reading-surface], [role="listbox"]')
-      ?.focus({ preventScroll: true });
-  });
-}
+const focusPage = () =>
+  document.querySelector<HTMLElement>('[data-stats-page]')?.focus({ preventScroll: true });
 
 export function StatsScreen({
   onBack,
@@ -55,12 +46,12 @@ export function StatsScreen({
     };
   }, [attempt]);
   const retry = useCallback(() => {
-    focusHeading(); // the button goes with the message
+    focusPage(); // the button goes with the message
     setError('');
     setAttempt((n) => n + 1);
   }, []);
   const turnOn = () => {
-    focusHeading();
+    focusPage();
     patch({ stats: { enabled: true } });
   };
   return (

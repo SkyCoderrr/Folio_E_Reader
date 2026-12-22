@@ -117,7 +117,7 @@ export function StatsReport({
 /** "2 h 5 min": the numbers large, the units small. */
 function Figure({ text }: { text: string }) {
   return text
-    .split(/([a-z]+(?:\/[a-z]+)?)/)
+    .split(/(\s*[a-z]+(?:\/[a-z]+)?\s*)/) // the spaces with the units, so they are small too
     .map((part, i) =>
       i % 2 ? (
         <span key={i} className={styles.unit}>

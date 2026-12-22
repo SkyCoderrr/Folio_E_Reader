@@ -6,14 +6,15 @@ import styles from './StatsPage.module.css';
 
 /** The screen around the stats: the same title bar while they load, fail or show. */
 export function StatsFrame({ onBack, children }: { onBack: () => void; children: ReactNode }) {
-  const heading = useRef<HTMLHeadingElement>(null);
-  // The button that opened the screen is gone. The heading, not Back: no focus ring or tooltip.
-  useEffect(() => heading.current?.focus({ preventScroll: true }), []);
+  const page = useRef<HTMLElement>(null);
+  // The button that opened the screen is gone. The page, not Back: the arrow and page keys scroll it
+  // at once, and there is no focus ring or tooltip.
+  useEffect(() => page.current?.focus({ preventScroll: true }), []);
   return (
     <div className={styles.screen}>
       <TitleBar
         title={
-          <h1 ref={heading} tabIndex={-1} className={styles.titleBarText} data-stats-heading>
+          <h1 id="stats-title" className={styles.titleBarText}>
             Reading stats
           </h1>
         }
@@ -23,7 +24,13 @@ export function StatsFrame({ onBack, children }: { onBack: () => void; children:
           </IconButton>
         }
       />
-      <main className={styles.page}>
+      <main
+        ref={page}
+        tabIndex={-1}
+        className={styles.page}
+        aria-labelledby="stats-title"
+        data-stats-page
+      >
         <div className={styles.content}>{children}</div>
       </main>
     </div>

@@ -67,6 +67,7 @@
 }
 .finished {
   display: inline-flex;
+  vertical-align: top; /* on the line of the other figures */
   align-items: center;
   gap: var(--space-1);
   color: var(--text-1);
@@ -79,6 +80,10 @@
   color: var(--text-3);
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
+}
+.more > span {
+  display: inline-block; /* wraps between the figures, not inside one */
+  white-space: pre;
 }
 @container stats (max-width: 760px) {
   .wide {

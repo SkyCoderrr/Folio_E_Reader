@@ -33,6 +33,13 @@ export function ReadingChart({ days, locale }: { days: StatsDayVM[]; locale?: st
 
   return (
     <div className={styles.chart}>
+      <div className={styles.ticks} aria-hidden="true">
+        {ticks.map((t) => (
+          <span key={t} style={{ bottom: `${(t / top) * 100}%` }}>
+            {t === 0 ? '0' : formatMinutes(t)}
+          </span>
+        ))}
+      </div>
       <div className={styles.plot}>
         {ticks.map((t) => (
           <div
@@ -40,9 +47,7 @@ export function ReadingChart({ days, locale }: { days: StatsDayVM[]; locale?: st
             className={styles.gridline}
             style={{ bottom: `${(t / top) * 100}%` }}
             aria-hidden="true"
-          >
-            <span className={styles.tick}>{t === 0 ? '0' : formatMinutes(t)}</span>
-          </div>
+          />
         ))}
         <div
           role="group"

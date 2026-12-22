@@ -73,7 +73,13 @@ export function BooksTable({
                 >
                   {b.title}
                 </button>
-                {more.length ? <div className={styles.more}>{more.join(' · ')}</div> : null}
+                {more.length ? (
+                  <div className={styles.more}>
+                    {more.map((v, i) => (
+                      <span key={v}>{i < more.length - 1 ? `${v} · ` : v}</span>
+                    ))}
+                  </div>
+                ) : null}
               </td>
               <td>{formatDay(b.lastReadAt, locale)}</td>
               <td>{formatMinutes(b.activeMs)}</td>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { TxtBookPrefs, TxtPrefsPatch } from '@contract/types';
 import { invoke } from '../../ipc/commands';
 import { useSettings } from '../../state/settingsStore';
+import { returnFocus } from '../../ui/returnFocus';
 import { chapterPreviewDebouncer, prepareTxtPreferences, message } from './txtSettings';
 import { EncodingDialog } from './EncodingDialog';
 import { ChapterDetectionDialog, type ChapterPreview } from './ChapterDetectionDialog';
@@ -24,6 +25,7 @@ export function TxtSettingsDialogs({
   const defaults = useSettings((state) => state.settings.txt);
   const debouncer = useRef<ReturnType<typeof chapterPreviewDebouncer> | null>(null);
   const { bookId, mode } = target;
+  useEffect(() => returnFocus, []);
   useEffect(() => {
     let disposed = false;
     const debounce = chapterPreviewDebouncer(bookId, setPreview);

@@ -1,9 +1,27 @@
-/* The plot starts right of the value labels, which hang in the left margin. */
 .chart {
-  padding: var(--space-5) var(--space-5) var(--space-3) 76px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-3);
+  padding: var(--space-5) var(--space-5) var(--space-3) var(--space-4);
   background: var(--surface-1);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+}
+/* All in one cell, so the column is as wide as the longest value; `bottom` puts each at its line. */
+.ticks {
+  display: grid;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.ticks > span {
+  position: relative;
+  grid-area: 1 / 1;
+  align-self: end;
+  margin-bottom: calc(var(--lh-caption) / -2);
 }
 .plot {
   position: relative;
@@ -13,16 +31,6 @@
   position: absolute;
   inset-inline: 0;
   border-top: 1px solid var(--border);
-}
-.tick {
-  position: absolute;
-  right: calc(100% + var(--space-3));
-  top: calc(var(--lh-caption) / -2);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  line-height: var(--lh-caption);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
 }
 .columns {
   position: absolute;
@@ -85,6 +93,7 @@
 }
 .axis {
   position: relative;
+  grid-column: 2;
   height: var(--lh-caption);
   margin-top: var(--space-2);
   color: var(--text-3);

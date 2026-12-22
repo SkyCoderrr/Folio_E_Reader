@@ -1,14 +1,17 @@
 .screen {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  height: 100vh; /* its parent has no height: with 100% the title bar scrolled away */
   background: var(--surface-0);
 }
 .page {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  outline: none; /* focused by the screen itself, never by Tab */
   scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
   container: stats / inline-size;
   color: var(--text-1);
   font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
@@ -16,8 +19,9 @@
 /* Figures and table stay close enough to read across on a very wide window. */
 .content {
   box-sizing: border-box;
+  flex: 1 0 auto;
+  width: 100%;
   max-width: 1120px;
-  min-height: 100%;
   margin: 0 auto;
   padding: var(--space-6) var(--space-6) var(--space-7);
   display: flex;
@@ -29,7 +33,6 @@
   font: inherit;
   overflow: hidden;
   text-overflow: ellipsis;
-  outline: none; /* focused by the screen itself, never by Tab */
 }
 
 .tiles {
@@ -60,6 +63,7 @@
   font-size: var(--fs-body);
   font-weight: var(--fw-regular);
   letter-spacing: 0;
+  white-space: pre;
 }
 
 .head {

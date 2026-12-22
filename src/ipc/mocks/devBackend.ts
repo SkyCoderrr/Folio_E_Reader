@@ -84,7 +84,7 @@ export function installDevBackend() {
   });
   if (!flags.has('few'))
     books.push(
-      ...sampleBooks(now).map((b, i) => ({ ...b, id: hexId(100 + i), filePath: `${LIB}\\${hexId(100 + i)}.${b.format}` })),
+      ...sampleBooks(now).map((b, i) => ({ ...b, totalChars: b.lastOpenedAt ? 300_000 + i * 20_000 : null, id: hexId(100 + i), filePath: `${LIB}\\${hexId(100 + i)}.${b.format}` })),
     );
   if (flags.has('empty')) books = [];
 

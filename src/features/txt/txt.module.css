@@ -17,11 +17,15 @@ div:has(> .body[data-wide]) {
   display: flex;
   flex-direction: column;
   margin: 0 calc(var(--space-3) * -1);
+  /* In a short window the list scrolls and the buttons stay in view. */
+  max-height: calc(100vh - 232px);
+  overflow-y: auto;
 }
 .option {
   display: flex;
   align-items: center;
   gap: var(--space-3);
+  flex: none;
   height: var(--control-h);
   padding: 0 var(--space-3);
   border-radius: var(--radius-md);
@@ -144,7 +148,7 @@ div:has(> .body[data-wide]) {
 .previewList:focus-visible {
   outline-offset: calc(var(--focus-ring) * -1);
 }
-.preview[data-stale] .previewList {
+.preview[data-stale] > :not(:has(.error)) {
   opacity: 0.5;
 }
 .none {
@@ -155,4 +159,5 @@ div:has(> .body[data-wide]) {
 /* The kit lines its buttons up on the right; this one stands apart. */
 .reset {
   margin-right: auto;
+  margin-left: calc(var(--space-4) * -1); /* its text on the edge of the fields */
 }

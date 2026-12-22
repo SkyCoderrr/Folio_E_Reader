@@ -96,7 +96,7 @@ it('takes focus and closes on Escape like the Settings screen', async () => {
   vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === 'stats_query' ? none : []) as never);
   const onBack = vi.fn();
   await render(onBack);
-  expect(document.activeElement?.tagName).toBe('H1');
+  expect(document.activeElement?.tagName).toBe('MAIN');
   expect(overlays.top()).toMatchObject({ id: 'app.stats', kind: 'screen' });
   overlays.dismissTop();
   expect(onBack).toHaveBeenCalledOnce();
