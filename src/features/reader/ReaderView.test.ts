@@ -797,7 +797,7 @@ it('persists reader Appearance UI edits and applies style to the existing render
   expect(container.querySelector('aside[aria-label="Appearance"]')?.getAttribute('data-open')).toBe(
     'true',
   );
-  const input = container.querySelector('input[aria-label="Size value"]') as HTMLInputElement;
+  const input = container.querySelector('input[aria-label="Text size value"]') as HTMLInputElement;
   await act(async () => {
     input.focus();
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '28');
@@ -809,7 +809,8 @@ it('persists reader Appearance UI edits and applies style to the existing render
   expect(disk.styleOverrides.font?.size).toBe(28);
   const mounts = mocks.mount.mock.calls.length;
   await act(async () => button('Sepia').click());
-  expect(mocks.setStyle.mock.calls.at(-1)?.[0]).toMatchObject({ fontSizePx: 20 });
+  // The built-in themes change the colours only: the text size just chosen stays.
+  expect(mocks.setStyle.mock.calls.at(-1)?.[0]).toMatchObject({ fontSizePx: 28, background: '#F3EAD7' });
   expect(mocks.mount).toHaveBeenCalledTimes(mounts);
   await act(async () => useSettings.getState().flush());
   expect(disk.activePresetId).toBe('builtin.sepia');
