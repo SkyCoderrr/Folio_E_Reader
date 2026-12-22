@@ -272,7 +272,7 @@ export function installDevBackend() {
         const { sections } = await splitTxt(String(bookId), String(chapterRegex), Number(headingMaxChars));
         return { count: sections.length, first20: sections.slice(0, 20).map((s) => s.title) };
       } catch (e) {
-        if (e instanceof SyntaxError) fail('TXT_REGEX_INVALID', e.message);
+        if (e instanceof SyntaxError) fail('TXT_REGEX_INVALID', e.message, { message: e.message, position: null });
         throw e;
       }
     },
@@ -326,7 +326,8 @@ export function installDevBackend() {
       const days = [];
       for (let t = new Date(`${String(fromDay)}T12:00`).getTime(); localDay(t) <= String(toDay); t += DAY) {
         const seed = Math.floor(t / DAY) % 7;
-        const activeMs = flags.has('empty') || seed === 3 ? 0 : (seed + 1) * 9 * 60_000;
+        const old = now - t > 150 * DAY; // reading began five months ago
+        const activeMs = flags.has('empty') || seed === 3 || old ? 0 : (seed + 1) * 9 * 60_000;
         days.push({ day: localDay(t), activeMs, chars: Math.round((activeMs / 60_000) * 900) });
       }
       const read = books.filter((b) => b.progress > 0).slice(0, 12);
@@ -334,7 +335,8 @@ export function installDevBackend() {
         days,
         books: read.map((b, i) => ({
           bookId: b.id, title: b.title, activeMs: (i + 1) * 47 * 60_000, chars: (i + 1) * 42_000,
-          progress: b.progress, lastReadAt: b.lastOpenedAt, charsPerMin: 900, finished: b.finishedAt !== null,
+          progress: b.progress, lastReadAt: b.lastOpenedAt, finished: b.finishedAt !== null,
+          charsPerMin: (/^(zh|ja|ko)/.test(b.language ?? '') ? 430 : 1300) + i * 17,
         })),
         totals: {
           activeMs: days.reduce((a, d) => a + d.activeMs, 0),

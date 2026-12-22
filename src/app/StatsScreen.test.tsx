@@ -5,12 +5,19 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { StatsScreen } from './StatsScreen';
 import { invoke } from '../ipc/commands';
 import { statsRange } from './statsModel';
+import { overlays } from '../state/overlayStore';
+import { useSettings } from '../state/settingsStore';
 vi.mock('../ipc/commands', async (original) => ({
   ...(await original<typeof import('../ipc/commands')>()),
   invoke: vi.fn(),
 }));
 vi.mock('../ui/TitleBar', () => ({
-  TitleBar: ({ leading }: { leading: React.ReactNode }) => leading,
+  TitleBar: ({ leading, title }: { leading: React.ReactNode; title: React.ReactNode }) => (
+    <header>
+      {leading}
+      {title}
+    </header>
+  ),
 }));
 const host = document.createElement('div');
 const root = createRoot(host);
@@ -19,7 +26,7 @@ afterEach(async () => {
   await act(async () => root.render(null));
   vi.resetAllMocks();
 });
-it('queries the last thirty days and opens the book from the mapped table', async () => {
+it('queries all reading and opens the book from the mapped table', async () => {
   vi.mocked(invoke).mockImplementation(async (cmd: string) =>
     cmd === 'library_list'
       ? []
@@ -49,15 +56,65 @@ it('queries the last thirty days and opens the book from the mapped table', asyn
   await act(async () => alice.click());
   expect(onOpenBook).toHaveBeenCalledWith('alice');
   await act(async () =>
-    (host.querySelector('[aria-label="Back to Library"]') as HTMLElement).click(),
+    (host.querySelector('[aria-label="Back to library"]') as HTMLElement).click(),
   );
   expect(onBack).toHaveBeenCalledOnce();
 });
-it('shows query failures and keeps Library available', async () => {
-  vi.mocked(invoke).mockRejectedValue(new Error('unavailable'));
+const none = { days: [], books: [], totals: { activeMs: 0, chars: 0 } };
+const render = (onBack = vi.fn()) =>
+  act(async () => root.render(createElement(StatsScreen, { onBack, onOpenBook: vi.fn() })));
+const button = (name: string) =>
+  [...host.querySelectorAll('button')].find((b) => b.textContent === name);
+
+it('keeps the title bar while loading and on failure, and can try again', async () => {
+  let fail!: (e: unknown) => void;
+  vi.mocked(invoke).mockImplementation((cmd: string) =>
+    cmd === 'stats_query'
+      ? new Promise<never>((_, reject) => (fail = reject))
+      : (Promise.resolve([]) as Promise<never>),
+  );
   const onBack = vi.fn();
-  await act(async () => root.render(createElement(StatsScreen, { onBack, onOpenBook: vi.fn() })));
-  expect(host.querySelector('[role="alert"]')?.textContent).toBe('Something went wrong. Please try again.'); // #10: no raw message
-  await act(async () => host.querySelector('button')!.click());
+  await render(onBack);
+  expect(host.querySelector('h1')?.textContent).toBe('Reading stats');
+  expect(host.querySelector('[role="status"]')?.textContent).toBe('Loading reading stats…');
+  await act(async () => fail(new Error('private detail')));
+  expect(host.querySelector('header h1')).not.toBeNull();
+  const alert = host.querySelector('[role="alert"]')!;
+  expect(alert.textContent).toContain('Something went wrong. Please try again.'); // #10: no raw message
+  expect(alert.textContent).not.toContain('private');
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === 'stats_query' ? none : []) as never);
+  await act(async () => button('Try again')!.click());
+  expect(host.querySelector('[data-slot="stats-empty"]')).not.toBeNull();
+  await act(async () =>
+    (host.querySelector('[aria-label="Back to library"]') as HTMLElement).click(),
+  );
   expect(onBack).toHaveBeenCalledOnce();
+});
+
+it('takes focus and closes on Escape like the Settings screen', async () => {
+  document.body.append(host);
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === 'stats_query' ? none : []) as never);
+  const onBack = vi.fn();
+  await render(onBack);
+  expect(document.activeElement?.tagName).toBe('H1');
+  expect(overlays.top()).toMatchObject({ id: 'app.stats', kind: 'screen' });
+  overlays.dismissTop();
+  expect(onBack).toHaveBeenCalledOnce();
+  await act(async () => root.render(null));
+  expect(overlays.any()).toBe(false);
+  host.remove();
+});
+
+it('says when tracking is off and turns it on', async () => {
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === 'stats_query' ? none : []) as never);
+  const patch = vi.fn();
+  const before = useSettings.getState();
+  const stats = { ...before.settings.stats, enabled: false };
+  useSettings.setState({ settings: { ...before.settings, stats }, patch });
+  await render();
+  expect(host.textContent).toContain('Reading stats are off');
+  await act(async () => button('Turn on')!.click());
+  expect(patch).toHaveBeenCalledWith({ stats: { enabled: true } });
+  await act(async () => useSettings.setState({ settings: before.settings, patch: before.patch }));
+  expect(host.textContent).not.toContain('Reading stats are off');
 });

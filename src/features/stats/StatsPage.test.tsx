@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StatsPage } from './StatsPage';
 import { formatMinutes, formatSpeed, timeLeftMs } from './format';
-import { AutoScrollPill } from '../autoscroll/AutoScrollPill';
 
 const noop = () => {};
-const colors = { bg: 'rgb(1 1 1)', text1: 'rgb(2 2 2)', text2: 'rgb(3 3 3)', border: 'rgb(4 4 4)' };
 
 describe('StatsPage', () => {
   it('renders bars, totals and the book table', () => {
@@ -22,8 +20,8 @@ describe('StatsPage', () => {
             bookId: 'a',
             title: 'Moby',
             activeMs: 9_000_000,
-            progress: 1,
-            lastReadAt: '2026-10-30',
+            progress: 0.4,
+            lastReadAt: '2026-10-30T12:00:00Z',
             charsPerMin: 900,
           },
         ]}
@@ -33,13 +31,13 @@ describe('StatsPage', () => {
       />,
     );
     expect(html.match(/data-slot="bar"/g)).toHaveLength(30);
-    expect(html).toContain('30 min'); // today
+    expect(html).toContain('Today: 30 min');
     expect(html).toContain('Moby');
-    expect(html).toContain('100%');
-    expect(html).toContain('This month');
+    expect(html).toContain('40%');
+    expect(html).toContain('Last 7 days');
     expect(html).toContain('Reading stats');
     expect(html).not.toContain('Folio');
-    expect(html).toContain('Oct 1'); // axis start
+    expect(html).toContain('Oct 2'); // four weeks before the last day
     expect(html).toContain('Today');
     expect(html).toContain('900 chars/min');
   });
@@ -53,31 +51,16 @@ describe('StatsPage', () => {
   });
 });
 
-describe('AutoScrollPill', () => {
-  it('shows speed when running and Paused when paused', () => {
-    const run = renderToStaticMarkup(
-      <AutoScrollPill active paused={false} speedLabel="120%" colors={colors} />,
-    );
-    expect(run).toContain('120%');
-    expect(run).toContain('data-paused="false"');
-    const paused = renderToStaticMarkup(
-      <AutoScrollPill active paused speedLabel="120%" colors={colors} />,
-    );
-    expect(paused).toContain('Paused');
-    expect(paused).not.toContain('>120%<');
-  });
-
+describe('stats formats', () => {
   it('formats sub-minute durations, word speeds, time left and hides the unqualified average', () => {
     expect(formatMinutes(20_000)).toBe('< 1 min');
     expect(formatMinutes(0)).toBe('0 min');
     expect(formatSpeed(1100, 'en')).toBe('200 words/min');
     expect(formatSpeed(1100, 'zh-Hans')).toBe('1,100 chars/min');
     expect(
-      timeLeftMs({ activeMs: 240_000, chars: 1000, progress: 0.5, totalChars: 10_000 }),
+      timeLeftMs({ charsPerMin: null, progress: 0.5, totalChars: 10_000 }),
     ).toBeNull();
-    expect(timeLeftMs({ activeMs: 600_000, chars: 6000, progress: 0.5, totalChars: 12_000 })).toBe(
-      600_000,
-    );
+    expect(timeLeftMs({ charsPerMin: 600, progress: 0.5, totalChars: 12_000 })).toBe(600_000);
     const days = [{ day: '2026-10-30', activeMs: 20_000, chars: 500 }];
     const html = renderToStaticMarkup(
       <StatsPage
