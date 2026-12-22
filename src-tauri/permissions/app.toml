@@ -18,3 +18,23 @@ commands.allow = ["chapter_mark_read"]
 identifier = "allow-book-set-section-chars"
 description = "Persist measured EPUB section characters and TOC offsets."
 commands.allow = ["book_set_section_chars"]
+
+[[permission]]
+identifier = "allow-window-show-system-menu"
+description = "Show the native window menu at the cursor."
+commands.allow = ["window_show_system_menu"]
+
+[[permission]]
+identifier = "allow-open-external-url"
+description = "Open a validated http, https or mailto link in the user's default app."
+commands.allow = ["open_external_url"]
+
+[[permission]]
+identifier = "allow-app-take-open-files"
+description = "Take the book files Folio was asked to open."
+commands.allow = ["app_take_open_files"]
+
+[[permission]]
+identifier = "allow-book-set-finished"
+description = "Mark a book as finished or not finished."
+commands.allow = ["book_set_finished"]

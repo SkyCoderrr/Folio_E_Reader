@@ -1,4 +1,4 @@
-# Errors (contract v0.9.0)
+# Errors (contract v0.10.0)
 
 ## Shape
 
@@ -35,7 +35,7 @@ Rust: `AppError { code: ErrorCode, message: String, details: Option<serde_json::
 | Code | M | When | `details` |
 | --- | --- | --- | --- |
 | `INVALID_ARGUMENT` | M0 | Args are well-typed but invalid: bad pattern (book id, key, job id, chord in a non-settings command), out of range, empty list, relative path, reuse of any previously accepted `jobId`, KV value > 64 KiB. | `{ field: string, reason: string }` |
-| `INTERNAL` | M0 | Bug or unexpected state (including caught panics). | none, or `{ context: string }` |
+| `INTERNAL` | M0 | Bug or unexpected state (including caught panics), or Windows refused to open a URL (`open_external_url`). | none, or `{ context: string }` |
 | `NOT_IMPLEMENTED` | M0 | The command is a stub from a later milestone. | `{ command: string }` |
 | `IPC_ERROR` | M0 | **UI-side only:** a non-AppError rejection from `invoke()` (see above). | none |
 | `IO_ERROR` | M0 | A filesystem operation failed (read, write, rename, copy, delete, create dir). | `{ path: string, op: "read" \| "write" \| "rename" \| "copy" \| "delete" \| "mkdir", osCode: number \| null }` |

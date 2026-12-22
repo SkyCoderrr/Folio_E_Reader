@@ -707,6 +707,12 @@ export class ReaderSession {
   handle = (action: ActionId, phase: 'down' | 'up'): boolean => {
     if (this.#suspended) return false;
     switch (action) {
+      // Bound since contract 0.10.0; not implemented yet.
+      case 'search.open':
+      case 'history.back':
+      case 'history.forward':
+      case 'position.goto':
+        return false;
       // Chrome actions (also while opening and with a panel open).
       case 'book.close':
         if (phase === 'down') this.back();

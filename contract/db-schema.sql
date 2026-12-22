@@ -1,4 +1,4 @@
--- E_Reader SQLite schema v3 (contract v0.9.0). Source: PRD §9.3. Owner: Dany_PM.
+-- E_Reader SQLite schema v3 (contract v0.10.0). Source: PRD §9.3. Owner: Dany_PM.
 -- File: <profile>\library.db. Only Rust (src-tauri/src/db/) opens it. See db-schema.md.
 --
 -- Connection setup after read-only user_version preflight, on each writable connection (not part of the migration):

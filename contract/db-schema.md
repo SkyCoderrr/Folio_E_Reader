@@ -1,4 +1,4 @@
-# Database (contract v0.9.0)
+# Database (contract v0.10.0)
 
 Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v3, from PRD §9.3, with CHECK constraints added).
 
@@ -13,6 +13,7 @@ Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v3, from PRD §9.3, with
 | Contract | Source |
 | --- | --- |
 | `BookRecord.id, format, title, author, language, fileName, fileSize, totalChars, progress, addedAt, lastOpenedAt, finishedAt` | `books` columns of the same meaning |
+| `BookRecord.finishedAt` rules | `position_save` and `book_set_finished` (commands.md). The "never cleared" comment on `books.finished_at` in the schema predates 0.10.0; it is stored in existing databases and in the immutable migration 001, so it stays. |
 | `BookRecord.filePath` | `<current library folder>\` + `books.file_rel_path` |
 | `BookRecord.coverPath` | `<profile>\` + `books.cover_rel_path`, or null |
 | `BookRecord.fileMissing` | `!exists(filePath)`, checked on every read |

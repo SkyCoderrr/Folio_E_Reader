@@ -52,6 +52,7 @@ use windows::{
 
 const SUBCLASS_ID: usize = 0x4552_0006;
 const RELAYOUT: u32 = WM_APP + 0x306;
+const SYSTEM_MENU: u32 = WM_APP + 0x307;
 // COLORREF is 0x00BBGGRR. Keep the native margins equal to the dark shell (#111214).
 const FRAME_COLOR: COLORREF = COLORREF(0x0014_1211);
 const BUTTONS: [CaptionButton; 3] = [
@@ -540,6 +541,95 @@ pub fn start_drag(window: &WebviewWindow) -> Result<(), AppError> {
             }
         })
         .map_err(error)
+}
+
+/// The native window menu (WIN-07). Without WS_CAPTION, Windows neither opens it nor keeps its
+/// items up to date.
+pub async fn show_system_menu(window: WebviewWindow) -> Result<(), AppError> {
+    let (sender, mut receiver) = tauri::async_runtime::channel(1);
+    let owned = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let result = (|| {
+                if owned.is_fullscreen().map_err(menu_error)? {
+                    return Ok(());
+                }
+                let hwnd = HWND(owned.hwnd().map_err(menu_error)?.0);
+                if frame(hwnd).is_some() {
+                    // The menu runs a modal loop. Start it from the window procedure: inside this
+                    // callback Tao would hold back every window event until the menu closes.
+                    unsafe { PostMessageW(Some(hwnd), SYSTEM_MENU, WPARAM(0), LPARAM(0)) }
+                        .map_err(menu_error)
+                } else {
+                    track_system_menu(hwnd)
+                }
+            })();
+            let _ = sender.try_send(result);
+        })
+        .map_err(menu_error)?;
+    receiver
+        .recv()
+        .await
+        .ok_or_else(|| menu_error("Window thread closed"))?
+}
+fn menu_error(e: impl std::fmt::Display) -> AppError {
+    AppError::new(ErrorCode::WindowOpFailed, e.to_string())
+        .with_details(serde_json::json!({"op":"window_show_system_menu"}))
+}
+/// Enabled state of each system command, as Windows sets it for a captioned window.
+fn system_menu_states(style: WINDOW_STYLE, zoomed: bool, iconic: bool) -> [(u32, bool); 6] {
+    let normal = !zoomed && !iconic;
+    [
+        (SC_RESTORE, !normal),
+        (SC_MOVE, normal),
+        (SC_SIZE, normal && style.contains(WS_THICKFRAME)),
+        (SC_MINIMIZE, !iconic && style.contains(WS_MINIMIZEBOX)),
+        (SC_MAXIMIZE, !zoomed && style.contains(WS_MAXIMIZEBOX)),
+        (SC_CLOSE, true),
+    ]
+}
+fn system_menu(hwnd: HWND) -> Result<HMENU, AppError> {
+    unsafe {
+        let menu = GetSystemMenu(hwnd, false);
+        if menu.is_invalid() {
+            return Err(menu_error("The window has no system menu"));
+        }
+        let style = WINDOW_STYLE(GetWindowLongPtrW(hwnd, GWL_STYLE) as u32);
+        for (command, enabled) in
+            system_menu_states(style, IsZoomed(hwnd).as_bool(), IsIconic(hwnd).as_bool())
+        {
+            let state = if enabled { MF_ENABLED } else { MF_GRAYED };
+            let _ = EnableMenuItem(menu, command, MF_BYCOMMAND | state);
+        }
+        let _ = SetMenuDefaultItem(menu, SC_CLOSE, 0);
+        Ok(menu)
+    }
+}
+/// Blocks in the menu's modal loop, then queues the choice like a caption button does.
+fn track_system_menu(hwnd: HWND) -> Result<(), AppError> {
+    let menu = system_menu(hwnd)?;
+    unsafe {
+        let mut point = POINT::default();
+        GetCursorPos(&mut point).map_err(menu_error)?;
+        let command = TrackPopupMenuEx(
+            menu,
+            (TPM_RETURNCMD | TPM_RIGHTBUTTON).0,
+            point.x,
+            point.y,
+            hwnd,
+            None,
+        );
+        if command.0 != 0 {
+            PostMessageW(
+                Some(hwnd),
+                WM_SYSCOMMAND,
+                WPARAM(command.0 as usize),
+                LPARAM(0),
+            )
+            .map_err(menu_error)?;
+        }
+    }
+    Ok(())
 }
 
 impl Frame {
@@ -1060,6 +1150,13 @@ unsafe extern "system" fn parent_proc(
                 }
                 return LRESULT(0);
             }
+            SYSTEM_MENU => {
+                frame.reset();
+                if let Err(e) = track_system_menu(hwnd) {
+                    log::warn!("System menu: {e}");
+                }
+                return LRESULT(0);
+            }
             WM_NCDESTROY => {
                 frame.window.state::<FrameGate>().invalidate();
                 frame.clear();
@@ -1127,6 +1224,54 @@ mod tests {
             assert_eq!(packed.0 as i16 as i32, point.x);
             assert_eq!((packed.0 >> 16) as i16 as i32, point.y);
             assert_eq!(packed.0 as usize >> 32, 0);
+        }
+    }
+
+    #[test]
+    fn system_menu_items_follow_the_window_state_without_a_caption() {
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_TOOLWINDOW,
+                w!("STATIC"),
+                w!("EReader system menu"),
+                WS_SYSMENU | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX,
+                80,
+                80,
+                640,
+                480,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let result = std::panic::catch_unwind(|| {
+                let enabled = || {
+                    let menu = system_menu(hwnd).unwrap();
+                    [
+                        SC_RESTORE,
+                        SC_MOVE,
+                        SC_SIZE,
+                        SC_MINIMIZE,
+                        SC_MAXIMIZE,
+                        SC_CLOSE,
+                    ]
+                    .map(|command| {
+                        let state = GetMenuState(menu, command, MF_BYCOMMAND);
+                        assert_ne!(state, u32::MAX, "item {command:#x} is missing");
+                        state & (MF_GRAYED | MF_DISABLED).0 == 0
+                    })
+                };
+                assert_eq!(enabled(), [false, true, true, true, true, true]);
+                let _ = ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+                assert_eq!(enabled(), [true, false, false, true, false, true]);
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+                assert_eq!(enabled(), [false, true, true, true, true, true]);
+            });
+            DestroyWindow(hwnd).unwrap();
+            if let Err(panic) = result {
+                std::panic::resume_unwind(panic);
+            }
         }
     }
 

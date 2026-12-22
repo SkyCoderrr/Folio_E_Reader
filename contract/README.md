@@ -1,6 +1,6 @@
 # E_Reader contract
 
-**Version: 0.9.0** · Status: amended by Codex as editor for Dany_PM, 2026-11-10 · Source of truth: [PRD v1.0](../docs/PRD.md), [USER_STORIES v1.0](../docs/USER_STORIES.md)
+**Version: 0.10.0** · Status: amended for Dany_PM, 2026-12-22 · Source of truth: [PRD v1.0](../docs/PRD.md), [USER_STORIES v1.0](../docs/USER_STORIES.md)
 
 ## Purpose
 
@@ -12,7 +12,7 @@ This folder is the **only** interface between the Rust/Tauri backend (Codex) and
 - **Change process:**
   1. An agent that needs a change proposes it in `.agent-logs/conversation.md` (what, why, and which commands, events or types are affected).
   2. Dany_PM edits `contract/`, bumps the version and adds a changelog entry below.
-  3. Both lanes adopt the new version and cite it in their status notes ("contract 0.9.0").
+  3. Both lanes adopt the new version and cite it in their status notes ("contract 0.10.0").
 - A feature that needs a new command starts only after the command is in the contract (PRD §12.2).
 
 ## Versioning
@@ -62,16 +62,16 @@ Statuses: **stable**, **provisional** (may change after ADR-003), **temporary**,
 
 | M | Commands | Events |
 | --- | --- | --- |
-| **M0** | `app_info`, `app_quit`, `window_get_state`, `window_minimize`, `window_toggle_maximize`, `window_start_drag`, `window_start_resize`ᵖ, `window_set_caption_rects`ᵖ | `app://close-requested`, `window://state-changed`, `window://caption-state`ᵖ |
+| **M0** | `app_info`, `app_quit`, `window_get_state`, `window_minimize`, `window_toggle_maximize`, `window_start_drag`, `window_start_resize`ᵖ, `window_set_caption_rects`ᵖ, `window_show_system_menu`, `open_external_url`, `app_take_open_files` | `app://close-requested`, `app://open-files`, `window://state-changed`, `window://caption-state`ᵖ |
 | **M1** | `window_set_fullscreen`, `kv_get`ᵗ, `kv_set`ᵗ | — |
 | **M2** | `settings_get`, `settings_patch`, `settings_set`, `fonts_list` | `settings://changed` (declared now; first emitted by M7 commands) |
-| **M3** | `dialog_pick_books`, `library_import`, `library_list`, `book_get`, `library_remove`, `book_open`, `position_get`, `position_save` | `import://item`, `import://done` |
+| **M3** | `dialog_pick_books`, `library_import`, `library_list`, `book_get`, `library_remove`, `book_open`, `position_get`, `position_save`, `book_set_finished` | `import://item`, `import://done` |
 | M4 | `txt_prepare`, `txt_preview_split`, `txt_prefs_set` | — |
 | M5 | `chapters_read_get`, `chapter_mark_read`, `bookmarks_list`, `bookmark_add`, `bookmark_remove` (window commands from M0 become production per ADR-003) | — |
 | M7 | `boss_get_status`, `boss_set_shortcut`, `boss_set_enabled` (stable: R lane may start after M0.1), `dialog_pick_folder`ᵈ, `library_set_folder`ᵈ | `boss://hidden`, `boss://shown`, `boss://register-failed`, `tray://open-library`, `tray://open-settings` |
 | M8 | `stats_session_save`, `stats_query`, `book_set_total_chars`, `book_set_section_chars` | — |
 
-ᵖ provisional · ᵗ temporary · ᵈ draft. Counts: M0 8, M1 3, M2 4, M3 8 (**23 M0–M3 with examples**), M4 3, M5 3 (**37 fully specified with examples**), M7 5, M8 3 (**37 total**). Events: 11.
+ᵖ provisional · ᵗ temporary · ᵈ draft. Counts: M0 11, M1 3, M2 4, M3 9 (**27 M0–M3**), M4 3, M5 5, M7 5, M8 4 (**44 total, all with examples**). Events: 12.
 
 ## Decisions (where the PRD was silent or ambiguous)
 
@@ -87,7 +87,7 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 8. **`settings://changed` fires only for backend-originated changes** (managed keys). Writes from the UI get the new object as their result, so there is no echo that could fight the 300 ms debounce.
 9. **settings.json stores the full effective object** (plus preserved unknown keys). The settings schema version is the field `version` (PRD §9.2 name), i.e. the requested "schemaVersion". It is bumped only for breaking moves, not for added keys.
 10. **One chord grammar** for keybindings and the boss key: `Ctrl+`/`Alt+`/`Shift+` in that order + a `KeyboardEvent.code` token, with `KeyX` → `X` and `DigitN` → `N`. This keeps the PRD default `"Ctrl+Alt+B"` canonical while storing physical keys (KB-05), with additional Windows platform validation for the global boss key (settings.md §10).
-11. **The action-id list is frozen in the contract** (34 ids; section stepping removed by the owner in 0.2.1). `boss.toggle` is not a keybinding; it is `bossKey.shortcut`. The default keymap is written in contract chord syntax (settings.md §9).
+11. **The action-id list is frozen in the contract** (38 ids; section stepping removed by the owner in 0.2.1, search/history/go-to added in 0.10.0). `boss.toggle` is not a keybinding; it is `bossKey.shortcut`. The default keymap is written in contract chord syntax (settings.md §9).
 12. **Test profile ⇔ `E_READER_PROFILE_DIR` is set.** Then `library.folder` defaults to `<profile>\library` and `bossKey.enabled` defaults to `false` (honoured if set to true explicitly). The single-instance key is a hash of the canonical profile path; use the `Local\<profile-key>` mutex and bounded current-user handoff channel, retaining identifier `com.dany.ereader` without registering the stock single-instance plugin. A present empty/whitespace/invalid/unwritable or UNC/network override shows a native startup error and exits 2, never falling back to the real profile. Only absence selects the real profile.
 13. **Import jobs:** the UI generates `jobId`; `library_import` returns once the job is queued; per-file `import://item` then `import://done`; jobs run FIFO. Inside folders only `.epub`/`.txt` are candidates, and other files are ignored silently. Files given directly with other extensions are reported as `unsupported`. Re-importing a book whose copy is missing restores the copy (R16).
 14. **DRM and fixed-layout EPUBs are imported**, then `book_open` rejects with `BOOK_DRM_PROTECTED` / `BOOK_FIXED_LAYOUT` so the UI shows the FMT-01 messages. `BookRecord.fileMissing` is computed on every read (R16), and `book_open` rejects `BOOK_FILE_MISSING`.
@@ -98,7 +98,7 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 19. **Ids are strings everywhere,** including bookmark ids (the SQLite rowid as a decimal string).
 20. **Temporary KV** is the file `<profile>\kv.json` (the DB arrives only in M3). `kv_*` are removed after M3.5b and their data is not migrated.
 21. **M0.3/M1.6 dev "open file" uses `<input type="file">`** (no IPC). Such files are outside the asset scope and never need it.
-22. **Status rules:** unread = `lastOpenedAt` null; finished = `progress ≥ 0.995`; `finishedAt` = the first time it reached that value, never cleared.
+22. **Status rules:** unread = `lastOpenedAt` null; finished = `finishedAt` not null, whatever the progress. `position_save` sets it when progress crosses 0.995 from below and clears it when reading resumes below 0.95; `book_set_finished` sets or clears it by hand. Opening a book never changes it (commands.md, `position_save`).
 23. **Library folder is created lazily** (first import), so startup never creates folders in Documents.
 24. **WebView2 user-data folder is `<profile>\webview\`, and browser accelerator keys are off in release builds.** This keeps §9.1 "everything under the profile" true and disables browser-specific shortcuts (no F5 reload, no Ctrl+P print). Local keybindings still require DOM cancellation and IME guards; OS-reserved shortcuts are excluded. The UI never uses web storage for durable state.
 25. **Writes are serialized:** the UI keeps at most one settings write and one `position_save` per book in flight. Rust serializes DB/settings writers and complete library mutations, with consistent read snapshots (commands.md).
@@ -130,3 +130,8 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 
 ### 0.9.0 - 2026-11-12
 - Owner-authorised G8/G9: book_open returns file-hash-bound EPUB section/fragment measurements and a per-book stats seed. book_set_section_chars persists complete or partial measurements; DB migration 003 adds the cache. Settings schema remains 1.
+
+### 0.10.0 - 2026-12-22
+- Owner-authorised for the reader overhaul. New commands: `open_external_url`, `window_show_system_menu`, `app_take_open_files`, `book_set_finished` (44 commands). New event: `app://open-files` (12 events). New reader actions: `search.open`, `history.back`, `history.forward`, `position.goto` (38 ids).
+- Behaviour change: a book is finished if and only if `finishedAt` is not null. `position_save` sets it only when progress crosses 0.995 and clears it when reading resumes below 0.95 (decision 22).
+- The single-instance handoff also carries `.epub`/`.txt` paths. No new error codes. Settings schema stays 1, DB schema stays 3; no migration.

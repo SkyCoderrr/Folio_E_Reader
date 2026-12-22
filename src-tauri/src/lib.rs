@@ -67,6 +67,7 @@ pub fn run() {
         )
         .manage(system::window::Lifecycle::default())
         .manage(system::window_frame::FrameGate::default())
+        .manage(system::open_files::OpenFiles::default())
         .setup(move |app| {
             let initialized = (|| -> Result<(), Box<dyn std::error::Error>> {
                 app.handle().plugin(
@@ -90,16 +91,31 @@ pub fn run() {
                 let pending = Arc::new(system::startup::ShowQueue::default());
                 let show_pending = pending.clone();
                 let handle = app.handle().clone();
-                let instance = system::instance::Instance::acquire(&profile.key(), move || {
-                    if show_pending.request() {
-                        system::window::show(&handle);
-                    }
-                })?;
+                let books = system::open_files::from_args(
+                    std::env::args_os().skip(1),
+                    &std::env::current_dir().unwrap_or_default(),
+                );
+                let instance =
+                    system::instance::Instance::acquire(&profile.key(), &books, move |paths| {
+                        let opening = !paths.is_empty();
+                        handle.state::<system::open_files::OpenFiles>().push(paths);
+                        if show_pending.request() {
+                            system::window::show(&handle);
+                        }
+                        // Before the window exists the UI's first app_take_open_files gets them.
+                        if opening
+                            && handle.get_webview_window("main").is_some()
+                            && let Err(e) = handle.emit(contract::event::APP_OPEN_FILES, ())
+                        {
+                            log::warn!("open files event: {e}");
+                        }
+                    })?;
                 let Some(instance) = instance else {
                     app.handle().exit(0);
                     return Ok(());
                 };
                 app.manage(instance);
+                app.state::<system::open_files::OpenFiles>().push(books);
                 log::info!("Profile instance acquired");
                 let settings = settings::load(&profile, || {
                     app.path().document_dir().map_err(storage::io_error)
@@ -257,6 +273,9 @@ pub fn run() {
             commands::window_start_resize,
             commands::window_set_fullscreen,
             commands::window_set_caption_rects,
+            commands::window_show_system_menu,
+            commands::open_external_url,
+            commands::app_take_open_files,
             commands::kv_get,
             commands::kv_set,
             commands::settings_get,
@@ -276,6 +295,7 @@ pub fn run() {
             commands::book_open,
             commands::position_get,
             commands::position_save,
+            commands::book_set_finished,
             commands::txt_prepare,
             commands::txt_preview_split,
             commands::txt_prefs_set,

@@ -32,6 +32,10 @@ export const DEFAULT_KEYMAP: Partial<Record<ActionId, string[]>> = {
   'autoscroll.toggle': ['S'],
   'book.close': ['Ctrl+W'],
   dismiss: ['Escape'],
+  'search.open': ['Ctrl+F'],
+  'history.back': ['Alt+ArrowLeft'],
+  'history.forward': ['Alt+ArrowRight'],
+  'position.goto': ['Ctrl+G'],
   'autoscroll.pause': ['Space'],
   'autoscroll.faster': ['Equal'],
   'autoscroll.slower': ['Minus'],
@@ -47,8 +51,8 @@ export const DEFAULT_KEYMAP: Partial<Record<ActionId, string[]>> = {
 };
 /**
  * Reader actions that stay live while a panel is open or focus is on a control (the 'panel' scope):
- * they change the chrome or mark the place, never move the reading position, and never use
- * Space/Enter/arrows.
+ * they change the chrome, mark the place or open/retrace a jump, never page or scroll the text, and
+ * never use Space/Enter/bare arrows.
  */
 export const CHROME_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
   'dismiss',
@@ -62,6 +66,10 @@ export const CHROME_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
   'font.decrease',
   'font.reset',
   'book.close',
+  'search.open',
+  'history.back',
+  'history.forward',
+  'position.goto',
 ]);
 /** Whether `action` is routed in `scope` ('panel' carries the chrome subset of the reader). */
 export function inScope(action: ActionId, scope: Scope): boolean {

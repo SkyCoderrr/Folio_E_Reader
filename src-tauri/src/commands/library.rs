@@ -87,7 +87,7 @@ pub async fn library_set_folder(
     .map_err(crate::storage::io_error)?
 }
 
-fn guarded<T>(
+pub(super) fn guarded<T>(
     command: &str,
     operation: impl FnOnce() -> Result<T, AppError>,
 ) -> Result<T, AppError> {
@@ -208,6 +208,17 @@ pub async fn position_save(
 ) -> Result<(), AppError> {
     worker(state.library.clone(), "position_save", move |l| {
         l.db.position_save(&book_id, locator)
+    })
+    .await
+}
+#[tauri::command]
+pub async fn book_set_finished(
+    state: State<'_, AppState>,
+    book_id: String,
+    finished: bool,
+) -> Result<BookRecord, AppError> {
+    worker(state.library.clone(), "book_set_finished", move |l| {
+        l.db.set_finished(&book_id, finished)
     })
     .await
 }

@@ -76,6 +76,12 @@ describe('searchBooks / filterBooks', () => {
     expect(ids(searchBooks(bs, '刘'))).toEqual(['a']);
     expect(ids(searchBooks(bs, '  '))).toEqual(['a', 'b', 'c']);
   });
+  it('takes finished from finishedAt, not from the progress', () => {
+    const marked = book({ id: 'm', progress: 0.3, finishedAt: 5 });
+    const unmarked = book({ id: 'u', progress: 1 });
+    expect(ids(filterBooks([marked, unmarked], 'finished', 'all'))).toEqual(['m']);
+    expect(ids(filterBooks([marked, unmarked], 'reading', 'all'))).toEqual(['u']);
+  });
   it('filters by progress and format', () => {
     expect(ids(filterBooks(bs, 'reading', 'all'))).toEqual(['a']);
     expect(ids(filterBooks(bs, 'unread', 'all'))).toEqual(['b']);

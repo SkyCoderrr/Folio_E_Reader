@@ -1,7 +1,7 @@
 /**
  * E_Reader IPC contract: TypeScript types.
  *
- * Contract version 0.9.0 (see contract/README.md). Owner: Dany_PM.
+ * Contract version 0.10.0 (see contract/README.md). Owner: Dany_PM.
  * Agents never edit this file; propose changes in .agent-logs/conversation.md.
  *
  * Rules (full text in README.md and rust-types.md):
@@ -16,7 +16,7 @@
  * The matching Rust definitions are in contract/rust-types.md (one-to-one, same names).
  */
 
-export const CONTRACT_VERSION = '0.9.0' as const;
+export const CONTRACT_VERSION = '0.10.0' as const;
 
 // ───────────────────────────── Primitives ─────────────────────────────
 
@@ -125,6 +125,11 @@ export interface AppInfo {
   isDebugBuild: boolean;
   /** Title-bar mode this process was started with (window.titleBar takes effect on restart). */
   titleBarMode: TitleBarMode;
+}
+
+export interface OpenExternalUrlArgs {
+  /** Absolute http, https or mailto URL, ≤ 2048 characters. */
+  url: string;
 }
 
 // ───────────────────────────── Window (M0/M1) ─────────────────────────────
@@ -251,6 +256,10 @@ export const ACTION_IDS = [
   'autoscroll.toggle',
   'book.close',
   'dismiss',
+  'search.open',
+  'history.back',
+  'history.forward',
+  'position.goto',
   // scope: reader.autoscroll
   'autoscroll.pause',
   'autoscroll.faster',
@@ -434,7 +443,7 @@ export type Keybindings = Partial<Record<ActionId, Chord[]>>;
 
 /** The complete, effective settings object. Returned by settings_get; validated by settings.schema.json. */
 export interface Settings {
-  /** Schema version of the settings model. Always 1 in contract 0.9.0. */
+  /** Schema version of the settings model. Always 1 in contract 0.10.0. */
   version: 1;
   activePresetId: PresetId;
   presets: Preset[];
@@ -521,7 +530,8 @@ export interface BookRecord {
   progress: number;
   addedAt: UnixMs;
   lastOpenedAt: UnixMs | null;
-  /** First time progress reached ≥ 0.995; never cleared. */
+  /** Finished iff non-null. Set when progress crosses 0.995 or by book_set_finished; cleared by
+   * book_set_finished, or by position_save when reading resumes below 0.95. */
   finishedAt: UnixMs | null;
 }
 
@@ -612,6 +622,11 @@ export interface BookOpenResult {
   /** Null for TXT; EPUB always includes the current file hash, even on a cache miss. */
   epubMetrics: EpubSectionChars | null;
   statsSeed: BookStatsSeed;
+}
+
+export interface BookSetFinishedArgs {
+  bookId: BookId;
+  finished: boolean;
 }
 
 export interface PositionSaveArgs {
@@ -818,6 +833,9 @@ export interface Commands {
   window_start_drag: { args: EmptyArgs; result: null };
   window_start_resize: { args: WindowStartResizeArgs; result: null };
   window_set_caption_rects: { args: WindowSetCaptionRectsArgs; result: null };
+  window_show_system_menu: { args: EmptyArgs; result: null };
+  open_external_url: { args: OpenExternalUrlArgs; result: null };
+  app_take_open_files: { args: EmptyArgs; result: AbsPath[] };
   // M1
   window_set_fullscreen: { args: WindowSetFullscreenArgs; result: null };
   kv_get: { args: KvGetArgs; result: JsonValue };
@@ -836,6 +854,7 @@ export interface Commands {
   book_open: { args: BookIdArgs; result: BookOpenResult };
   position_get: { args: BookIdArgs; result: Locator | null };
   position_save: { args: PositionSaveArgs; result: null };
+  book_set_finished: { args: BookSetFinishedArgs; result: BookRecord };
   // M4 (stable)
   txt_prepare: { args: BookIdArgs; result: TxtManifest };
   txt_preview_split: { args: TxtPreviewSplitArgs; result: TxtPreviewSplitResult };
@@ -867,6 +886,7 @@ export type CommandResult<C extends CommandName> = Commands[C]['result'];
 export interface Events {
   // M0
   'app://close-requested': null;
+  'app://open-files': null;
   'window://state-changed': WindowState;
   'window://caption-state': CaptionStatePayload;
   // M2

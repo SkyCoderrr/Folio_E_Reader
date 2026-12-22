@@ -1,4 +1,6 @@
 import { expect, it } from 'vitest';
+import { ACTION_IDS } from '@contract/types';
+import { DEFAULT_KEYMAP, actionScope } from '../../engine/input/keymap';
 import {
   chordFromEvent,
   findConflict,
@@ -48,6 +50,21 @@ it('applies the boss-key rule', () => {
   expect(validateBossChord('F13').ok).toBe(true);
   expect(validateBossChord('F24').ok).toBe(true);
   expect(validateBossChord('F25').ok).toBe(false);
+});
+
+it('finds no conflict between the default chords, across every contract action', () => {
+  const rows = ACTION_IDS.map((actionId) => ({
+    actionId,
+    scope: actionScope(actionId),
+    chords: DEFAULT_KEYMAP[actionId] ?? [],
+  }));
+  for (const row of rows) {
+    expect(row.chords, row.actionId).not.toHaveLength(0);
+    for (const chord of row.chords) expect(findConflict(rows, row.actionId, chord)).toBeNull();
+  }
+  // Ctrl+F is Find in book in the reader and Search in the library.
+  expect(DEFAULT_KEYMAP['search.open']).toEqual(DEFAULT_KEYMAP['library.search']);
+  expect(findConflict(rows, 'toc.toggle', 'Ctrl+F')?.actionId).toBe('search.open');
 });
 
 it('detects conflicts only inside one scope', () => {

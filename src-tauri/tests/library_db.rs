@@ -196,14 +196,70 @@ fn crud_open_and_position_round_trip_survive_reopen() {
     assert_eq!(db.list().unwrap().len(), 1);
 }
 #[test]
-fn finishing_time_never_clears_and_batch_remove_cascades_all_tables() {
+fn finished_follows_reading_and_the_manual_mark() {
+    let (_temp, db) = database();
+    book(&db);
+    let save = |offset: u64, progress: f64| {
+        let mut value = locator(progress);
+        value["charOffset"] = json!(offset);
+        db.position_save(ID, value).unwrap();
+        db.get(ID).unwrap().finished_at
+    };
+    assert_eq!(db.open_book(ID).unwrap().book.finished_at, None);
+    assert_eq!(save(0, 0.0), None);
+    // Reaching the end finishes the book; resting there or stepping back a little keeps the time.
+    let finished = save(99_600, 0.996);
+    assert!(finished.is_some());
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    assert_eq!(save(100_000, 1.0), finished);
+    assert_eq!(save(96_000, 0.96), finished);
+    assert_eq!(save(99_900, 0.999), finished);
+    // Reading again clears it, and reaching the end again sets it again.
+    assert_eq!(save(10_000, 0.1), None);
+    assert!(save(100_000, 1.0) > finished);
+    // Marked as not finished: reopening at the end does not bring it back.
+    let unmarked = db.set_finished(ID, false).unwrap();
+    assert_eq!((unmarked.finished_at, unmarked.progress), (None, 1.0));
+    assert_eq!(db.open_book(ID).unwrap().book.finished_at, None);
+    assert_eq!(save(100_000, 1.0), None);
+    // Marked as finished in the middle: reopening keeps the mark, reading on clears it.
+    assert_eq!(save(30_000, 0.3), None);
+    let marked = db.set_finished(ID, true).unwrap().finished_at;
+    assert!(marked.is_some());
+    assert_eq!(db.set_finished(ID, true).unwrap().finished_at, marked);
+    db.open_book(ID).unwrap();
+    assert_eq!(save(29_500, 0.295), marked);
+    let stats = db.stats_query("2026-11-10", "2026-11-10").unwrap();
+    assert!(stats.books[0].finished);
+    assert_eq!(save(31_000, 0.31), None);
+    let stats = db.stats_query("2026-11-10", "2026-11-10").unwrap();
+    assert!(!stats.books[0].finished);
+}
+#[test]
+fn a_book_marked_finished_before_its_first_opening_stays_finished() {
+    let (_temp, db) = database();
+    book(&db);
+    let marked = db.set_finished(ID, true).unwrap().finished_at;
+    db.open_book(ID).unwrap();
+    db.position_save(ID, locator(0.0)).unwrap();
+    assert_eq!(db.get(ID).unwrap().finished_at, marked);
+    assert_eq!(
+        db.set_finished("00000000000000000000000000000000", true)
+            .unwrap_err()
+            .code,
+        ErrorCode::BookNotFound
+    );
+    assert_eq!(
+        db.set_finished("bad", true).unwrap_err().code,
+        ErrorCode::InvalidArgument
+    );
+}
+#[test]
+fn batch_remove_cascades_all_tables() {
     let (_temp, db) = database();
     book(&db);
     db.open_book(ID).unwrap();
     db.position_save(ID, locator(1.0)).unwrap();
-    let finished = db.get(ID).unwrap().finished_at.unwrap();
-    db.position_save(ID, locator(0.1)).unwrap();
-    assert_eq!(db.get(ID).unwrap().finished_at, Some(finished));
     db.with(|c| {
         c.execute(
             "INSERT INTO bookmarks(book_id,locator_json,progress,created_at) VALUES (?1,'{}',0,0)",

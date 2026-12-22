@@ -1,4 +1,4 @@
-# Settings (contract v0.9.0)
+# Settings (contract v0.10.0)
 
 Source: PRD §8 (the closed list of v1 settings) and §9.2. Files:
 
@@ -42,7 +42,7 @@ Use one native validator during settings load and `library_set_folder`: require 
 
 `chrome.footerProgress` belongs to chrome because it controls reader presentation, independently of reading-style presets (scope G). `off` hides the readout; `percent` shows book percentage; `chapter` shows current/total chapters (for example 6/24); `both` shows both. The readout lives in the existing in-page footer and remains visible while chrome is hidden; it creates no extra bar. Changes apply live through the existing settings commands/events.
 
-Contract 0.9.0 keeps settings schema version 1: existing files missing `chrome.footerProgress` load as `off` through the defaults merge, preserve other values/unknown keys, and persist the new key on the next settings change. Invalid on-disk values repair to `off`; invalid IPC writes return `SETTINGS_INVALID`. A null patch resets it to `off`.
+Contract 0.10.0 keeps settings schema version 1: existing files missing `chrome.footerProgress` load as `off` through the defaults merge, preserve other values/unknown keys, and persist the new key on the next settings change. Invalid on-disk values repair to `off`; invalid IPC writes return `SETTINGS_INVALID`. A null patch resets it to `off`.
 
 ## 3. Load (startup, lenient)
 
@@ -175,13 +175,13 @@ Per-book TXT values (`txt.encoding`, and overrides of `chapterRegex`, `headingMa
 
 | Scope | Action → default chords |
 | --- | --- |
-| reader | `scroll.down` → `ArrowDown` · `scroll.up` → `ArrowUp` · `page.next` → `PageDown`, `Space`, `ArrowRight` · `page.prev` → `PageUp`, `Shift+Space`, `ArrowLeft` · `chapter.start` → `Home` · `chapter.end` → `End` · `book.start` → `Ctrl+Home` · `book.end` → `Ctrl+End` · `toc.toggle` → `T` · `bookmarks.show` → `Ctrl+B` · `bookmark.toggle` → `Ctrl+D` · `appearance.toggle` → `A` · `chrome.toggle` → `H` · `fullscreen.toggle` → `F11` · `font.increase` → `Ctrl+Equal`, `Ctrl+NumpadAdd` · `font.decrease` → `Ctrl+Minus` · `font.reset` → `Ctrl+0` · `layout.toggleFlow` → `M` · `layout.togglePages` → `D` · `autoscroll.toggle` → `S` · `book.close` → `Ctrl+W` · `dismiss` → `Escape` |
+| reader | `scroll.down` → `ArrowDown` · `scroll.up` → `ArrowUp` · `page.next` → `PageDown`, `Space`, `ArrowRight` · `page.prev` → `PageUp`, `Shift+Space`, `ArrowLeft` · `chapter.start` → `Home` · `chapter.end` → `End` · `book.start` → `Ctrl+Home` · `book.end` → `Ctrl+End` · `toc.toggle` → `T` · `bookmarks.show` → `Ctrl+B` · `bookmark.toggle` → `Ctrl+D` · `appearance.toggle` → `A` · `chrome.toggle` → `H` · `fullscreen.toggle` → `F11` · `font.increase` → `Ctrl+Equal`, `Ctrl+NumpadAdd` · `font.decrease` → `Ctrl+Minus` · `font.reset` → `Ctrl+0` · `layout.toggleFlow` → `M` · `layout.togglePages` → `D` · `autoscroll.toggle` → `S` · `book.close` → `Ctrl+W` · `dismiss` → `Escape` · `search.open` → `Ctrl+F` · `history.back` → `Alt+ArrowLeft` · `history.forward` → `Alt+ArrowRight` · `position.goto` → `Ctrl+G` |
 | reader.autoscroll | `autoscroll.pause` → `Space` · `autoscroll.faster` → `Equal` · `autoscroll.slower` → `Minus` |
 | library | `library.import` → `Ctrl+O` · `library.search` → `Ctrl+F` · `library.viewGrid` → `Ctrl+1` · `library.viewList` → `Ctrl+2` · `library.open` → `Enter` · `library.remove` → `Delete` · `library.selectAll` → `Ctrl+A` |
 | app | `settings.open` → `Ctrl+Comma` · `app.quit` → `Ctrl+Q` |
 | global (OS) | boss key → `bossKey.shortcut` (`Ctrl+Alt+B`), not part of `keybindings` |
 
-Reserved chords (the UI rejects them when recording; PRD §7): `Alt+F4`, `Alt+Tab`, `Ctrl+Alt+Delete`, anything with the Win key (not expressible in the grammar), and `F12` in debug builds. Conflict detection is a UI rule.
+Reserved chords (the UI rejects them when recording; PRD §7): `Alt+F4`, `Alt+Tab`, `Ctrl+Alt+Delete`, anything with the Win key (not expressible in the grammar), and `F12` in debug builds. Conflict detection is a UI rule: the same chord may be bound in two scopes that are never active together (`Ctrl+F` is `search.open` in the reader and `library.search` in the library).
 
 ## 10. Chords
 

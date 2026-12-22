@@ -4,8 +4,6 @@ export type SortDir = 'asc' | 'desc';
 export type ProgressFilter = 'all' | 'reading' | 'unread' | 'finished';
 export type FormatFilter = 'all' | 'epub' | 'txt';
 
-export const FINISHED_AT = 0.995;
-
 const collator = new Intl.Collator(['zh-Hans-u-co-pinyin', 'en'], {
   numeric: true,
   sensitivity: 'base',
@@ -16,8 +14,9 @@ export function defaultSortDir(sort: LibrarySort): SortDir {
   return sort === 'title' || sort === 'author' ? 'asc' : 'desc';
 }
 
+/** The backend owns the rule: a book can be at 100% and marked as not finished, or the reverse. */
 export function isFinished(b: BookRecord): boolean {
-  return b.finishedAt !== null || b.progress >= FINISHED_AT;
+  return b.finishedAt !== null;
 }
 
 export function isNew(b: BookRecord): boolean {

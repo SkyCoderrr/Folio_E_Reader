@@ -1,4 +1,4 @@
-# Commands, UI → backend (contract v0.9.0)
+# Commands, UI → backend (contract v0.10.0)
 
 Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (Rust). Errors are in [`errors.md`](errors.md), events in [`events.md`](events.md). Every M0–M8 command has an example file `examples/<command>.json` (`{ "args": …, "result": … }`) that the UI's IPC mock harness and Codex's contract tests both use. The inline examples below are identical to those files.
 
@@ -17,6 +17,9 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `window_start_drag` | M0 | stable | M0.6 | WIN-07 |
 | `window_start_resize` | M0 | provisional | M0.6 | WIN-07 |
 | `window_set_caption_rects` | M0 | provisional | M0.6 | WIN-07 |
+| `window_show_system_menu` | M0 | stable | 0.10.0 | WIN-07 |
+| `open_external_url` | M0 | stable | 0.10.0 | Links in books |
+| `app_take_open_files` | M0 | stable | 0.10.0 | Open from Explorer |
 | `window_set_fullscreen` | M1 | stable | M1.6 | KB-06 |
 | `kv_get` | M1 | temporary (until M3.5b) | M1.5a | NAV-01 |
 | `kv_set` | M1 | temporary (until M3.5b) | M1.5a | NAV-01 |
@@ -32,6 +35,7 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `book_open` | M3 | stable | M3.5a/b | LIB-09, FMT-01 |
 | `position_get` | M3 | stable | M3.5a | NAV-01 |
 | `position_save` | M3 | stable | M3.5a | NAV-01, ST-01 |
+| `book_set_finished` | M3 | stable | 0.10.0 | LIB-07 |
 | `txt_prepare` | M4 | stable | M4.2 | FMT-04…07 |
 | `txt_preview_split` | M4 | stable | M4.2 | FMT-08 |
 | `txt_prefs_set` | M4 | stable | M4.5 | FMT-05, FMT-08 |
@@ -49,7 +53,7 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `stats_query` | M8 | stable | M8.1a | ST-03…05 |
 | `book_set_total_chars` | M8 | stable | M8.1b | ST-01, ST-05 |
 
-Count: M0 8 · M1 3 · M2 4 · M3 8 · M4 3 · M5 5 · M7 5 · M8 4 = **40**.
+Count: M0 11 · M1 3 · M2 4 · M3 9 · M4 3 · M5 5 · M7 5 · M8 4 = **44**.
 
 ## General rules
 
@@ -77,11 +81,11 @@ No command returns file contents. Commands return **absolute paths**, and the we
 ## Backend runtime obligations (Codex; not commands, but the UI relies on them)
 
 - **Profile** is resolved first (file-layout.md) and logged. `isTestProfile` ⇔ `E_READER_PROFILE_DIR` is set.
-- **Startup order:** resolve profile → logging → single-instance check (key per file-layout.md; a second instance with the same profile un-hides and focuses the first one, emitting `boss://shown { source: "secondInstance" }` if it was hidden, then exits) → load settings using the Rust M0.1 loader (defaults/repairs/migrations) → inspect DB version read-only, then open/migrate when supported (from M3; failure disables DB commands but keeps shell/settings usable) → create the window programmatically → register the boss key if `bossKey.enabled` (from M7) → tray (from M7) → show the window.
+- **Startup order:** resolve profile → logging → single-instance check (key per file-layout.md; a second instance with the same profile un-hides and focuses the first one, emitting `boss://shown { source: "secondInstance" }` if it was hidden, hands over the `.epub`/`.txt` paths of its command line (`app_take_open_files`), then exits) → load settings using the Rust M0.1 loader (defaults/repairs/migrations) → inspect DB version read-only, then open/migrate when supported (from M3; failure disables DB commands but keeps shell/settings usable) → create the window programmatically → register the boss key if `bossKey.enabled` (from M7) → tray (from M7) → show the window.
 - **Main window:** label `main`; default 1280 × 800; minimum 480 × 400 (LM-07); `decorations: false` when the title bar is `custom` (`true` when `native`); native shadow and rounded corners; background `#111214` from creation (no white flash); resizable; `dragDropEnabled: true`; zoom hotkeys disabled. Size, position, maximized state and monitor are restored from `window-state.json`; if the monitor is gone, the window is centred on the primary monitor (WIN-05). Hidden, minimized and fullscreen states are not restored at launch. Disable config-driven auto-creation.
 - **Browser accelerator keys disabled in release builds** (WebView2 `AreBrowserAcceleratorKeysEnabled = false`: no F5/Ctrl+R reload, Ctrl+P print, Ctrl+F find, Ctrl+Shift+I devtools), using stable `with_webview` on the main thread and `ICoreWebView2Settings3::put_AreBrowserAcceleratorKeysEnabled(false)`. Pin compatible Tauri/WebView2 COM bindings. Local `keybindings` still require DOM cancellation and IME handling; editing/navigation accelerators may remain and OS-reserved shortcuts are excluded. Debug builds keep devtools; WebView zoom is fixed at 1.
 - **WebView2 user-data folder** = `<profile>\webview\` via absolute `WebviewWindowBuilder::data_directory(profileDir.join("webview"))`. Pin logging to `TargetKind::Folder { path: profileDir.join("logs"), ... }` and window-state to `<profile>/window-state.json`. The guarantee covers app-controlled persistence/UDF; shared runtime/Windows maintenance is outside it.
-- **No network:** no `http` or `fs` plugin; CSP as in PRD §10.5.
+- **No network:** no `http` or `fs` plugin; CSP as in PRD §10.5. `open_external_url` only asks Windows to open the user's own browser or mail client; Rust and the webview still make no request.
 
 ---
 
@@ -101,7 +105,7 @@ Example (`examples/app_info.json`):
   "args": {},
   "result": {
     "appVersion": "0.1.0",
-    "contractVersion": "0.9.0",
+    "contractVersion": "0.10.0",
     "profileDir": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01",
     "libraryDir": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library",
     "libraryOffline": false,
@@ -193,6 +197,44 @@ Example (`examples/window_set_caption_rects.json`):
     }
   },
   "result": null
+}
+```
+
+### `window_show_system_menu` · M0 · stable
+- **Args:** none. **Returns:** `null`, once the menu has been requested (it does not wait for a choice). **Errors:** `WINDOW_OP_FAILED`.
+- **Side effects:** shows the native window menu (Restore, Move, Size, Minimize, Maximize, Close) at the mouse cursor. Items are enabled as Windows does: Restore only while maximized; Move, Size and Maximize only while not maximized. The chosen item is posted to the main window as a system command, so Close goes through `app://close-requested`. No-op while fullscreen and outside Windows.
+- **UI:** `contextmenu` on a drag area of the custom title bar (and on the app icon, if one is drawn). Needed because the custom frame has no native caption; with the native title bar Windows already offers this menu.
+
+Example (`examples/window_show_system_menu.json`):
+```json
+{ "args": {}, "result": null }
+```
+
+### `open_external_url` · M0 · stable
+- **Args:** `{ url: string }`. **Returns:** `null` once Windows has accepted the request (not when the page has loaded).
+- **Side effects:** opens the URL in the user's default browser or mail client through the Windows shell, never through a command interpreter. Folio itself does no networking.
+- **Validation** (`INVALID_ARGUMENT`, field `url`): at most 2048 characters, both as given and after normalization; scheme `http`, `https` or `mailto` (case-insensitive); no control characters, backslashes or leading/trailing whitespace. `http(s)` needs `scheme://host` written out, with no user name or password. `mailto` needs a recipient containing `@` and no `attach`/`attachment` field. The URL is normalized (international host names to punycode, other characters percent-encoded) and only that form reaches Windows.
+- **Errors:** `INVALID_ARGUMENT`; `INTERNAL` with `{ context: "open_external_url" }` when Windows cannot open it (for example no mail client is installed).
+- **UI:** external links in a book. Pass an absolute URL and show the user where the link goes; book content is untrusted.
+
+Example (`examples/open_external_url.json`):
+```json
+{
+  "args": { "url": "https://standardebooks.org/ebooks/charles-dickens" },
+  "result": null
+}
+```
+
+### `app_take_open_files` · M0 · stable
+- **Args:** none. **Returns:** `AbsPath[]`: the files Folio was asked to open since the last call, oldest first and without duplicates, or `[]`. Taking them empties the queue. **Errors:** `INTERNAL`.
+- **Sources:** the command line of this process (double-click in Explorer, "Open with", a file dropped on the shortcut), and of later launches with the same profile, which hand their paths to this process and exit. Only `.epub` and `.txt` (case-insensitive) absolute paths are kept; relative arguments are resolved against the working directory of the process that received them. Whether the file exists is not checked here. At most 10000 paths are pending.
+- **UI:** call once at startup after listeners are attached, and again on every `app://open-files`. Give the result to `library_import`, then open the book from its `import://item` (`added` and `duplicate` both carry the record).
+
+Example (`examples/app_take_open_files.json`):
+```json
+{
+  "args": {},
+  "result": ["C:\\Users\\dany\\Downloads\\a-tale-of-two-cities.epub", "C:\\Users\\dany\\Downloads\\三体.txt"]
 }
 ```
 
@@ -342,7 +384,7 @@ Example (`examples/library_import.json`):
 - **Args:** none. **Returns:** every `BookRecord`, ordered by `addedAt` descending. Sorting, filtering and search are done in the UI (LIB-06, LIB-07).
 - **Errors:** `DB_ERROR`, `DB_VERSION_UNSUPPORTED`.
 - **Side effects:** none. `fileMissing` and `filePath` are computed against the current library folder on each call.
-- **UI:** fetch on startup and each time the Library view is shown. Apply `import://item` books in between. Status rules: **unread** = `lastOpenedAt === null` (shows "New"); **finished** = `progress ≥ 0.995`; otherwise **reading**.
+- **UI:** fetch on startup and each time the Library view is shown. Apply `import://item` books in between. Status rules: **unread** = `lastOpenedAt === null` (shows "New"); **finished** = `finishedAt !== null`, whatever the progress; otherwise **reading**.
 
 Example (`examples/library_list.json`):
 ```json
@@ -513,7 +555,11 @@ Example (`examples/position_get.json`):
 - **Args:** `{ bookId, locator: Locator }`. Validation: `sectionIndex`, `charOffset` and `globalCharOffset` are integers ≥ 0; `progress` is finite and in 0..1; all integer values obey safe-integer bounds; `snippet` ≤ 200 Unicode scalars; `cfi` ≤ 4096 Unicode scalars. Raw validation requires every Locator key, including nullable `cfi`/`globalCharOffset`. Offsets use UTF-16 code units.
 - **Returns:** `null`.
 - **Errors:** `INVALID_ARGUMENT`, `BOOK_NOT_FOUND`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`.
-- **Side effects, in one transaction:** upsert `positions` (`locator_json` = the locator as serialized by Rust, `updated_at` = now); `books.progress` = `locator.progress`; if `progress ≥ 0.995` and `finished_at` is null, set `finished_at` = now (it is never cleared). No events.
+- **Side effects, in one transaction:** upsert `positions` (`locator_json` = the locator as serialized by Rust, `updated_at` = now); `books.progress` = `locator.progress`; `finished_at` follows the rule below. No events.
+- **Finished rule** (compares with the position stored before this save):
+  - Set `finished_at` = now, if it is null, only when progress **crosses** 0.995: the stored progress was below it, or there was no stored position, and the new progress is at or above it. Saving again at the end does not mark a book the user has marked as not finished.
+  - Clear `finished_at` when the position really moved and the new progress is below 0.95 (the reader only peeked at the end, or is reading the book again).
+  - Otherwise leave it alone. Opening a book saves the restored position, which layout can shift by up to a page, so this is not a move: the same section (for TXT, the same text) and at most 100 characters later or 4096 earlier. The first save of a book is not a move either.
 - **UI (NAV-01):** save 1 s after scrolling settles, on mode switch, on book close, on `boss://hidden` and before `app_quit`. At most one save in flight per book.
 
 Example (`examples/position_save.json`):
@@ -531,6 +577,36 @@ Example (`examples/position_save.json`):
     }
   },
   "result": null
+}
+```
+
+### `book_set_finished` · M3 · stable
+- **Args:** `{ bookId, finished: boolean }`. **Returns:** the updated `BookRecord`.
+- **Errors:** `INVALID_ARGUMENT`, `BOOK_NOT_FOUND`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`.
+- **Side effects:** `true` sets `finishedAt` = now if it is null (an existing time is kept); `false` sets it to null. Progress, position and `lastOpenedAt` do not change. No events. Reading on can change the status again (`position_save`, finished rule).
+- **UI:** "Mark as finished" / "Mark as not finished".
+
+Example (`examples/book_set_finished.json`):
+```json
+{
+  "args": { "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d", "finished": true },
+  "result": {
+    "id": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
+    "format": "epub",
+    "title": "A Tale of Two Cities",
+    "author": "Charles Dickens",
+    "language": "en",
+    "fileName": "a-tale-of-two-cities.epub",
+    "filePath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.epub",
+    "fileSize": 812340,
+    "fileMissing": false,
+    "coverPath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\covers\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.jpg",
+    "totalChars": null,
+    "progress": 0.1834,
+    "addedAt": 1794211200000,
+    "lastOpenedAt": 1794225600000,
+    "finishedAt": 1794312000000
+  }
 }
 ```
 
@@ -871,7 +947,7 @@ Example (`examples/stats_session_save.json`):
 
 ### `stats_query` · M8 · stable
 - **Args:** `StatsQueryArgs { fromDay, toDay }`: exact valid local YYYY-MM-DD dates, inclusive, fromDay <= toDay, at most 3660 days.
-- **Result:** `StatsQueryResult { days, books, totals }`. Days ascend and include zeros: `{ day, activeMs, chars }`. Books includes every current library book ordered by bookId, including zeros: `{ bookId, title, activeMs, chars, progress, lastReadAt, charsPerMin, finished }`. Counts and lastReadAt (latest fragment end, null without data) use only local_day rows in the range. Progress is current books.progress; finished means finished_at != null (sticky). charsPerMin is null until 300000 active ms in the range; otherwise use the latest 1800000 active ms in that range, proportionally trimming the oldest fragment. Ties order by endedAt then row id, latest first. The UI converts Latin speed by dividing by 5.5 and derives time-left using totalChars and progress. Totals `{ activeMs, chars }` sums days; unsafe aggregate integers reject with `DB_ERROR`.
+- **Result:** `StatsQueryResult { days, books, totals }`. Days ascend and include zeros: `{ day, activeMs, chars }`. Books includes every current library book ordered by bookId, including zeros: `{ bookId, title, activeMs, chars, progress, lastReadAt, charsPerMin, finished }`. Counts and lastReadAt (latest fragment end, null without data) use only local_day rows in the range. Progress is current books.progress; finished means finished_at != null (current status, not limited to the range). charsPerMin is null until 300000 active ms in the range; otherwise use the latest 1800000 active ms in that range, proportionally trimming the oldest fragment. Ties order by endedAt then row id, latest first. The UI converts Latin speed by dividing by 5.5 and derives time-left using totalChars and progress. Totals `{ activeMs, chars }` sums days; unsafe aggregate integers reject with `DB_ERROR`.
 - **Errors:** `INVALID_ARGUMENT`, plus the common DB gate. Consistent snapshot, no writes.
 
 Example (`examples/stats_query.json`):

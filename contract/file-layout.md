@@ -1,4 +1,4 @@
-# File layout (contract v0.9.0)
+# File layout (contract v0.10.0)
 
 Source: PRD §9.1, §10.2, §12.1, §12.5. Windows 11 only.
 
@@ -59,7 +59,7 @@ libraryDir = settings.library.folder                       if non-null
 
 - One instance per **profile** (WIN-05, PRD §12.5). The key is `com.dany.ereader.` + the first 16 hex chars of BLAKE3(UTF-8 of the lowercased canonical `profileDir`).
 - Retain bundle identifier `com.dany.ereader`. Use a `Local\<profile-key>` named mutex (the key above) scoped to the same Windows logon session, held until exit, plus a bounded current-user handoff channel with current-user access control. Do not register the stock identifier-wide single-instance plugin.
-- A second launch with the same canonical profile signals show + unminimize + focus, emits `boss://shown { source: "secondInstance" }` if previously hidden, and exits 0. Queue a pending show request if `main` does not exist yet. Different profiles run independently and never focus the owner's window.
+- A second launch with the same canonical profile signals show + unminimize + focus, emits `boss://shown { source: "secondInstance" }` if previously hidden, and exits 0. It also hands over the absolute `.epub`/`.txt` paths of its command line, resolved against its own working directory (`app_take_open_files`). The channel accepts exactly two messages: a fixed show request, and a show request with a length-checked UTF-8 path list of at most 128 KiB; anything else is ignored. Queue a pending show request if `main` does not exist yet. Different profiles run independently and never focus the owner's window.
 
 ## 4. Test-profile rules (PRD §12.5)
 

@@ -111,6 +111,21 @@ impl Database {
         self.with(|c| get(c, self, id))
             .map(|book| inspect(self, book))
     }
+    pub fn set_finished(&self, id: &str, finished: bool) -> Result<BookRecord, AppError> {
+        validate_id(id)?;
+        self.with(|c| {
+            let tx = c.transaction().map_err(db_error)?;
+            tx.execute(
+                "UPDATE books SET finished_at=CASE WHEN ?2 THEN coalesce(finished_at,?3) END WHERE id=?1",
+                params![id, finished, now()],
+            )
+            .map_err(db_error)?;
+            let book = get(&tx, self, id)?;
+            tx.commit().map_err(db_error)?;
+            Ok(book)
+        })
+        .map(|book| inspect(self, book))
+    }
     pub fn list(&self) -> Result<Vec<BookRecord>, AppError> {
         self.with(|c| {
             let mut statement = c

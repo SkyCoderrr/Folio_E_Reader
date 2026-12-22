@@ -253,6 +253,9 @@ fn event_examples() {
     for payload in examples["app://close-requested"].as_array().unwrap() {
         roundtrip::<()>(payload);
     }
+    for payload in examples["app://open-files"].as_array().unwrap() {
+        roundtrip::<()>(payload);
+    }
     for payload in examples["window://state-changed"].as_array().unwrap() {
         roundtrip::<WindowState>(payload);
     }
@@ -285,7 +288,7 @@ fn event_examples() {
     }
 }
 #[test]
-fn txt_and_bookmark_examples() {
+fn txt_bookmark_and_0_10_examples() {
     macro_rules! example {
         ($name:literal, $args:ty, $result:ty) => {{
             let e: Value = serde_json::from_str(include_str!(concat!(
@@ -308,6 +311,10 @@ fn txt_and_bookmark_examples() {
     example!("bookmarks_list", BookIdArgs, Vec<Bookmark>);
     example!("bookmark_add", BookmarkAddArgs, Bookmark);
     example!("bookmark_remove", BookmarkRemoveArgs, ());
+    example!("window_show_system_menu", EmptyArgs, ());
+    example!("open_external_url", OpenExternalUrlArgs, ());
+    example!("app_take_open_files", EmptyArgs, Vec<AbsPath>);
+    example!("book_set_finished", BookSetFinishedArgs, BookRecord);
     example!("chapters_read_get", BookIdArgs, ChaptersReadResult);
     example!("chapter_mark_read", ChapterMarkReadArgs, ChaptersReadResult);
     let preview: Value = serde_json::from_str(include_str!(

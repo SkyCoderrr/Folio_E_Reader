@@ -1,4 +1,4 @@
-# Events, backend → UI (contract v0.9.0)
+# Events, backend → UI (contract v0.10.0)
 
 ## Rules
 
@@ -12,6 +12,7 @@
 | Event | M | Status | Payload |
 | --- | --- | --- | --- |
 | `app://close-requested` | M0 | stable | `null` |
+| `app://open-files` | M0 | stable | `null` |
 | `window://state-changed` | M0 | stable | `WindowState` |
 | `window://caption-state` | M0 | provisional | `CaptionStatePayload` |
 | `settings://changed` | M2 (first emitted in M7) | stable | `SettingsChangedPayload` |
@@ -30,6 +31,10 @@
 - **Rust:** prevent ordinary close, emit once and start one monotonic **3000 ms** deadline; repeated requests do not reset it. Keep the event loop unblocked, stop accepting imports, cancel/drain work only within the remaining budget, then exit with best-effort window-state/DB/log cleanup. Log cleanup errors; app_quit never rejects. SQLite's 5000 ms busy timeout must not extend the shutdown budget.
 - **UI:** bound locator/settings flushing and call `app_quit` in `finally` even if flush rejects.
 - Timeout, session end/logoff and forced termination may lose unacknowledged writes; acknowledged writes are the recovery basis. No guaranteed JS flush on forced shutdown and no import completion after process exit.
+
+### `app://open-files` · M0 · stable
+- **When:** a second launch with the same profile handed over at least one `.epub`/`.txt` path, after the paths were queued and the window was shown. Files from this process's own command line are queued before the window exists and emit nothing.
+- **UI:** call `app_take_open_files`. The event carries no paths, so a missed or repeated event loses and duplicates nothing; the call at startup covers events sent before the listener was attached.
 
 ### `window://state-changed` · M0 · stable
 - **Payload:** `WindowState` (the full state, not a diff).

@@ -10,6 +10,10 @@
     "allow-existing-app-commands",
     "allow-chapters-read-get",
     "allow-chapter-mark-read",
-    "allow-book-set-section-chars"
+    "allow-book-set-section-chars",
+    "allow-window-show-system-menu",
+    "allow-open-external-url",
+    "allow-app-take-open-files",
+    "allow-book-set-finished"
   ]
 }

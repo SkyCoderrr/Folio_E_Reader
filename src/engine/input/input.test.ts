@@ -413,6 +413,17 @@ describe('scoped key router', () => {
     expect(handle).not.toHaveBeenCalled(); // reading keys are off; T is unbound
     window.dispatchEvent(key('KeyA'));
     expect(handle).toHaveBeenCalledWith('appearance.toggle', 'down', expect.any(KeyboardEvent));
+    handle.mockClear();
+    window.dispatchEvent(key('KeyF', { ctrlKey: true }));
+    window.dispatchEvent(key('KeyG', { ctrlKey: true }));
+    window.dispatchEvent(key('ArrowLeft', { altKey: true }));
+    window.dispatchEvent(key('ArrowRight', { altKey: true }));
+    expect(handle.mock.calls.map((call: unknown[]) => call[0])).toEqual([
+      'search.open',
+      'position.goto',
+      'history.back',
+      'history.forward',
+    ]);
   });
   it('Space on a focused button does not turn a page: the reader scope yields to the control', () => {
     const handle = vi.fn(() => true);

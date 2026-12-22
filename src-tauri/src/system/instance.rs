@@ -1,4 +1,4 @@
-use crate::{contract::AppError, storage::io_error};
+use crate::{contract::AppError, storage::io_error, system::open_files};
 use std::{
     sync::{
         Arc,
@@ -18,6 +18,67 @@ use windows::{
 };
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(Some(0)).collect()
+}
+/// The only two handoff messages: SHOW, or OPEN + u32 LE body length + NUL-separated UTF-8 paths.
+const SHOW: &[u8] = b"SHOW";
+const OPEN: &[u8] = b"OPEN";
+/// Room for a full Windows command line (32767 UTF-16 units) in UTF-8.
+const MAX_BODY: usize = 128 * 1024;
+const MAX_MESSAGE: usize = OPEN.len() + 4 + MAX_BODY;
+
+fn encode(paths: &[String]) -> Vec<u8> {
+    let mut body = String::new();
+    for path in paths {
+        if body.len() + 1 + path.len() > MAX_BODY {
+            log::warn!("Too many files for one handoff; the rest are dropped");
+            break;
+        }
+        if !body.is_empty() {
+            body.push('\0');
+        }
+        body.push_str(path);
+    }
+    if body.is_empty() {
+        return SHOW.to_vec();
+    }
+    [OPEN, &(body.len() as u32).to_le_bytes(), body.as_bytes()].concat()
+}
+/// The paths to open (none for SHOW), or None for anything malformed.
+fn decode(message: &[u8]) -> Option<Vec<String>> {
+    if message == SHOW {
+        return Some(Vec::new());
+    }
+    let (length, body) = message.strip_prefix(OPEN)?.split_first_chunk::<4>()?;
+    if body.len() > MAX_BODY || u32::from_le_bytes(*length) as usize != body.len() {
+        return None;
+    }
+    let paths: Vec<String> = std::str::from_utf8(body)
+        .ok()?
+        .split('\0')
+        .map(Into::into)
+        .collect();
+    paths
+        .iter()
+        .all(|path| open_files::accepts(path))
+        .then_some(paths)
+}
+/// One message from the connected client, waiting briefly for a slow one.
+fn receive(pipe: &Handle) -> Option<Vec<u8>> {
+    let deadline = Instant::now() + Duration::from_millis(250);
+    let mut bytes = vec![0u8; MAX_MESSAGE + 1];
+    loop {
+        let mut count = 0;
+        match unsafe { ReadFile(pipe.raw(), Some(&mut bytes), Some(&mut count), None) } {
+            Ok(()) => {
+                bytes.truncate(count as usize);
+                return Some(bytes);
+            }
+            // Larger than any valid message; never parse its tail as another one.
+            Err(e) if e.code() == ERROR_MORE_DATA.to_hresult() => return None,
+            Err(_) if Instant::now() >= deadline => return None,
+            Err(_) => std::thread::sleep(Duration::from_millis(5)),
+        }
+    }
 }
 struct Handle(HANDLE);
 impl Handle {
@@ -90,9 +151,12 @@ fn security() -> Result<Security, AppError> {
     }
 }
 impl Instance {
+    /// The first instance keeps the profile and receives later launches through `on_launch`, with
+    /// the book paths they were given. A later instance hands over `paths` and gets None.
     pub fn acquire(
         key: &str,
-        on_show: impl Fn() + Send + 'static,
+        paths: &[String],
+        on_launch: impl Fn(Vec<String>) + Send + 'static,
     ) -> Result<Option<Self>, AppError> {
         let descriptor = security()?;
         let attributes = SECURITY_ATTRIBUTES {
@@ -106,12 +170,14 @@ impl Instance {
                 .map_err(io_error)?,
         );
         let exists = unsafe { GetLastError() } == ERROR_ALREADY_EXISTS;
-        // Local named pipes + user-only DACL. A fixed 4-byte show request, no paths or arbitrary payloads.
+        // Local named pipe + user-only DACL. One bounded message per launch: see encode/decode.
         let mut session = 0;
         unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) }.map_err(io_error)?;
         let pipe_name = wide(&format!(r"\\.\pipe\{key}.{session}"));
         if exists {
-            let deadline = Instant::now() + Duration::from_secs(2);
+            let message = encode(paths);
+            // Explorer starts one process per selected file, and they queue for the single pipe.
+            let deadline = Instant::now() + Duration::from_secs(5);
             loop {
                 if let Ok(pipe) = unsafe {
                     CreateFileW(
@@ -136,9 +202,11 @@ impl Instance {
                         };
                     }
                     let mut written = 0;
-                    unsafe { WriteFile(pipe.raw(), Some(b"SHOW"), Some(&mut written), None) }
-                        .map_err(io_error)?;
-                    if written == 4 {
+                    // A failed write means the server gave up on us: connect again.
+                    if unsafe { WriteFile(pipe.raw(), Some(&message), Some(&mut written), None) }
+                        .is_ok()
+                        && written as usize == message.len()
+                    {
                         return Ok(None);
                     }
                 }
@@ -157,8 +225,8 @@ impl Instance {
                     | PIPE_NOWAIT
                     | PIPE_REJECT_REMOTE_CLIENTS,
                 1,
-                4,
-                4,
+                0,
+                MAX_MESSAGE as u32,
                 0,
                 Some(&attributes),
             )
@@ -171,28 +239,21 @@ impl Instance {
         let thread_stop = stop.clone();
         let worker = std::thread::spawn(move || {
             while !thread_stop.load(Ordering::Acquire) {
-                let connected = unsafe { ConnectNamedPipe(pipe.raw(), None) };
-                let error = unsafe { GetLastError() };
-                if connected.is_ok() || error == ERROR_PIPE_CONNECTED || error == ERROR_NO_DATA {
-                    let deadline = Instant::now() + Duration::from_millis(250);
-                    loop {
-                        let mut bytes = [0u8; 5];
-                        let mut count = 0;
-                        if unsafe { ReadFile(pipe.raw(), Some(&mut bytes), Some(&mut count), None) }
-                            .is_ok()
-                        {
-                            if count == 4 && &bytes[..4] == b"SHOW" {
-                                on_show();
-                            }
-                            break;
-                        }
-                        if Instant::now() >= deadline {
-                            break;
-                        }
-                        std::thread::sleep(Duration::from_millis(5));
-                    }
+                // Without a client this succeeds once after each disconnect (the pipe listens
+                // again), then fails with ERROR_PIPE_LISTENING. Disconnecting in those states
+                // could cut off a client that is just arriving.
+                let client = unsafe { ConnectNamedPipe(pipe.raw(), None) }.is_err_and(|e| {
+                    e.code() == ERROR_PIPE_CONNECTED.to_hresult()
+                        || e.code() == ERROR_NO_DATA.to_hresult()
+                });
+                if client {
+                    let message = receive(&pipe);
                     unsafe {
                         let _ = DisconnectNamedPipe(pipe.raw());
+                    }
+                    match message.as_deref().and_then(decode) {
+                        Some(paths) => on_launch(paths),
+                        None => log::warn!("Ignored a malformed instance handoff"),
                     }
                 }
                 std::thread::sleep(Duration::from_millis(25));
@@ -221,21 +282,90 @@ mod tests {
         )
         .unwrap();
         let (send, receive) = std::sync::mpsc::channel();
-        let first = Instance::acquire(&profile.key(), move || {
-            send.send(()).unwrap();
+        let first = Instance::acquire(&profile.key(), &[], move |paths| {
+            send.send(paths).unwrap();
         })
         .unwrap()
         .unwrap();
-        assert!(
-            Instance::acquire(&profile.key(), || panic!(
-                "Secondary cannot become receiver"
-            ))
-            .unwrap()
-            .is_none()
-        );
-        receive.recv_timeout(Duration::from_secs(1)).unwrap();
+        let long = format!(r"C:\Books\{}.epub", "三".repeat(200));
+        let launches = [
+            vec![],
+            vec![r"C:\Books\三体.txt".into(), r"\\nas\books\b.EPUB".into()],
+            vec![long; 100],
+        ];
+        for paths in launches {
+            assert!(
+                Instance::acquire(&profile.key(), &paths, |_| panic!(
+                    "Secondary cannot become receiver"
+                ))
+                .unwrap()
+                .is_none()
+            );
+            let received = receive.recv_timeout(Duration::from_secs(1)).unwrap();
+            assert_eq!(received, paths);
+        }
         drop(first);
-        assert!(Instance::acquire(&profile.key(), || {}).unwrap().is_some());
+        assert!(
+            Instance::acquire(&profile.key(), &[], |_| {})
+                .unwrap()
+                .is_some()
+        );
+    }
+    #[test]
+    fn simultaneous_launches_all_hand_over() {
+        let key = format!("ereader-test-burst-{}", std::process::id());
+        let (send, receive) = std::sync::mpsc::channel();
+        let _first = Instance::acquire(&key, &[], move |paths| send.send(paths).unwrap())
+            .unwrap()
+            .unwrap();
+        let path = |i: i32| format!(r"C:\Books\{i:02}.epub");
+        let launches: Vec<_> = (0..15)
+            .map(|i| {
+                let (key, paths) = (key.clone(), [path(i)]);
+                std::thread::spawn(move || Instance::acquire(&key, &paths, |_| {}).unwrap())
+            })
+            .collect();
+        for launch in launches {
+            assert!(launch.join().unwrap().is_none());
+        }
+        let mut received: Vec<_> = (0..15)
+            .flat_map(|_| receive.recv_timeout(Duration::from_secs(1)).unwrap())
+            .collect();
+        received.sort();
+        assert_eq!(received, (0..15).map(path).collect::<Vec<_>>());
+    }
+    #[test]
+    fn handoff_messages_are_bounded_and_length_checked() {
+        let paths = [r"C:\a.epub".to_string(), r"D:\b c.txt".to_string()];
+        let message = encode(&paths);
+        assert_eq!(decode(&message).unwrap(), paths);
+        assert_eq!(encode(&[]), SHOW);
+        assert_eq!(decode(SHOW).unwrap(), Vec::<String>::new());
+        let open = |body: &[u8]| {
+            let length = (body.len() as u32).to_le_bytes();
+            [OPEN, &length, body].concat()
+        };
+        for bad in [
+            b"".to_vec(),
+            b"SHOW ".to_vec(),
+            b"OPEN".to_vec(),
+            message[..message.len() - 1].to_vec(),
+            [&message[..], b"x"].concat(),
+            open(b""),
+            open(b"C:\\a.epub\0"),
+            open(b"a.epub"),
+            open(b"C:\\a.exe"),
+            open(b"C:\\\xff.epub"),
+        ] {
+            assert!(decode(&bad).is_none(), "{bad:?}");
+        }
+        let long = format!(r"C:\{}.epub", "a".repeat(1000));
+        let full = encode(&vec![long.clone(); 1000]);
+        assert!(full.len() <= MAX_MESSAGE);
+        let kept = decode(&full).unwrap();
+        assert!(kept.len() > 100 && kept.iter().all(|path| *path == long));
+        let oversize = vec!["C:\\a.epub"; MAX_BODY / 10 + 1].join("\0");
+        assert!(decode(&open(oversize.as_bytes())).is_none());
     }
     #[test]
     fn different_profiles_run_independently() {
@@ -247,7 +377,7 @@ mod tests {
             Profile::resolve(Some(temp.path().join("a").into_os_string()), || panic!()).unwrap();
         let b =
             Profile::resolve(Some(temp.path().join("b").into_os_string()), || panic!()).unwrap();
-        let _a = Instance::acquire(&a.key(), || {}).unwrap().unwrap();
-        let _b = Instance::acquire(&b.key(), || {}).unwrap().unwrap();
+        let _a = Instance::acquire(&a.key(), &[], |_| {}).unwrap().unwrap();
+        let _b = Instance::acquire(&b.key(), &[], |_| {}).unwrap().unwrap();
     }
 }

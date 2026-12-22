@@ -24,8 +24,12 @@ for (const f of fs.readdirSync(path.join(c, 'examples'))) examples[f.replace(/\.
 const eventsEx = examples._events; delete examples._events;
 
 // 2. Regex == PRD
-const prd = read(path.join(root, 'docs', 'PRD.md'));
-const prdRx = /Default `txt.chapterRegex`:\n```\n(.*?)\n```/s.exec(prd)[1];
+// docs/ is not published, so a clone without it compares the copies with each other instead.
+const prdPath = path.join(root, 'docs', 'PRD.md');
+const prdRx = fs.existsSync(prdPath)
+  ? /Default `txt.chapterRegex`:\n```\n(.*?)\n```/s.exec(read(prdPath))[1]
+  : defaults.txt.chapterRegex;
+if (!fs.existsSync(prdPath)) console.log('docs/PRD.md absent: chapterRegex checked against settings.defaults.json');
 check(defaults.txt.chapterRegex === prdRx, 'defaults chapterRegex != PRD');
 check(schema.properties.txt.properties.chapterRegex.default === prdRx, 'schema regex default != PRD');
 for (const n of ['settings_get', 'settings_patch']) check(examples[n].result.txt.chapterRegex === prdRx, `${n} regex != PRD`);
@@ -171,7 +175,7 @@ const tsConst = (name) => [...new RegExp(`export const ${name} = \\[(.*?)\\] as 
 const tsActions = tsConst('ACTION_IDS');
 const rs = read(path.join(c, 'rust-types.md'));
 const version = /export const CONTRACT_VERSION = '([^']+)'/.exec(ts)[1];
-check(version === '0.9.0', 'CONTRACT_VERSION expected 0.9.0');
+check(version === '0.10.0', 'CONTRACT_VERSION expected 0.10.0');
 check(rs.includes(`pub const CONTRACT_VERSION: &str = "${version}";`), 'Rust contract version != TS');
 check(examples.app_info.result.contractVersion === version, 'app_info contract version != TS');
 const rustBlock = rs.split(/```rust\r?\n/)[1].split(/\r?\n```/)[0] + '\n';
@@ -180,7 +184,7 @@ const rsActions = [...rs.split('pub enum ActionId')[1].split('\n}')[0].matchAll(
 check(eq(tsActions, schema.$defs.ActionId.enum), 'ActionId TS != schema');
 check(eq(tsActions, rsActions), `ActionId TS != Rust (${tsActions.length} vs ${rsActions.length})`);
 check(eq([...tsActions].sort(), [...kmActions].sort()), `ActionId != keymap: ${tsActions.filter((a) => !kmActions.includes(a))} | ${kmActions.filter((a) => !tsActions.includes(a))}`);
-check(tsActions.length === 34, 'ActionId count');
+check(tsActions.length === 38, 'ActionId count');
 check(eq(tsConst('SETTINGS_PANES'), schema.properties.ui.properties.settingsLastPane.enum), 'panes');
 check(eq(tsConst('BUILTIN_PRESET_IDS'), ['builtin.dark', 'builtin.sepia', 'builtin.light', 'builtin.night']), 'builtin ids');
 
@@ -205,7 +209,7 @@ const idx = [...cmdMd.matchAll(/^\| `(\w+)` \| (M\d) \| ([^|]+) \|/gm)].map((m) 
 check(eq(idx.map((x) => x[0]), tsCmds.map((x) => x[0])), 'commands.md index != TS Commands');
 const early = idx.filter(([, m]) => ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M7', 'M8'].includes(m)).map(([n]) => n);
 check(eq([...early].sort(), Object.keys(examples).sort()), `examples != M0-M8: ${early.filter((n) => !examples[n])} | ${Object.keys(examples).filter((n) => !early.includes(n))}`);
-check(tsCmds.length === 40 && early.length === 40, `counts ${tsCmds.length} ${early.length}`);
+check(tsCmds.length === 44 && early.length === 44, `counts ${tsCmds.length} ${early.length}`);
 for (const [n] of tsCmds) {
   check(cmdMd.includes('### `' + n + '`'), `no section ${n}`);
   check(readme.includes('`' + n + '`'), `README map misses ${n}`);
@@ -228,7 +232,7 @@ for (const [name, iface, value] of [
   ['stats_query.totals', 'StatsTotals', examples.stats_query.result.totals],
 ]) check(eq(Object.keys(value).sort(), tsFields(iface).sort()), name + ' keys != ' + iface);
 const bookFields = tsFields('BookRecord');
-for (const b of [...examples.library_list.result, examples.book_get.result, examples.book_open.result.book, ...eventsEx['import://item'].map((p) => p.book).filter(Boolean)]) check(eq(Object.keys(b), bookFields) && JSON.stringify(Object.keys(b)) === JSON.stringify(bookFields), 'BookRecord keys/order');
+for (const b of [...examples.library_list.result, examples.book_get.result, examples.book_set_finished.result, examples.book_open.result.book, ...eventsEx['import://item'].map((p) => p.book).filter(Boolean)]) check(eq(Object.keys(b), bookFields) && JSON.stringify(Object.keys(b)) === JSON.stringify(bookFields), 'BookRecord keys/order');
 check(JSON.stringify(Object.keys(examples.app_info.result)) === JSON.stringify(tsFields('AppInfo')), 'AppInfo keys');
 check(JSON.stringify(Object.keys(examples.window_get_state.result)) === JSON.stringify(tsFields('WindowState')), 'WindowState keys');
 check(JSON.stringify(Object.keys(examples.book_open.result)) === JSON.stringify(tsFields('BookOpenResult')), 'BookOpenResult keys');
@@ -252,7 +256,7 @@ for (const [g, v] of Object.entries(patched.styleOverrides)) if (Object.keys(v).
 check(eq(patched, examples.settings_patch.result), 'settings_patch example result != merge(settings_get, patch)');
 check(eq(examples.settings_set.args.settings, examples.settings_set.result), 'settings_set result != args');
 
-for (const name of ['txt_prepare', 'txt_preview_split', 'txt_prefs_set', 'bookmarks_list', 'bookmark_add', 'bookmark_remove', 'stats_session_save', 'stats_query', 'book_set_total_chars']) {
+for (const name of ['txt_prepare', 'txt_preview_split', 'txt_prefs_set', 'bookmarks_list', 'bookmark_add', 'bookmark_remove', 'stats_session_save', 'stats_query', 'book_set_total_chars', 'window_show_system_menu', 'open_external_url', 'app_take_open_files', 'book_set_finished']) {
   const row = cmdMd.split('\n').find((line) => line.startsWith('| `' + name + '` |'));
   check(row?.includes('| stable |'), 'new command is not stable: ' + name);
   check(cmdMd.split('\n').some((line) => line.startsWith('### `' + name + '`') && line.endsWith('stable')), 'section is not stable: ' + name);

@@ -4,7 +4,7 @@ pub mod geometry;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
-pub use native::{install, set_caption_rects, set_fullscreen, start_drag};
+pub use native::{install, set_caption_rects, set_fullscreen, show_system_menu, start_drag};
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tauri::{Manager, WebviewWindow};

@@ -50,6 +50,16 @@ function fillDefaults(value: Record<string, unknown>, fallback: Record<string, u
   return out;
 }
 
+/** Same rule as Rust (commands.md, position_save): reopening shifts the anchor by up to a page. */
+function finishedAfter(b: BookRecord, from: Locator | undefined, to: Locator): number | null {
+  if (to.progress >= 0.995) return !from || from.progress < 0.995 ? (b.finishedAt ?? Date.now()) : b.finishedAt;
+  if (!from || to.progress >= 0.95) return b.finishedAt;
+  const txt = from.globalCharOffset !== null && to.globalCharOffset !== null;
+  const step = txt ? to.globalCharOffset! - from.globalCharOffset! : to.charOffset - from.charOffset;
+  const moved = (!txt && from.sectionIndex !== to.sectionIndex) || step > 100 || step < -4096;
+  return moved ? null : b.finishedAt;
+}
+
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const localDay = (ms: number) => {
   const d = new Date(ms);
@@ -188,6 +198,9 @@ export function installDevBackend() {
     window_start_resize: () => null,
     // The browser has no native overlay, so the buttons use their own click handlers.
     window_set_caption_rects: () => fail('NOT_IMPLEMENTED', 'No native frame in the browser'),
+    window_show_system_menu: () => null,
+    open_external_url: () => null, // recorded in __folioDev.calls
+    app_take_open_files: () => [],
     window_set_fullscreen: ({ fullscreen }) => (setWindow({ fullscreen: !!fullscreen }), null),
     settings_get: () => (flags.has('fail') ? fail('IO_ERROR', 'Dev startup failure') : settings),
     settings_patch: ({ patch }) => patchSettings(patch),
@@ -246,13 +259,13 @@ export function installDevBackend() {
     position_get: ({ bookId }) => positions.get(String(bookId)) ?? null,
     position_save: ({ bookId, locator }) => {
       const at = locator as Locator;
+      const finishedAt = finishedAfter(book(bookId), positions.get(String(bookId)), at);
       positions.set(String(bookId), at);
-      updateBook(bookId, {
-        progress: at.progress,
-        ...(at.progress >= 0.995 && !book(bookId).finishedAt ? { finishedAt: Date.now() } : {}),
-      });
+      updateBook(bookId, { progress: at.progress, finishedAt });
       return null;
     },
+    book_set_finished: ({ bookId, finished }) =>
+      updateBook(bookId, { finishedAt: finished ? (book(bookId).finishedAt ?? Date.now()) : null }),
     txt_prepare: ({ bookId }) => prepareTxt(String(bookId)),
     txt_preview_split: async ({ bookId, chapterRegex, headingMaxChars }) => {
       try {

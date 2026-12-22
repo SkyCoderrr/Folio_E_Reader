@@ -1,9 +1,13 @@
-use crate::{AppState, contract::*, system::window};
+use crate::{
+    AppState,
+    contract::*,
+    system::{external_url, open_files::OpenFiles, window},
+};
 mod library;
 mod reading;
 pub use library::*;
 pub use reading::*;
-use tauri::{AppHandle, WebviewWindow};
+use tauri::{AppHandle, State, WebviewWindow};
 fn op(error: tauri::Error) -> AppError {
     AppError::new(ErrorCode::WindowOpFailed, error.to_string())
         .with_details(serde_json::json!({"op":"window","osMessage":error.to_string()}))
@@ -30,6 +34,18 @@ fn runtime_info(state: &AppState) -> Result<AppInfo, AppError> {
 pub fn app_quit(app: AppHandle) -> Result<(), AppError> {
     window::quit(&app);
     Ok(())
+}
+#[tauri::command]
+pub fn app_take_open_files(files: State<'_, OpenFiles>) -> Result<Vec<String>, AppError> {
+    Ok(files.take())
+}
+#[tauri::command]
+pub async fn open_external_url(url: String) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        library::guarded("open_external_url", || external_url::open(&url))
+    })
+    .await
+    .map_err(crate::storage::io_error)?
 }
 #[tauri::command]
 pub fn window_get_state(window: WebviewWindow) -> Result<WindowState, AppError> {
@@ -125,6 +141,16 @@ pub async fn window_set_caption_rects(
             ErrorCode::WindowOpFailed,
             "Windows frame requires Windows",
         ))
+    }
+}
+#[tauri::command]
+pub async fn window_show_system_menu(window: WebviewWindow) -> Result<(), AppError> {
+    #[cfg(windows)]
+    return crate::system::window_frame::show_system_menu(window).await;
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        Ok(())
     }
 }
 pub(super) async fn state_worker<T: Send + 'static>(

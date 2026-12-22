@@ -1,8 +1,8 @@
-// src-tauri/src/contract/mod.rs — contract v0.9.0. Do not edit; see contract/README.md.
+// src-tauri/src/contract/mod.rs — contract v0.10.0. Do not edit; see contract/README.md.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const CONTRACT_VERSION: &str = "0.9.0";
+pub const CONTRACT_VERSION: &str = "0.10.0";
 
 // ───────────── Primitives ─────────────
 // All integer IPC values must be safe integers (unsigned <= 9007199254740991;
@@ -144,6 +144,10 @@ pub struct WindowSetFullscreenArgs { pub fullscreen: bool }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OpenExternalUrlArgs { pub url: String }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CaptionStatePayload { pub hovered: Option<CaptionButton>, pub pressed: Option<CaptionButton> }
 
 // ───────────── KV (temporary, M1.5a) ─────────────
@@ -234,6 +238,10 @@ pub enum ActionId {
     #[serde(rename = "autoscroll.toggle")] AutoscrollToggle,
     #[serde(rename = "book.close")] BookClose,
     #[serde(rename = "dismiss")] Dismiss,
+    #[serde(rename = "search.open")] SearchOpen,
+    #[serde(rename = "history.back")] HistoryBack,
+    #[serde(rename = "history.forward")] HistoryForward,
+    #[serde(rename = "position.goto")] PositionGoto,
     #[serde(rename = "autoscroll.pause")] AutoscrollPause,
     #[serde(rename = "autoscroll.faster")] AutoscrollFaster,
     #[serde(rename = "autoscroll.slower")] AutoscrollSlower,
@@ -434,7 +442,7 @@ pub type Keybindings = BTreeMap<ActionId, Vec<Chord>>;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
-    pub version: u32, // always 1 in contract 0.9.0
+    pub version: u32, // always 1 in contract 0.10.0
     pub active_preset_id: PresetId,
     pub presets: Vec<Preset>,
     pub style_overrides: ReadingStylePatch,
@@ -576,6 +584,10 @@ pub struct BookStatsSeed {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BookSetSectionCharsArgs { pub book_id: BookId, pub metrics: EpubSectionChars }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BookSetFinishedArgs { pub book_id: BookId, pub finished: bool }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -769,6 +781,7 @@ pub struct BookSetTotalCharsArgs { pub book_id: BookId, pub total_chars: u64 }
 // ───────────── Event names ─────────────
 pub mod event {
     pub const APP_CLOSE_REQUESTED: &str = "app://close-requested";
+    pub const APP_OPEN_FILES: &str = "app://open-files";
     pub const WINDOW_STATE_CHANGED: &str = "window://state-changed";
     pub const WINDOW_CAPTION_STATE: &str = "window://caption-state";
     pub const SETTINGS_CHANGED: &str = "settings://changed";
