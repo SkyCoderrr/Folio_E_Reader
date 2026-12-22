@@ -38,10 +38,11 @@ describe('reader frame bottom edge (fb3: no strip below the text)', () => {
   it('the frame is exactly the viewport and the reading area fills it to the bottom', () => {
     const frame = rule('.frame');
     expect(frame.height).toBe('100dvh');
-    expect(frame.overflow).toBe('hidden');
+    expect(frame.overflow).toBe('clip'); // cut off, and never scrolled: the closed panels are beside it
     expect(frame.background).toBe('var(--page-bg)');
     const reading = rule('.reading');
     expect(reading.position).toBe('absolute');
+    expect(reading.overflow).toBe('clip');
     expect(reading.inset).toBe('0');
     expect(reading.background).toBe('var(--page-bg)');
     for (const r of [frame, reading]) {

@@ -185,7 +185,7 @@ const rsActions = [...rs.split('pub enum ActionId')[1].split('\n}')[0].matchAll(
 check(eq(tsActions, schema.$defs.ActionId.enum), 'ActionId TS != schema');
 check(eq(tsActions, rsActions), `ActionId TS != Rust (${tsActions.length} vs ${rsActions.length})`);
 check(eq([...tsActions].sort(), [...kmActions].sort()), `ActionId != keymap: ${tsActions.filter((a) => !kmActions.includes(a))} | ${kmActions.filter((a) => !tsActions.includes(a))}`);
-check(tsActions.length === 40, 'ActionId count');
+check(tsActions.length === 41, 'ActionId count');
 check(eq(tsConst('SETTINGS_PANES'), schema.properties.ui.properties.settingsLastPane.enum), 'panes');
 check(eq(tsConst('BUILTIN_PRESET_IDS'), ['builtin.dark', 'builtin.sepia', 'builtin.light', 'builtin.night']), 'builtin ids');
 
