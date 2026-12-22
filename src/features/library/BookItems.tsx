@@ -4,6 +4,7 @@ import { Check, Ellipsis } from 'lucide-react';
 import type { BookRecord } from '@contract/types';
 import { formatTimeLeft } from '../stats/format';
 import { BookCover } from './BookCover';
+import { OpeningMark } from './OpeningMark';
 import {
   defaultSortDir,
   formatDate,
@@ -19,7 +20,8 @@ import {
 } from './libraryModel';
 import styles from './BookItems.module.css';
 
-function Progress({ book }: { book: BookRecord }) {
+function Progress({ book, opening }: { book: BookRecord; opening: boolean }) {
+  if (opening) return <OpeningMark />;
   if (book.fileMissing) return <span className={styles.missing}>File missing</span>;
   if (isFinished(book))
     return (
@@ -56,13 +58,16 @@ export interface BookItemProps {
   active: boolean;
   /** Its menu is open. */
   menu: boolean;
+  /** It takes a while to open. */
+  opening: boolean;
 }
 /** Clicks, double-clicks and menus are handled once, by the listbox (`data-book-id`). */
-const option = ({ book, index, count, selected, active, menu }: BookItemProps) => ({
+const option = ({ book, index, count, selected, active, menu, opening }: BookItemProps) => ({
   id: optionId(book.id),
   role: 'option' as const,
   'aria-label': [book.title, book.author, statusText(book)].filter(Boolean).join(', '),
   'aria-selected': selected,
+  'aria-busy': opening || undefined,
   'aria-setsize': count,
   'aria-posinset': index + 1,
   'data-book-id': book.id,
@@ -82,7 +87,7 @@ export const BookCard = memo(function BookCard(p: BookItemProps) {
         </div>
         <div className={styles.author}>{book.author ?? 'Unknown author'}</div>
         <div className={styles.meta}>
-          <Progress book={book} />
+          <Progress book={book} opening={p.opening} />
         </div>
       </div>
     </div>
@@ -103,7 +108,7 @@ export const BookRow = memo(function BookRow(p: BookItemProps & { timeLeft: numb
       <span className={clsx(styles.cell, styles.colAuthor)}>{book.author ?? '—'}</span>
       <span className={clsx(styles.cell, styles.colFormat)}>{book.format.toUpperCase()}</span>
       <span className={styles.meta}>
-        <Progress book={book} />
+        <Progress book={book} opening={p.opening} />
       </span>
       <span className={clsx(styles.cell, styles.colRead)}>{formatLastRead(book.lastOpenedAt)}</span>
       <span className={clsx(styles.cell, styles.colAdded)}>{formatDate(book.addedAt)}</span>

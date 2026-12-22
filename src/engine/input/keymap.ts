@@ -73,13 +73,17 @@ export const CHROME_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
 ]);
 /** Whether `action` is routed in `scope` ('panel' carries the chrome subset of the reader). */
 export function inScope(action: ActionId, scope: Scope): boolean {
-  return scope === 'panel' ? CHROME_ACTIONS.has(action) : actionScope(action) === scope;
+  if (scope === 'panel') return CHROME_ACTIONS.has(action);
+  // Elsewhere useFullscreenKeys has it; in a book the key arrives where the reader listens.
+  if (action === 'fullscreen.toggle') return scope === 'reader';
+  return actionScope(action) === scope;
 }
+/** Where the action works: the shortcut editor groups by it and looks for conflicts in it. */
 export function actionScope(action: ActionId): Scope {
   if (['autoscroll.pause', 'autoscroll.faster', 'autoscroll.slower'].includes(action))
     return 'reader.autoscroll';
   if (action.startsWith('library.')) return 'library';
-  if (action === 'settings.open' || action === 'app.quit') return 'app';
+  if (['settings.open', 'app.quit', 'fullscreen.toggle'].includes(action)) return 'app';
   return 'reader';
 }
 export function eventChord(e: KeyboardEvent): string {

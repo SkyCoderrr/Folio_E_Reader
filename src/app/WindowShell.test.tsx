@@ -234,3 +234,19 @@ it('never shows the browser page menu, except on text fields', async () => {
   expect(menu(host.querySelector('header button')!)).toBe(true);
   expect(calls('window_show_system_menu')).toBe(1);
 });
+
+it('the title bar is a drag region for a finger, and not for a mouse', async () => {
+  const pointer = (type: string, pointerType: string) =>
+    act(async () => {
+      window.dispatchEvent(Object.assign(new Event(type), { pointerType }));
+    });
+  const touch = () => document.documentElement.hasAttribute('data-touch');
+  await mount();
+  expect(touch()).toBe(false);
+  await pointer('pointerdown', 'touch');
+  expect(touch()).toBe(true);
+  await pointer('pointermove', 'touch');
+  expect(touch()).toBe(true);
+  await pointer('pointermove', 'mouse');
+  expect(touch()).toBe(false);
+});

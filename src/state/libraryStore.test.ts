@@ -11,7 +11,7 @@ import defaults from '../../contract/settings.defaults.json';
 import example from '../../contract/examples/book_open.json';
 import { createSettingsStore } from './settingsStore';
 import { createLibraryStore } from './libraryStore';
-import { importSummary, type ImportReport } from './importSummary';
+import { importSummary, moveSummary, type ImportReport } from './importSummary';
 import { mergePatch } from './appearance';
 
 const ipc = vi.hoisted(() => ({
@@ -25,7 +25,10 @@ const ipc = vi.hoisted(() => ({
   changed: undefined as ((p: null) => void) | undefined,
   stop: vi.fn(),
 }));
-vi.mock('../ipc/commands', () => ({ invoke: ipc.invoke }));
+vi.mock('../ipc/commands', async (original) => ({
+  ...(await original<typeof import('../ipc/commands')>()),
+  invoke: ipc.invoke,
+}));
 vi.mock('../ipc/events', () => ({
   listen: async (name: string, cb: never) => {
     if (name === 'import://item') ipc.item = cb;
@@ -363,4 +366,94 @@ it('a new sort drops the Format or Time left order', () => {
   store.getState().setColumnSort({ key: 'format', dir: 'asc' });
   store.getState().setSort('title', 'asc');
   expect(store.getState().columnSort).toBeNull();
+});
+
+/** Answers app_info with what `offline` says at the time. */
+const withFolder = (state: { offline: boolean }) => {
+  const others = ipc.invoke.getMockImplementation()!;
+  ipc.invoke.mockImplementation(async (name: string, args: never) =>
+    name === 'app_info' ? { libraryOffline: state.offline } : others(name, args),
+  );
+};
+
+it('a book that does not open waits for the state of the library folder before it says why', async () => {
+  const folder = { offline: false };
+  withFolder(folder);
+  await store.getState().loadInfo();
+  store.setState({ books: [book], status: 'ready' });
+  folder.offline = true; // unplugged while Folio runs
+  const seen: unknown[] = [];
+  const stopWatching = store.subscribe(({ openProblem }) => openProblem && seen.push(openProblem));
+  ipc.invoke.mockRejectedValueOnce({ code: 'BOOK_FILE_MISSING', message: 'x' });
+  await store.getState().open(book.id);
+  stopWatching();
+  expect(seen.length).toBeGreaterThan(0);
+  for (const problem of seen) expect(problem).toMatchObject({ libraryOffline: true });
+});
+
+it('asks for the state of the folder with every list, and lists again once it is back', async () => {
+  const folder = { offline: true };
+  withFolder(folder);
+  await store.getState().refresh();
+  await vi.waitFor(() => expect(store.getState().info?.libraryOffline).toBe(true));
+  folder.offline = false;
+  ipc.invoke.mockClear();
+  ipc.changed!(null);
+  await vi.waitFor(() => expect(store.getState().info?.libraryOffline).toBe(false));
+  const lists = () => ipc.invoke.mock.calls.filter(([n]) => n === 'library_list').length;
+  await vi.waitFor(() => expect(lists()).toBe(2)); // the first may have been read too early
+  await vi.advanceTimersByTimeAsync(100);
+  expect(lists()).toBe(2);
+});
+
+it('a sort chosen in Settings drops the Format or Time left order, another setting does not', () => {
+  store.getState().setColumnSort({ key: 'timeLeft', dir: 'asc' });
+  settings.getState().patch({ library: { filter: 'reading' } });
+  expect(store.getState().columnSort).not.toBeNull();
+  settings.getState().patch({ library: { sort: 'title', sortDir: 'asc' } });
+  expect(store.getState()).toMatchObject({ sort: 'title', sortDir: 'asc', columnSort: null });
+});
+
+it('knows which book is being opened until it is open, has failed or was left', async () => {
+  store.setState({ books: [book], status: 'ready' });
+  let answer!: { resolve(v: unknown): void; reject(e: unknown): void };
+  const slow = () =>
+    ipc.invoke.mockImplementationOnce(
+      () => new Promise((resolve, reject) => (answer = { resolve, reject })),
+    );
+  slow();
+  let opened = store.getState().open(book.id);
+  expect(store.getState().opening).toBe(book.id);
+  answer.resolve(example.result);
+  await opened;
+  expect(store.getState().opening).toBeNull();
+  slow();
+  opened = store.getState().open(book.id);
+  answer.reject({ code: 'EPUB_INVALID', message: 'x' });
+  await opened;
+  expect(store.getState().opening).toBeNull();
+  slow();
+  opened = store.getState().open(book.id);
+  store.getState().close();
+  expect(store.getState().opening).toBeNull();
+  answer.resolve(example.result);
+  expect(await opened).toBe(false);
+});
+
+it('says how a move of the books ended, with the books that stayed behind', () => {
+  const rows = ['A', 'B', 'C', 'D', 'E'].map((title) => ({ ...book, id: title, title }));
+  const failed = (...ids: string[]) => ids.map((bookId) => ({ bookId, message: 'locked' }));
+  const one = moveSummary({ moved: 1, failed: failed('B') }, rows);
+  expect(one).toContain('1 book was moved');
+  expect(one).toContain('1 book could not be moved and is still in the old folder: “B”.');
+  const many = moveSummary({ moved: 0, failed: failed('A', 'B', 'C', 'D') }, rows);
+  expect(many).not.toContain('0 books');
+  expect(many).toContain('4 books could not be moved and are still in the old folder: “A”, “B” and 2 more books.');
+  expect(many).toContain('try again');
+  expect(many).not.toContain('locked');
+  expect(many).not.toContain('went wrong');
+  // A book that is not listed any more has no name.
+  expect(moveSummary({ moved: 2, failed: failed('gone') }, rows)).toContain(
+    'still in the old folder.',
+  );
 });

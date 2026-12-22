@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { ACTION_IDS } from '@contract/types';
-import { DEFAULT_KEYMAP, actionScope } from '../../engine/input/keymap';
+import { DEFAULT_KEYMAP, actionScope, inScope } from '../../engine/input/keymap';
 import {
   chordFromEvent,
   findConflicts,
@@ -83,4 +83,20 @@ it('detects conflicts only inside one scope', () => {
   expect(findConflicts(rows, 'toc.toggle', 'Space').map((r) => r.actionId)).toEqual(['page.next']);
   expect(findConflicts(rows, 'autoscroll.pause', 'Space')).toEqual([]);
   expect(findConflicts(rows, 'toc.toggle', 'T')).toEqual([]);
+});
+
+it('Full screen works on every screen, so its shortcut meets those of the library too', () => {
+  const rows = ACTION_IDS.map((actionId) => ({
+    actionId,
+    scope: actionScope(actionId),
+    chords: DEFAULT_KEYMAP[actionId] ?? [],
+  }));
+  const ids = (id: string, chord: string) => findConflicts(rows, id, chord).map((r) => r.actionId);
+  expect(ids('fullscreen.toggle', 'Ctrl+A')).toEqual(['library.selectAll']);
+  expect(ids('fullscreen.toggle', 'T')).toEqual(['toc.toggle']);
+  expect(ids('library.import', 'F11')).toEqual(['fullscreen.toggle']);
+  // Only its conflicts are app-wide: a key pressed in the book reaches it through the reader.
+  expect(inScope('fullscreen.toggle', 'reader')).toBe(true);
+  expect(inScope('fullscreen.toggle', 'panel')).toBe(true);
+  expect(inScope('fullscreen.toggle', 'app')).toBe(false);
 });

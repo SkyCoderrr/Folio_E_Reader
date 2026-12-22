@@ -1,6 +1,5 @@
 import type { ButtonProps } from '../../ui/Button';
 import { Button } from '../../ui/kit';
-import styles from './txt.module.css';
 
 /**
  * Apply can stop working while it has the focus (it was just pressed, or the preview finds the
@@ -16,7 +15,6 @@ export function ApplyButton({
   return (
     <Button
       variant="primary"
-      className={styles.apply}
       aria-disabled={busy || blocked || undefined}
       onClick={busy ? (e) => e.preventDefault() : onClick}
       {...rest}

@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { BookRecord } from '@contract/types';
-import { formatMinutes } from '../stats/format';
+import { formatTimeLeft } from '../stats/format';
 import { Button, Dialog, DialogClose } from '../../ui/kit';
 import { BookCover } from './BookCover';
 import {
@@ -39,7 +39,7 @@ export function BookDetailsDialog({
     ? `Finished on ${formatDate(book.finishedAt!)}`
     : isNew(book)
       ? 'Not started'
-      : `${progressPercent(book)}%${timeLeft === undefined ? '' : ` · ${formatMinutes(timeLeft)} left`}`;
+      : `${progressPercent(book)}%${timeLeft === undefined ? '' : ` · ${formatTimeLeft(timeLeft)} left`}`;
   const facts: [string, string | null][] = [
     ['Progress', progress],
     ['Last read', book.lastOpenedAt === null ? null : formatLastRead(book.lastOpenedAt)],

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AppInfo, BossKeyStatus, BookRecord } from '@contract/types';
+import type { BossKeyStatus, BookRecord } from '@contract/types';
 import { toast } from 'sonner';
 import { loadSettings, flushSettings, useSettings } from '../state/settingsStore';
 import { useLibrary } from '../state/libraryStore';
@@ -33,7 +33,7 @@ export default function MainApp() {
   useOverlay('app.settings', 'screen', settingsOpen, () => setSettingsOpen(false));
   useSettingsNotice(!settingsOpen);
   const [bossStatus, setBossStatus] = useState<BossKeyStatus | null>(null);
-  const [info, setInfo] = useState<AppInfo | null>(null);
+  const info = useLibrary((s) => s.info);
   const settingsFrom = useRef<Element | null>(null);
   const openSettings = useCallback(() => {
     pauseReading();
@@ -133,11 +133,7 @@ export default function MainApp() {
       );
       keep(
         await listen('settings://changed', ({ settings }) => {
-          void invoke('app_info', {})
-            .then((value) => {
-              if (!disposed) setInfo(value);
-            })
-            .catch(report);
+          void useLibrary.getState().loadInfo().catch(report);
           useSettings.getState().replace(settings);
           setBossStatus((status) => (status ? { ...status, ...settings.bossKey } : status));
         }),
@@ -153,8 +149,7 @@ export default function MainApp() {
       if (disposed) return;
       await loadSettings();
       statusChanged(await invoke('boss_get_status', {}));
-      const appInfo = await invoke('app_info', {});
-      if (!disposed) setInfo(appInfo);
+      await useLibrary.getState().loadInfo();
       if (disposed) return;
       setLoaded(true);
       // Files Folio was started with, or is asked to open from now on.
@@ -230,7 +225,7 @@ export default function MainApp() {
             saveRef={saveRef}
           />
         ) : (
-          <LibraryScreen info={info} onStats={() => setStatsOpen(true)} onSettings={openSettings} />
+          <LibraryScreen onStats={() => setStatsOpen(true)} onSettings={openSettings} />
         )}
       </div>
       {settingsOpen && (
@@ -253,7 +248,7 @@ export default function MainApp() {
         </div>
       )}
       <DropOverlay visible={dragging} />
-      <LibraryDialogs info={info} />
+      <LibraryDialogs />
     </QuitContext.Provider>
   );
 }

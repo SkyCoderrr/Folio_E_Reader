@@ -1,4 +1,4 @@
-import type { ImportFailure } from '@contract/types';
+import type { BookRecord, ImportFailure, LibrarySetFolderResult } from '@contract/types';
 
 /** What an import job did. `known` books were in the library already; `restored` got their file back. */
 export interface ImportReport {
@@ -26,6 +26,32 @@ export function importSummary(r: ImportReport, title?: string): string {
       ? `${only} is already in your library`
       : `${books(r.known)} already in your library`;
   return parts.join(' · ') || 'No books found';
+}
+
+/** “A”, “B” and 3 more books */
+export const bookNames = (list: BookRecord[]) => {
+  const names = list.map((b) => `“${b.title}”`);
+  return names.length > 3
+    ? `${names.slice(0, 2).join(', ')} and ${names.length - 2} more books`
+    : names.join(', ');
+};
+
+/** The library has a new folder, but not every book could be moved there. */
+export function moveSummary(
+  { moved, failed }: Pick<LibrarySetFolderResult, 'moved' | 'failed'>,
+  library: BookRecord[],
+): string {
+  const ids = new Set(failed.map((f) => f.bookId));
+  const names = bookNames(library.filter((b) => ids.has(b.id)));
+  const one = ids.size === 1;
+  return [
+    'The library folder was changed.',
+    moved ? `${books(moved)} ${moved === 1 ? 'was' : 'were'} moved.` : '',
+    `${books(ids.size)} could not be moved and ${one ? 'is' : 'are'} still in the old folder${names ? `: ${names}` : ''}.`,
+    `Folio will try again when you open ${one ? 'it' : 'them'}, and the next time it starts.`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export const mergeReports = (a: ImportReport | null, b: ImportReport): ImportReport =>

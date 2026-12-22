@@ -1,6 +1,7 @@
 import type { BookRecord } from '@contract/types';
 import { formatTimeLeft } from '../stats/format';
 import { BookCover } from './BookCover';
+import { OpeningMark } from './OpeningMark';
 import { continueReading, progressPercent } from './libraryModel';
 import styles from './ContinueShelf.module.css';
 
@@ -13,6 +14,7 @@ export function ContinueShelf({
   width,
   timeLeftMs,
   coverUrl,
+  opening,
   onOpen,
   onMenu,
 }: {
@@ -21,6 +23,8 @@ export function ContinueShelf({
   width: number;
   timeLeftMs?: Record<string, number>;
   coverUrl(book: BookRecord): string | null;
+  /** The book that takes a while to open. */
+  opening?: string | null;
   onOpen(id: string): void;
   /** `keyboard`: asked for with a key, so the menu starts on its first command. */
   onMenu(id: string, x: number, y: number, from: HTMLElement, keyboard: boolean): void;
@@ -46,6 +50,7 @@ export function ContinueShelf({
                 type="button"
                 className={styles.card}
                 data-continue={b.id}
+                aria-busy={b.id === opening || undefined}
                 aria-label={`Continue reading ${b.title}, ${percent}%`}
                 onClick={() => onOpen(b.id)}
                 onContextMenu={(e) => {
@@ -65,7 +70,11 @@ export function ContinueShelf({
                   <span className={styles.author}>{b.author ?? 'Unknown author'}</span>
                   <span className={styles.progress}>
                     <span>
-                      {percent}%{left === undefined ? '' : ` · ${formatTimeLeft(left)} left`}
+                      {b.id === opening ? (
+                        <OpeningMark />
+                      ) : (
+                        `${percent}%${left === undefined ? '' : ` · ${formatTimeLeft(left)} left`}`
+                      )}
                     </span>
                     <span className={styles.bar}>
                       <span className={styles.fill} style={{ width: `${percent}%` }} />

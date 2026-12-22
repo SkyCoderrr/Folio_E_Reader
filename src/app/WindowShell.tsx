@@ -4,6 +4,7 @@ import { invoke } from '../ipc/commands';
 import { TitleBarModeContext } from '../ui/titleBarMode';
 import { useFullscreenKeys } from './useFullscreenKeys';
 import { useNoBrowserMenu } from './useNoBrowserMenu';
+import { useTouchTitleBar } from './useTouchTitleBar';
 
 /** What the window needs on every screen, the loading and error screens included. */
 export function WindowShell({ children }: { children: ReactNode }) {
@@ -21,5 +22,6 @@ export function WindowShell({ children }: { children: ReactNode }) {
   }, []);
   useFullscreenKeys();
   useNoBrowserMenu();
+  useTouchTitleBar();
   return <TitleBarModeContext value={mode}>{children}</TitleBarModeContext>;
 }

@@ -261,3 +261,40 @@ it('gives the focus to the text or the list when it closes', async () => {
   await settle();
   expect(document.activeElement).toBe(list);
 });
+
+it.each(['encoding', 'chapters'] as const)(
+  '%s: the keyboard starts on the first field, however fast the preferences come',
+  async (mode) => {
+    const field = () => (mode === 'encoding' ? radios().find((r) => r.checked) : ta());
+    const list = document.createElement('div');
+    list.tabIndex = 0;
+    document.body.append(list);
+    for (const wait of [0, 1, 10, 60]) {
+      list.focus();
+      vi.mocked(invoke).mockImplementation((async (cmd: string) => {
+        if (cmd !== 'txt_prefs_set') return { count: 1, first20: ['One'] };
+        if (wait) await new Promise((r) => setTimeout(r, wait));
+        return saved;
+      }) as never);
+      await dialog(mode, {});
+      if (wait === 60) {
+        await settle(); // still loading: on the dialog, not on Cancel
+        expect(document.activeElement).toBe(document.querySelector('[role=dialog]'));
+      }
+      await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
+      expect(document.activeElement, `after ${wait} ms`).toBe(field());
+      await act(async () => root.render(null));
+    }
+  },
+);
+
+it('leaves the focus alone when the user has moved on before the preferences come', async () => {
+  let answer!: (prefs: TxtBookPrefs) => void;
+  vi.mocked(invoke).mockImplementation((() => new Promise((r) => (answer = r as never))) as never);
+  await dialog('encoding', {});
+  await settle();
+  btn('Cancel').focus();
+  await act(async () => answer(saved));
+  await settle();
+  expect(document.activeElement).toBe(btn('Cancel'));
+});

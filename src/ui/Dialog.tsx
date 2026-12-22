@@ -14,6 +14,11 @@ export interface DialogProps {
   description?: string;
   /** Action buttons; wrap a button in <DialogClose> to dismiss. */
   actions: ReactNode;
+  /**
+   * What has the focus first; default the first control. null while it does not exist yet: the dialog
+   * itself then, not a button that happens to be there already.
+   */
+  initialFocus?: () => HTMLElement | null;
   /** Where focus goes on close (the reader's text); default what had it before. */
   focusHome?: () => HTMLElement | null;
 }
@@ -26,6 +31,7 @@ export function Dialog({
   title,
   description,
   actions,
+  initialFocus,
   focusHome,
 }: DialogProps) {
   const [inner, setInner] = useState(false);
@@ -45,6 +51,7 @@ export function Dialog({
         <BaseDialog.Popup
           ref={popup}
           className={styles.dialog}
+          initialFocus={initialFocus && (() => initialFocus() ?? popup.current)}
           finalFocus={focusHome && (() => focusHomeOnClose(popup.current, focusHome))}
         >
           <BaseDialog.Title className={styles.dialogTitle}>{title}</BaseDialog.Title>

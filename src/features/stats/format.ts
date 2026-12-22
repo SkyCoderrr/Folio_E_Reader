@@ -45,13 +45,15 @@ export function formatPercent(progress: number): string {
 }
 
 const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+/** Calendar days between the two, in local time. Rounded: a day is 23 or 25 hours long when the clocks change. */
+export const daysAgo = (d: Date, now: Date) =>
+  Math.round((midnight(now) - midnight(d)) / 86_400_000);
 
 /** A timestamp as the reader's own calendar day: "Today", "Yesterday", "Dec 12", "Dec 12, 2025". */
 export function formatDay(iso: string | null, locale?: string, now = new Date()): string {
   if (!iso) return '—';
   const d = new Date(iso);
-  // Rounded: a day is 23 or 25 hours long when the clocks change.
-  const ago = Math.round((midnight(now) - midnight(d)) / 86_400_000);
+  const ago = daysAgo(d, now);
   if (ago === 0) return 'Today';
   if (ago === 1) return 'Yesterday';
   return d.toLocaleDateString(locale, {

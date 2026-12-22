@@ -225,7 +225,7 @@ export function KeyboardPane(p: KeyboardPaneProps) {
   const bossNotice = notice?.target === 'boss' ? notice : null;
   const clash = p.bossEnabled ? actionUsing(p.keymap, p.bossChord) : null;
   const bossFailed = p.bossStatus?.enabled && !p.bossStatus.registered;
-  const scopes = [...new Set(p.keymap.map((r) => r.scope))];
+  const scopes = Object.keys(SCOPE_TITLES).filter((s) => p.keymap.some((r) => r.scope === s));
   const anyModified = p.keymap.some((r) => !sameChords(r.chords, r.defaults));
 
   return (
@@ -308,7 +308,7 @@ export function KeyboardPane(p: KeyboardPaneProps) {
         </div>
         {scopes.map((scope) => (
           <div key={scope} className={styles.keyTable}>
-            <h4 className={styles.scopeTitle}>{SCOPE_TITLES[scope] ?? scope}</h4>
+            <h4 className={styles.scopeTitle}>{SCOPE_TITLES[scope]}</h4>
             {p.keymap
               .filter((r) => r.scope === scope)
               .map((r) => {

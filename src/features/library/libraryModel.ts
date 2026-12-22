@@ -1,4 +1,5 @@
 import type { BookRecord, LibrarySort } from '@contract/types';
+import { daysAgo } from '../stats/format';
 
 export type SortDir = 'asc' | 'desc';
 export type ProgressFilter = 'all' | 'reading' | 'unread' | 'finished';
@@ -161,19 +162,20 @@ export function continueReading(books: BookRecord[], max: number): BookRecord[] 
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
-const DAY = 24 * HOUR;
 
 export const formatDate = (ts: number) =>
   new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
 
-/** Relative up to 7 days, then a short date. */
+/** Hours today, calendar days (as the statistics count them) up to 7 days ago, then a short date. */
 export function formatLastRead(ts: number | null, now: number = Date.now()): string {
   if (ts === null) return 'Never';
-  const d = Math.max(0, now - ts);
-  if (d < MIN) return 'Just now';
-  if (d < HOUR) return `${Math.floor(d / MIN)} min ago`;
-  if (d < DAY) return `${Math.floor(d / HOUR)} h ago`;
-  const days = Math.floor(d / DAY);
+  const days = daysAgo(new Date(ts), new Date(now));
+  if (days <= 0) {
+    const d = Math.max(0, now - ts);
+    if (d < MIN) return 'Just now';
+    if (d < HOUR) return `${Math.floor(d / MIN)} min ago`;
+    return `${Math.floor(d / HOUR)} h ago`;
+  }
   if (days === 1) return 'Yesterday';
   if (days <= 7) return `${days} days ago`;
   return formatDate(ts);

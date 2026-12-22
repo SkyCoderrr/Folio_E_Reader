@@ -271,3 +271,11 @@ it('uses the specified drop invitation', async () => {
   act(() => root.render(<DropOverlay visible />));
   expect(host.textContent).toBe('Drop to add to library');
 });
+
+it('the details say the time left as the rest of the app does', async () => {
+  const book = sampleBooks().find((b) => b.lastOpenedAt && !b.finishedAt && !b.fileMissing)!;
+  render([book], { selection: [book.id], timeLeftMs: { [book.id]: 20_000 } });
+  const items = await menu(option(book.id));
+  await act(async () => items.find((i) => i.textContent === 'Details')!.click());
+  expect(document.querySelector('[role=dialog]')!.textContent).toContain('Less than a minute left');
+});

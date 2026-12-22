@@ -218,3 +218,28 @@ it('hands the library the books that were added while the statistics were open, 
   await start();
   expect(useLibrary.getState().reveal).toBeNull();
 });
+
+it('never offers to remove a book while its folder is unplugged, and notices when it is back', async () => {
+  let offline = false;
+  const invoke = ipc.invoke.getMockImplementation()!;
+  ipc.invoke.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name === 'app_info') return { libraryOffline: offline };
+    if (name === 'book_open' && offline) throw { code: 'BOOK_FILE_MISSING', message: 'x' };
+    return invoke(name, args);
+  });
+  await start();
+  offline = true;
+  await act(async () => void useLibrary.getState().open(books[1]!.id));
+  await settle();
+  const dialog = document.querySelector('[role=dialog]')!;
+  expect(dialog.textContent).toContain('The library folder is unavailable');
+  expect(button('Remove…')).toBeUndefined();
+  expect(button('Try again')).toBeTruthy();
+  await act(async () => button('Close').click());
+  await settle();
+  expect(host.textContent).toContain('books cannot be opened');
+  offline = false; // plugged in again, and back to Folio
+  await act(async () => void window.dispatchEvent(new Event('focus')));
+  await settle();
+  expect(host.textContent).not.toContain('books cannot be opened');
+});

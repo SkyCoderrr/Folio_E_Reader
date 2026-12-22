@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import type { TxtParagraphMode, TxtPreviewSplitResult } from '@contract/types';
 import { Button, Dialog, NumberField, Segmented } from '../../ui/kit';
 import { ApplyButton } from './ApplyButton';
+import { useFirstField } from './useFirstField';
 import styles from './txt.module.css';
 
 export interface ChapterDetectionValue {
@@ -58,6 +59,8 @@ export function ChapterDetectionDialog({
   const [edited, setEdited] = useState<ChapterDetectionDefaults | null>(null);
   const errorId = useId();
   const pattern = useRef<HTMLTextAreaElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  const firstField = useFirstField(body, 'textarea', !!value);
   const draft: ChapterDetectionDefaults = edited ?? {
     chapterRegex: value?.chapterRegex ?? defaults.chapterRegex,
     headingMaxChars: value?.headingMaxChars ?? defaults.headingMaxChars,
@@ -91,6 +94,7 @@ export function ChapterDetectionDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
+      initialFocus={firstField}
       title="Chapter detection"
       description="A chapter starts at every line that matches the pattern and is short enough."
       actions={
@@ -116,7 +120,7 @@ export function ChapterDetectionDialog({
         </>
       }
     >
-      <div className={styles.body} data-wide="">
+      <div ref={body} className={styles.body} data-wide="">
         {value ? (
           <>
             <label className={styles.field}>

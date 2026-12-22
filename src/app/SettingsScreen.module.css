@@ -1,0 +1,13 @@
+.problem {
+  margin: 0 0 var(--space-5);
+  color: var(--text-1);
+}
+.problem::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  background: var(--danger);
+}
