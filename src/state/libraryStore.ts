@@ -1,69 +1,171 @@
 import { errorCopy } from '../ipc/errorCopy';
 import { create } from 'zustand';
-import type { BookRecord, BookOpenResult, ImportDonePayload, LibrarySettings, LibrarySort } from '@contract/types';
+import type { BookRecord, BookOpenResult, LibrarySettings, LibrarySort } from '@contract/types';
 import { toast } from 'sonner';
 import { invoke } from '../ipc/commands';
 import { listen } from '../ipc/events';
 import { useSettings } from './settingsStore';
-import type { FormatFilter } from '../features/library/libraryModel';
+import { importSummary, mergeReports, type ImportReport } from './importSummary';
+import type { ColumnSort, FormatFilter } from '../features/library/libraryModel';
 
 type Preferences = Pick<LibrarySettings, 'view' | 'sort' | 'sortDir' | 'filter'>;
 export interface LibraryState extends Preferences {
   books: BookRecord[];
+  /** Whether `books` is the library yet: an empty list means nothing before 'ready'. */
+  status: 'loading' | 'ready' | 'error';
+  loadError: unknown;
   opened: BookRecord | null;
   openedData: BookOpenResult | null;
+  /** A book that did not open, and why. */
+  openProblem: { book: BookRecord; error: unknown } | null;
   importing: { done: number; total: number } | null;
+  /** Files that could not be added, until the user has seen them. */
+  importReport: ImportReport | null;
   selection: string[];
+  /** Books to scroll to: a new object each time an import brings some. */
+  reveal: { ids: string[] } | null;
   query: string;
   formatFilter: FormatFilter;
+  /** Session-only order, over the persisted `sort`. */
+  columnSort: ColumnSort | null;
+  /** Where the list was when the library was left. */
+  scrollTop: number;
   connect(): Promise<() => void>;
   refresh(): Promise<void>;
-  importPaths(paths: string[]): Promise<void>;
+  /** `onBook`: called with the first book of the job, new or known, as soon as it is in the library. */
+  importPaths(paths: string[], onBook?: (book: BookRecord) => void): Promise<void>;
   pickAndImport(): Promise<void>;
+  /** Imports the files Folio was asked to open from Explorer; a single one goes to `onBook`. */
+  takeOpenFiles(onBook: (book: BookRecord) => void): Promise<void>;
   remove(ids: string[]): Promise<void>;
-  open(id: string): Promise<void>;
+  setFinished(ids: string[], finished: boolean): Promise<void>;
+  /** false when the book did not open (see openProblem) or another one was opened meanwhile. */
+  open(id: string): Promise<boolean>;
   close(): void;
   setView(view: Preferences['view']): void;
   setSort(sort: LibrarySort, sortDir: Preferences['sortDir']): void;
+  setColumnSort(columnSort: ColumnSort): void;
   setFilter(filter: Preferences['filter']): void;
   setFormatFilter(formatFilter: FormatFilter): void;
   setQuery(query: string): void;
   setSelection(selection: string[]): void;
 }
 
-const plurals = new Intl.PluralRules('en');
-const noun = (n: number, word: string) => `${n} ${word}${plurals.select(n) === 'one' ? '' : 's'}`;
-export function importSummary(result: ImportDonePayload): string {
-  return [
-    `Added ${noun(result.added, 'book')}`,
-    `${noun(result.duplicates, 'duplicate')} skipped`,
-    `${result.failed.length} failed`,
-    ...(result.unsupported.length
-      ? [`${result.unsupported.length} unsupported: ${result.unsupported.join(', ')}`]
-      : []),
-  ].join(' · ');
+interface Job {
+  done: number;
+  total: number;
+  added: BookRecord[];
+  known: BookRecord[];
+  restored: BookRecord[];
+  onBook?: (book: BookRecord) => void;
+  /** The selection when the job began: an import moves it only if the user has not. */
+  selection: string[];
 }
+
+/** An import can report thousands of files; the list redraws at most this often. */
+const FLUSH_MS = 200;
+
+const names = (books: BookRecord[]) =>
+  books.length > 3
+    ? `${books.slice(0, 2).map((b) => `“${b.title}”`).join(', ')} and ${books.length - 2} more books`
+    : books.map((b) => `“${b.title}”`).join(', ');
 
 export function createLibraryStore(settings = useSettings) {
   let revision = 0;
   let request = 0;
   let opening = 0;
-  const jobs = new Map<string, { done: number; total: number }>();
+  const jobs = new Map<string, Job>();
+  let arrived: BookRecord[] = [];
+  let stale = false; // progress or books changed since the last flush
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
   return create<LibraryState>((set, get) => {
-    const progress = () => {
-      const values = [...jobs.values()];
-      set({
-        importing: values.length
-          ? values.reduce((a, b) => ({ done: a.done + b.done, total: a.total + b.total }), {
-              done: 0,
-              total: 0,
-            })
-          : null,
-      });
+    const withBooks = (changed: BookRecord[]) => {
+      const ids = new Set(changed.map((b) => b.id));
+      return [...changed, ...get().books.filter((b) => !ids.has(b.id))];
     };
     const upsert = (book: BookRecord) => {
       revision++;
-      set({ books: [book, ...get().books.filter((b) => b.id !== book.id)] });
+      set({ books: withBooks([book]) });
+    };
+    /** Shows the books and the progress that arrived since the last flush. */
+    const flush = () => {
+      const values = [...jobs.values()];
+      const books = arrived;
+      arrived = [];
+      stale = false;
+      set({
+        ...(books.length ? { books: withBooks(books) } : {}),
+        importing: values.length
+          ? {
+              done: values.reduce((n, j) => n + j.done, 0),
+              total: values.reduce((n, j) => n + j.total, 0),
+            }
+          : null,
+      });
+    };
+    const flushNow = () => {
+      if (flushTimer !== null) clearTimeout(flushTimer);
+      flushTimer = null;
+      flush();
+    };
+    /** The first change shows at once, the ones that follow it together. */
+    const flushSoon = () => {
+      stale = true;
+      if (flushTimer !== null) return;
+      flush();
+      const again = () => {
+        flushTimer = null;
+        if (!stale) return;
+        flush();
+        flushTimer = setTimeout(again, FLUSH_MS);
+      };
+      flushTimer = setTimeout(again, FLUSH_MS);
+    };
+    const job = (id: string, total: number): Job => {
+      const known = jobs.get(id);
+      if (known) return known;
+      const added = { done: 0, total, added: [], known: [], restored: [], selection: get().selection };
+      jobs.set(id, added);
+      return added;
+    };
+    const finish = (report: ImportReport, j: Job) => {
+      const arrivals = j.added.length ? j.added : [...j.restored, ...j.known];
+      const single = arrivals.length === 1 ? arrivals[0]!.title : undefined;
+      const problems = report.failed.length + report.unsupported.length > 0;
+      const reading = get().opened !== null;
+      const ids = arrivals.map((b) => b.id);
+      if (!reading && ids.length && get().selection === j.selection)
+        set({ selection: ids, reveal: { ids } });
+      if (problems) {
+        if (!reading) set({ importReport: mergeReports(get().importReport, report) });
+        else
+          toast(importSummary(report, single), {
+            duration: Infinity,
+            closeButton: true,
+            action: {
+              label: 'Details',
+              onClick: () => set({ importReport: mergeReports(get().importReport, report) }),
+            },
+          });
+      } else if (!j.onBook) {
+        // A search or a filter can hide what was just added: offer the way to it.
+        const { query, filter, formatFilter } = get();
+        const narrowed = !reading && ids.length > 0 && (query !== '' || filter !== 'all' || formatFilter !== 'all');
+        toast(
+          importSummary(report, single),
+          narrowed
+            ? {
+                action: {
+                  label: 'Show',
+                  onClick: () => {
+                    preferences({ filter: 'all' });
+                    set({ query: '', formatFilter: 'all', selection: ids, reveal: { ids } });
+                  },
+                },
+              }
+            : undefined,
+        );
+      }
     };
     const preferences = (partial: Partial<Preferences>) => {
       settings.getState().setLibrary(partial);
@@ -72,12 +174,19 @@ export function createLibraryStore(settings = useSettings) {
     return {
       ...settings.getState().settings.library,
       books: [],
+      status: 'loading',
+      loadError: null,
       opened: null,
       openedData: null,
+      openProblem: null,
       importing: null,
+      importReport: null,
       selection: [],
+      reveal: null,
       query: '',
       formatFilter: 'all',
+      columnSort: null,
+      scrollTop: 0,
       connect: async () => {
         const sync = () => {
           const { view, sort, sortDir, filter } = settings.getState().settings.library;
@@ -88,16 +197,37 @@ export function createLibraryStore(settings = useSettings) {
         try {
           stops.push(
             await listen('import://item', (item) => {
-              if (item.book) upsert(item.book);
-              jobs.set(item.jobId, { done: item.index + 1, total: item.total });
-              progress();
+              const j = job(item.jobId, item.total);
+              Object.assign(j, { done: item.index + 1, total: item.total });
+              const { book } = item;
+              if (book) {
+                const before = get().books.find((b) => b.id === book.id);
+                if (item.outcome === 'added') j.added.push(book);
+                else if (before?.fileMissing && !book.fileMissing) j.restored.push(book);
+                else j.known.push(book);
+                revision++;
+                arrived.push(book);
+              }
+              flushSoon();
+              if (book && j.added.length + j.known.length + j.restored.length === 1) j.onBook?.(book);
             }),
           );
           stops.push(
             await listen('import://done', (result) => {
+              const j = job(result.jobId, result.total);
               jobs.delete(result.jobId);
-              progress();
-              toast(importSummary(result));
+              flushNow();
+              toast.dismiss(result.jobId);
+              finish(
+                {
+                  added: result.added,
+                  known: result.duplicates - j.restored.length,
+                  restored: j.restored.length,
+                  unsupported: result.unsupported,
+                  failed: result.failed,
+                },
+                j,
+              );
               void get()
                 .refresh()
                 .catch((e: unknown) => toast.error(errorMessage(e)));
@@ -112,52 +242,102 @@ export function createLibraryStore(settings = useSettings) {
       refresh: async () => {
         const current = ++request;
         const before = revision;
-        const books = await invoke('library_list', {});
+        if (get().status === 'error') set({ status: 'loading' });
+        let books: BookRecord[];
+        try {
+          books = await invoke('library_list', {});
+        } catch (e) {
+          if (current !== request) return;
+          if (get().status === 'ready') throw e;
+          // Nothing to show yet: the library says so itself, with a way to try again.
+          set({ status: 'error', loadError: e });
+          return;
+        }
         if (current !== request) return;
         // An import/removal may finish while the list snapshot is in flight.
         if (before !== revision) return get().refresh();
-        set({ books, selection: get().selection.filter((id) => books.some((b) => b.id === id)) });
+        const { selection } = get();
+        const ids = new Set(books.map((b) => b.id));
+        set({
+          books,
+          status: 'ready',
+          loadError: null,
+          selection: selection.every((id) => ids.has(id)) ? selection : selection.filter((id) => ids.has(id)),
+        });
       },
-      importPaths: async (paths) => {
+      importPaths: async (paths, onBook) => {
         if (!paths.length) return;
         const jobId = crypto.randomUUID();
-        jobs.set(jobId, { done: 0, total: paths.length });
-        progress();
+        jobs.set(jobId, {
+          done: 0, total: paths.length, added: [], known: [], restored: [], onBook, selection: get().selection,
+        });
+        flushNow();
+        // The library shows the progress itself; the reader has no place for it.
+        if (get().opened) toast.loading('Adding to your library…', { id: jobId });
         try {
           await invoke('library_import', { jobId, paths });
           // Completion events, which can precede this response, own the progress state.
         } catch (e) {
           jobs.delete(jobId);
-          progress();
+          flushNow();
+          toast.dismiss(jobId);
           throw e;
         }
       },
       pickAndImport: async () => get().importPaths(await invoke('dialog_pick_books', {})),
+      takeOpenFiles: async (onBook) => {
+        const paths = await invoke('app_take_open_files', {});
+        await get().importPaths(paths, paths.length === 1 ? onBook : undefined);
+      },
       remove: async (ids) => {
         if (!ids.length) return;
+        const before = get().books;
         const result = await invoke('library_remove', { bookIds: ids });
         revision++;
         const removed = new Set(result.removedIds);
+        arrived = arrived.filter((b) => !removed.has(b.id));
         set({
           books: get().books.filter((b) => !removed.has(b.id)),
           selection: get().selection.filter((id) => !removed.has(id)),
         });
-        if (result.fileErrors.length)
-          toast.error('Books removed, but some library files could not be deleted.');
+        const kept = new Set(result.fileErrors.map((f) => f.bookId));
+        if (kept.size)
+          toast.error(
+            `Removed from the library, but the file could not be deleted from the library folder: ${names(before.filter((b) => kept.has(b.id)))}.`,
+            { duration: 10_000 },
+          );
+      },
+      setFinished: async (ids, finished) => {
+        for (const bookId of ids) upsert(await invoke('book_set_finished', { bookId, finished }));
       },
       open: async (id) => {
         const attempt = ++opening;
-        const result = await invoke('book_open', { bookId: id });
-        if (attempt !== opening) return;
-        upsert(result.book);
-        set({ opened: result.book, openedData: result });
+        const book = get().books.find((b) => b.id === id);
+        try {
+          const result = await invoke('book_open', { bookId: id });
+          if (attempt !== opening) return false;
+          upsert(result.book);
+          set({ opened: result.book, openedData: result, openProblem: null, selection: [id] });
+          return true;
+        } catch (error) {
+          if (attempt !== opening) return false;
+          if (book) set({ openProblem: { book, error } });
+          else toast.error(errorMessage(error));
+          // The file may have gone since the list was read: show that on the book too.
+          void get().refresh().catch(() => undefined);
+          return false;
+        }
       },
       close: () => {
         opening++;
         set({ opened: null, openedData: null });
       },
       setView: (view) => preferences({ view }),
-      setSort: (sort, sortDir) => preferences({ sort, sortDir }),
+      setSort: (sort, sortDir) => {
+        preferences({ sort, sortDir });
+        set({ columnSort: null });
+      },
+      setColumnSort: (columnSort) => set({ columnSort }),
       setFilter: (filter) => preferences({ filter }),
       setFormatFilter: (formatFilter) => set({ formatFilter }),
       setQuery: (query) => set({ query }),
