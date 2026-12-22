@@ -99,6 +99,7 @@ impl Drop for Handle {
 pub struct Instance {
     _mutex: Handle,
     stop: Arc<AtomicBool>,
+    away: Arc<AtomicBool>,
     worker: Option<std::thread::JoinHandle<()>>,
 }
 impl Drop for Instance {
@@ -110,6 +111,15 @@ impl Drop for Instance {
     }
 }
 struct Security(PSECURITY_DESCRIPTOR);
+impl Security {
+    fn attributes(&self) -> SECURITY_ATTRIBUTES {
+        SECURITY_ATTRIBUTES {
+            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: self.0.0,
+            bInheritHandle: false.into(),
+        }
+    }
+}
 impl Drop for Security {
     fn drop(&mut self) {
         unsafe {
@@ -150,6 +160,26 @@ fn security() -> Result<Security, AppError> {
         Ok(Security(descriptor))
     }
 }
+/// Local named pipe + user-only DACL. One bounded message per launch: see encode/decode.
+fn listen(pipe_name: &[u16]) -> Result<Handle, AppError> {
+    let descriptor = security()?;
+    let pipe = unsafe {
+        CreateNamedPipeW(
+            PCWSTR(pipe_name.as_ptr()),
+            PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            1,
+            0,
+            MAX_MESSAGE as u32,
+            0,
+            Some(&descriptor.attributes()),
+        )
+    };
+    if pipe == INVALID_HANDLE_VALUE {
+        return Err(io_error(windows::core::Error::from_thread()));
+    }
+    Ok(Handle(pipe))
+}
 /// One attempt to give `message` to the running instance.
 fn hand_over(pipe_name: &[u16], message: &[u8]) -> bool {
     let Ok(pipe) = (unsafe {
@@ -180,9 +210,10 @@ fn hand_over(pipe_name: &[u16], message: &[u8]) -> bool {
         && written as usize == message.len()
 }
 impl Instance {
-    /// This instance is closing: later launches wait for it to exit and then start on their own.
-    pub fn stop_accepting(&self) {
-        self.stop.store(true, Ordering::Release);
+    /// False: this instance is closing. Later launches wait for it to exit and then start on their
+    /// own, or are handed over after all once it accepts again.
+    pub fn accept(&self, accept: bool) {
+        self.away.store(!accept, Ordering::Release);
     }
     /// The first instance keeps the profile and receives later launches through `on_launch`, with
     /// the book paths they were given. A later instance hands over `paths` and gets None.
@@ -192,13 +223,8 @@ impl Instance {
         on_launch: impl Fn(Vec<String>) + Send + 'static,
     ) -> Result<Option<Self>, AppError> {
         let descriptor = security()?;
-        let attributes = SECURITY_ATTRIBUTES {
-            nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
-            lpSecurityDescriptor: descriptor.0.0,
-            bInheritHandle: false.into(),
-        };
+        let attributes = descriptor.attributes();
         let mutex_name = wide(&format!(r"Local\{key}"));
-        // Local named pipe + user-only DACL. One bounded message per launch: see encode/decode.
         let mut session = 0;
         unsafe { ProcessIdToSessionId(GetCurrentProcessId(), &mut session) }.map_err(io_error)?;
         let pipe_name = wide(&format!(r"\\.\pipe\{key}.{session}"));
@@ -225,40 +251,35 @@ impl Instance {
             }
             std::thread::sleep(Duration::from_millis(25));
         };
-        let pipe = unsafe {
-            CreateNamedPipeW(
-                PCWSTR(pipe_name.as_ptr()),
-                PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
-                PIPE_TYPE_MESSAGE
-                    | PIPE_READMODE_MESSAGE
-                    | PIPE_NOWAIT
-                    | PIPE_REJECT_REMOTE_CLIENTS,
-                1,
-                0,
-                MAX_MESSAGE as u32,
-                0,
-                Some(&attributes),
-            )
-        };
-        if pipe == INVALID_HANDLE_VALUE {
-            return Err(io_error(windows::core::Error::from_thread()));
-        }
-        let pipe = Handle(pipe);
+        let mut pipe = Some(listen(&pipe_name)?);
         let stop = Arc::new(AtomicBool::new(false));
+        let away = Arc::new(AtomicBool::new(false));
+        let (thread_stop, thread_away) = (stop.clone(), away.clone());
+        let closed =
+            move || thread_stop.load(Ordering::Acquire) || thread_away.load(Ordering::Acquire);
         let thread_stop = stop.clone();
         let worker = std::thread::spawn(move || {
             while !thread_stop.load(Ordering::Acquire) {
+                // Closing: without the pipe later launches fail to connect, wait and take over.
+                if closed() {
+                    pipe = None;
+                } else if pipe.is_none() {
+                    pipe = listen(&pipe_name)
+                        .inspect_err(|e| log::warn!("Launches are not received: {e}"))
+                        .ok();
+                }
                 // Without a client this succeeds once after each disconnect (the pipe listens
                 // again), then fails with ERROR_PIPE_LISTENING. Disconnecting in those states
                 // could cut off a client that is just arriving.
-                let client = unsafe { ConnectNamedPipe(pipe.raw(), None) }.is_err_and(|e| {
-                    e.code() == ERROR_PIPE_CONNECTED.to_hresult()
-                        || e.code() == ERROR_NO_DATA.to_hresult()
-                });
-                // Closing: leave the client unread. The pipe goes away with this thread, so later
-                // launches fail to connect, wait and take over.
-                if client && !thread_stop.load(Ordering::Acquire) {
-                    let message = receive(&pipe);
+                if let Some(pipe) = &pipe
+                    && unsafe { ConnectNamedPipe(pipe.raw(), None) }.is_err_and(|e| {
+                        e.code() == ERROR_PIPE_CONNECTED.to_hresult()
+                            || e.code() == ERROR_NO_DATA.to_hresult()
+                    })
+                    // Closing since: the client is left unread.
+                    && !closed()
+                {
+                    let message = receive(pipe);
                     unsafe {
                         let _ = DisconnectNamedPipe(pipe.raw());
                     }
@@ -273,6 +294,7 @@ impl Instance {
         Ok(Some(Self {
             _mutex: mutex,
             stop,
+            away,
             worker: Some(worker),
         }))
     }
@@ -329,7 +351,7 @@ mod tests {
         let closing = Instance::acquire(&key, &[], move |paths| send.send(paths).unwrap())
             .unwrap()
             .unwrap();
-        closing.stop_accepting();
+        closing.accept(false);
         std::thread::sleep(Duration::from_millis(60));
         let started = Instant::now();
         let relaunch = {
@@ -341,6 +363,27 @@ mod tests {
         assert!(relaunch.join().unwrap().is_some(), "nobody is left running");
         assert!(started.elapsed() >= Duration::from_millis(400));
         assert!(receive.try_recv().is_err(), "the dying window was woken up");
+    }
+    #[test]
+    fn a_launch_is_handed_over_after_all_when_the_closing_is_called_off() {
+        let key = format!("ereader-test-back-{}", std::process::id());
+        let (send, receive) = std::sync::mpsc::channel();
+        let first = Instance::acquire(&key, &[], move |paths| send.send(paths).unwrap())
+            .unwrap()
+            .unwrap();
+        first.accept(false);
+        std::thread::sleep(Duration::from_millis(60));
+        let paths = vec![r"C:\Books\a.epub".to_string()];
+        let launch = {
+            let (key, paths) = (key.clone(), paths.clone());
+            std::thread::spawn(move || Instance::acquire(&key, &paths, |_| {}).unwrap())
+        };
+        std::thread::sleep(Duration::from_millis(400));
+        assert!(receive.try_recv().is_err());
+        first.accept(true);
+        assert!(launch.join().unwrap().is_none(), "only one instance runs");
+        let received = receive.recv_timeout(Duration::from_secs(20)).unwrap();
+        assert_eq!(received, paths);
     }
     #[test]
     fn simultaneous_launches_all_hand_over() {

@@ -261,6 +261,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::app_info,
             commands::app_quit,
+            commands::app_quit_cancel,
             commands::window_get_state,
             commands::window_minimize,
             commands::window_toggle_maximize,
@@ -308,6 +309,7 @@ pub fn run() {
             commands::annotation_add,
             commands::annotation_update,
             commands::annotation_remove,
+            commands::annotations_replace,
             commands::annotations_count,
             commands::text_export
         ])

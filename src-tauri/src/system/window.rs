@@ -11,13 +11,54 @@ use std::{
     time::Duration,
 };
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
+const DEADLINE: Duration = Duration::from_millis(3000);
 #[derive(Default)]
 pub struct Lifecycle {
-    pub closing: AtomicBool,
+    closing: Mutex<Closing>,
     pub last: Mutex<Option<WindowState>>,
     geometry: Mutex<Option<serde_json::Value>>,
     writing: Mutex<()>,
     saver: Debounce,
+}
+/// Closing is asked for first. The page answers: it ends the app, or it calls the closing off because
+/// a note could not be saved. Only a page that does not answer in time has no say.
+#[derive(Default)]
+struct Closing {
+    phase: Phase,
+    /// Counts the requests, so that the deadline of one that was called off ends nothing.
+    request: u32,
+}
+#[derive(Default, Clone, Copy, PartialEq, Debug)]
+enum Phase {
+    #[default]
+    Open,
+    Asked,
+    /// Decided: nothing brings the app back from here.
+    Ending,
+}
+impl Closing {
+    /// The request a deadline has to be started for; None while the app is closing already.
+    fn enter(&mut self, phase: Phase) -> Option<u32> {
+        let first = self.phase == Phase::Open;
+        if first {
+            self.request = self.request.wrapping_add(1);
+        }
+        if self.phase != Phase::Ending {
+            self.phase = phase;
+        }
+        first.then_some(self.request)
+    }
+    fn call_off(&mut self) -> bool {
+        let asked = self.phase == Phase::Asked;
+        if asked {
+            self.phase = Phase::Open;
+        }
+        asked
+    }
+    /// The deadline of `request` has come: does it end the process?
+    fn ends(&self, request: u32) -> bool {
+        self.phase != Phase::Open && self.request == request
+    }
 }
 /// Runs a job once things have been quiet for a while, on one thread at a time.
 #[derive(Default)]
@@ -294,26 +335,42 @@ fn apply(window: &WebviewWindow, opening: Opening, stage: Stage) {
         let _ = window.set_size(size);
     }
 }
-fn arm_deadline(app: &AppHandle) -> bool {
-    let lifecycle = app.state::<Lifecycle>();
-    if lifecycle.closing.swap(true, Ordering::AcqRel) {
-        return false;
-    }
-    app.state::<crate::AppState>().library.close();
-    // From now on a new launch must start its own process, not wake this one up.
-    #[cfg(windows)]
+fn lock(closing: &Mutex<Closing>) -> std::sync::MutexGuard<'_, Closing> {
+    closing.lock().unwrap_or_else(|e| e.into_inner())
+}
+/// Launches from now on wait for this process to end, or for the closing to be called off.
+#[cfg(windows)]
+fn accept_launches(app: &AppHandle, accept: bool) {
     if let Some(instance) = app.try_state::<crate::system::instance::Instance>() {
-        instance.stop_accepting();
+        instance.accept(accept);
     }
-    // A separate deadline thread guarantees cleanup never extends the budget.
-    std::thread::spawn(|| {
-        std::thread::sleep(Duration::from_millis(3000));
-        std::process::exit(0);
+}
+#[cfg(not(windows))]
+fn accept_launches(_app: &AppHandle, _accept: bool) {}
+/// True for the first request. The process then ends in 3 s at the latest, whatever the page or the
+/// cleanup is doing, unless the closing is called off before.
+fn close(app: &AppHandle, phase: Phase) -> bool {
+    let lifecycle = app.state::<Lifecycle>();
+    let mut closing = lock(&lifecycle.closing);
+    let Some(request) = closing.enter(phase) else {
+        return false;
+    };
+    // Under the lock, as in stay_open: the last one to decide is the one that counts.
+    accept_launches(app, false);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(DEADLINE);
+        // Held until the end: an answer that comes now is too late.
+        let lifecycle = app.state::<Lifecycle>();
+        let closing = lock(&lifecycle.closing);
+        if closing.ends(request) {
+            std::process::exit(0);
+        }
     });
     true
 }
 pub fn request_close(app: &AppHandle) {
-    if !arm_deadline(app) {
+    if !close(app, Phase::Asked) {
         return;
     }
     log::info!("Close requested; waiting for frontend save and app_quit");
@@ -324,9 +381,30 @@ pub fn request_close(app: &AppHandle) {
         log::logger().flush();
     });
 }
+/// The page could not save everything, and says so in the window.
+pub fn stay_open(app: &AppHandle) {
+    {
+        let lifecycle = app.state::<Lifecycle>();
+        let mut closing = lock(&lifecycle.closing);
+        if closing.phase == Phase::Ending {
+            return;
+        }
+        if closing.call_off() {
+            log::info!("Close request called off by the frontend");
+            accept_launches(app, true);
+        }
+    }
+    // The tray and the taskbar can close a window that nobody sees.
+    if let Some(window) = app.get_webview_window("main")
+        && !is_focused(&window).unwrap_or(false)
+    {
+        show_from(app, "tray");
+    }
+}
 pub fn quit(app: &AppHandle) {
     log::info!("app_quit acknowledged; saving window and checkpointing library");
-    arm_deadline(app);
+    close(app, Phase::Ending);
+    app.state::<crate::AppState>().library.close();
     let app = app.clone();
     std::thread::spawn(move || {
         save(&app);
@@ -344,7 +422,7 @@ fn hides(source: &str, visible: bool, minimized: bool) -> bool {
     visible && !(minimized && source == "tray")
 }
 fn closing(app: &AppHandle) -> bool {
-    app.state::<Lifecycle>().closing.load(Ordering::Acquire)
+    lock(&app.state::<Lifecycle>().closing).phase != Phase::Open
 }
 pub fn toggle(app: &AppHandle, source: &str) {
     if closing(app) {
@@ -421,6 +499,35 @@ pub fn configure_webview(window: &WebviewWindow) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_close_that_was_not_called_off_ends_the_process() {
+        let mut closing = Closing::default();
+        assert!(!closing.call_off());
+        let first = closing.enter(Phase::Asked).unwrap();
+        // Alt+F4 again: the page has been asked, and the deadline stays.
+        assert_eq!(closing.enter(Phase::Asked), None);
+        assert!(closing.ends(first), "a page that does not answer");
+        assert!(closing.call_off());
+        assert!(!closing.ends(first), "a note that could not be saved");
+        // The next request has its own deadline; the one before does not cut it short.
+        let second = closing.enter(Phase::Asked).unwrap();
+        assert!(!closing.ends(first));
+        assert!(closing.ends(second));
+        // The answer app_quit is held to the same deadline, and is final.
+        assert_eq!(closing.enter(Phase::Ending), None);
+        assert!(!closing.call_off());
+        assert_eq!(closing.enter(Phase::Asked), None);
+        assert_eq!(closing.phase, Phase::Ending);
+        assert!(closing.ends(second));
+    }
+    #[test]
+    fn quitting_from_the_page_has_a_deadline_too() {
+        let mut closing = Closing::default();
+        let request = closing.enter(Phase::Ending).unwrap();
+        assert!(closing.ends(request));
+        assert!(!closing.call_off());
+    }
 
     #[test]
     fn a_tray_click_brings_back_a_minimized_window() {

@@ -8,6 +8,7 @@
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-existing-app-commands",
+    "allow-app-quit-cancel",
     "allow-chapters-read-get",
     "allow-chapter-mark-read",
     "allow-book-set-section-chars",

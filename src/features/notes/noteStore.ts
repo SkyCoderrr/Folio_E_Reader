@@ -16,17 +16,26 @@ import {
   annotationAdd,
   annotationRemove,
   annotationsList,
+  annotationsReplace,
   annotationUpdate,
   isAppError,
 } from '../../ipc/commands';
+import { NOTE_MAX } from '../../ipc/annotationLimits';
 
 export type NoteChange =
   /** Added or changed. `was`: the id it had before it was removed; an id is never used again. */
   { kind: 'put'; row: Annotation; was?: string } | { kind: 'gone'; row: Annotation };
 
 const rows = new Map<string, Annotation>();
+/** The highlight a removed one lives on as, by its old id: Undo or a save made it again. */
+const became = new Map<string, string>();
+const livesOn = (was: string, id: string): void => {
+  if (was !== id) became.set(was, id);
+};
 const listeners = new Set<(change: NoteChange) => void>();
 let queue: Promise<unknown> = Promise.resolve();
+/** Writes that are asked for and not done. */
+let writes = 0;
 /** The colour used last: the one a new highlight gets. Until one is used, that of the newest one. */
 let lastColor: AnnotationColor | null = null;
 
@@ -36,10 +45,30 @@ function enqueue<T>(write: () => Promise<T>): Promise<T> {
   queue = run.catch(() => undefined);
   return run;
 }
+function enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
+  writes++;
+  return enqueue(async () => {
+    try {
+      return await write();
+    } finally {
+      writes--;
+    }
+  });
+}
 function tell(change: NoteChange): void {
-  if (change.kind === 'put') rows.set(change.row.id, change.row);
-  else rows.delete(change.row.id);
+  if (change.kind === 'put') {
+    rows.set(change.row.id, change.row);
+    if (change.was !== undefined) livesOn(change.was, change.row.id);
+  } else rows.delete(change.row.id);
   listeners.forEach((fn) => fn(change));
+}
+/** The highlight as it is now, also when it was removed and made again: it has another id then. */
+function current(id: string): Annotation | undefined {
+  for (let at: string | undefined = id; at !== undefined; at = became.get(at)) {
+    const row = rows.get(at);
+    if (row) return row;
+  }
+  return undefined;
 }
 /** In the order of the text (contract/commands.md, annotations_list). */
 export const inOrder = (
@@ -55,29 +84,58 @@ export const inOrder = (
 export const samePlace = (a: AnnotationAnchor, b: AnnotationAnchor): boolean =>
   a.sectionIndex === b.sectionIndex && a.startChar === b.startChar && a.endChar === b.endChar;
 
-/** The highlight that is on the same passage already. */
-const thereIs = ({ bookId, quote, anchor }: AnnotationAddArgs): Annotation | undefined =>
+/** The highlight that is on the same passage already, `but` for one. */
+const thereIs = (
+  { bookId, quote, anchor }: AnnotationAddArgs,
+  but?: Annotation,
+): Annotation | undefined =>
   [...rows.values()].find(
-    (r) => r.bookId === bookId && r.quote === quote && samePlace(r.anchor, anchor),
+    (r) => r !== but && r.bookId === bookId && r.quote === quote && samePlace(r.anchor, anchor),
   );
+
+/** The note has the other one in it already, as paragraphs of its own. */
+const has = (note: string, other: string) => `\n\n${note}\n\n`.includes(`\n\n${other}\n\n`);
+/** Two notes in one place: neither takes the place of the other, and none is there twice. */
+export const bothNotes = (first: string | null, second: string | null): string | null => {
+  if (!first || !second) return first || second;
+  return has(first, second) ? first : has(second, first) ? second : `${first}\n\n${second}`;
+};
+/** What came to a note since it was `from`: what Undo brought back, or all of it if it is another. */
+export const cameSince = (from: string | null, now: string | null): string | null => {
+  if (!now || now === from) return null;
+  if (from && now.endsWith(`\n\n${from}`)) return now.slice(0, -from.length - 2);
+  if (from && now.startsWith(`${from}\n\n`)) return now.slice(from.length + 2);
+  return now;
+};
 
 const add = async (args: AnnotationAddArgs, was?: string): Promise<Annotation> => {
   const row = await annotationAdd(args);
   tell({ kind: 'put', row, ...(was ? { was } : {}) });
   return row;
 };
+/** Both are looked at when the turn of the write has come. */
+interface Turn {
+  /** If it says no, nothing is written. */
+  when?: (row: Annotation) => boolean;
+  /** The note that the new one was made from. What came to it since is kept beside the new one. */
+  from?: string | null;
+}
 const change = async (
   id: string,
   patch: AnnotationPatch,
-  when: (row: Annotation) => boolean = () => true,
+  { when = () => true, from }: Turn = {},
 ): Promise<Annotation> => {
   const write = async (row: Annotation) => {
     if (!when(row)) return row;
-    const changed = await annotationUpdate(row, patch);
+    const note =
+      patch.note === undefined || from === undefined
+        ? patch.note
+        : bothNotes(cameSince(from, row.note), patch.note);
+    const changed = await annotationUpdate(row, note === undefined ? patch : { ...patch, note });
     tell({ kind: 'put', row: changed });
     return changed;
   };
-  const mine = rows.get(id);
+  const mine = current(id);
   if (!mine) throw { code: 'ANNOTATION_NOT_FOUND', message: 'Not known here', details: { id } };
   try {
     return await write(mine);
@@ -104,10 +162,41 @@ const take = async (row: Annotation): Promise<Annotation> => {
   tell({ kind: 'gone', row: last });
   return last;
 };
+/** What makes it again, with the day it was made. */
+const argsOf = (row: Annotation): AnnotationAddArgs => {
+  const { bookId, anchor, quote, prefix, suffix, color, note, createdAt } = row;
+  return { bookId, anchor, quote, prefix, suffix, color, note, createdAt };
+};
+
 const bring = async (row: Annotation): Promise<Annotation> => {
-  const { id, bookId, anchor, quote, prefix, suffix, color, note, createdAt } = row;
-  // Highlighted again in the meantime: one mark on a passage is enough.
-  return thereIs(row) ?? add({ bookId, anchor, quote, prefix, suffix, color, note, createdAt }, id);
+  // It is back already: brought before, or saved again from the editor, which had its note.
+  const back = current(row.id);
+  if (back && (back.note || !row.note)) return back;
+  // Highlighted again in the meantime: one mark on a passage is enough, but its note comes back too.
+  const there = back ?? thereIs(row);
+  const note = there ? bothNotes(row.note, there.note) : null;
+  if (!there || (note && note.length > NOTE_MAX)) return add(argsOf(row), row.id);
+  const now = note === there.note ? there : await change(there.id, { note });
+  livesOn(row.id, now.id);
+  return now;
+};
+/** Some highlights in place of others: all of it is written, or nothing. */
+const replace = async (
+  args: AnnotationAddArgs[],
+  olds: readonly Annotation[],
+): Promise<Annotation[]> => {
+  try {
+    return await annotationsReplace(args, olds);
+  } catch (error) {
+    // Another try starts from what there is.
+    if (isAppError(error)) {
+      const { annotation, id } = (error.details ?? {}) as { annotation?: Annotation; id?: string };
+      const gone = error.code === 'ANNOTATION_NOT_FOUND' && id ? rows.get(id) : undefined;
+      if (error.code === 'ANNOTATION_CHANGED' && annotation) tell({ kind: 'put', row: annotation });
+      if (gone) tell({ kind: 'gone', row: gone });
+    }
+    throw error;
+  }
 };
 
 /** Highlights that were made into one, and what they were. */
@@ -136,64 +225,98 @@ export const noteStore = {
         )?.color ?? null;
       return result;
     }),
+  /** As it was last written; it may be newer than what a screen or an open editor has. */
+  get: current,
   color: (): AnnotationColor => lastColor ?? 'amber',
-  /** Asked for twice before the first is written, a highlight is made once. */
-  add: (args: AnnotationAddArgs): Promise<Annotation> => {
+  /**
+   * Asked for twice before the first is written, a highlight is made once. `again`: the removed one
+   * that it is made from, as it was then; its Undo has nothing more to bring back after this.
+   */
+  add: (args: AnnotationAddArgs, again?: Pick<Annotation, 'id' | 'note'>): Promise<Annotation> => {
     lastColor = args.color;
-    return enqueue(async () => {
-      const there = thereIs(args);
-      if (!there) return add(args);
-      const { color, note } = args;
+    return enqueueWrite(async () => {
+      const there = (again && current(again.id)) ?? thereIs(args);
+      if (!there) return add(args, again?.id);
+      const { color } = args;
+      const note = bothNotes(again ? cameSince(again.note, there.note) : there.note, args.note);
+      if (note && note.length > NOTE_MAX) return add(args, again?.id);
       const patch = {
         ...(color !== there.color && { color }),
-        ...(note !== null && note !== there.note && { note }),
+        ...(note !== there.note && { note }),
       };
-      return Object.keys(patch).length ? change(there.id, patch) : there;
+      const now = Object.keys(patch).length ? await change(there.id, patch) : there;
+      if (again) livesOn(again.id, now.id);
+      return now;
     });
   },
-  /** `when`: looked at when its turn has come. If it says no, nothing is written. */
-  update: (
-    id: string,
-    patch: AnnotationPatch,
-    when?: (row: Annotation) => boolean,
-  ): Promise<Annotation> => {
+  update: (id: string, patch: AnnotationPatch, turn?: Turn): Promise<Annotation> => {
     if (patch.color) lastColor = patch.color;
-    return enqueue(() => change(id, patch, when));
+    return enqueueWrite(() => change(id, patch, turn));
   },
   /** What was removed. */
-  remove: (row: Annotation): Promise<Annotation> => enqueue(() => take(row)),
+  remove: (row: Annotation): Promise<Annotation> => enqueueWrite(() => take(row)),
   /** Undo of a removal: the same highlight, with the day it was made. */
-  restore: (row: Annotation): Promise<Annotation> => enqueue(() => bring(row)),
+  restore: (row: Annotation): Promise<Annotation> => enqueueWrite(() => bring(row)),
   /** One highlight in place of others that it runs over. It works out as a whole, or not at all. */
   join: (args: AnnotationAddArgs, over: readonly Annotation[]): Promise<Joined> => {
     lastColor = args.color;
-    return enqueue(async () => {
-      const row = await add(args);
+    return enqueueWrite(async () => {
       const gone: Annotation[] = [];
-      try {
-        for (const old of over) if (rows.has(old.id)) gone.push(await take(old));
-      } catch (error) {
-        await take(row).catch(() => undefined);
-        for (const old of gone) await bring(old).catch(() => undefined);
-        throw error;
+      let { note } = args;
+      for (const old of over) {
+        const now = current(old.id);
+        if (!now || gone.includes(now)) continue;
+        gone.push(now);
+        // Written on it since: `args` knows nothing of it.
+        note = bothNotes(note, cameSince(old.note, now.note));
       }
-      return { row, gone };
+      const [row] = await replace([{ ...args, note }], gone);
+      tell({ kind: 'put', row: row! });
+      for (const old of gone) tell({ kind: 'gone', row: old });
+      return { row: row!, gone };
     });
   },
-  /** Undo of that. False when the note was changed since: it would be lost. */
+  /** Undo of that, in one write. False when the note was changed since: it would be lost. */
   part: ({ row, gone }: Joined): Promise<boolean> =>
-    enqueue(async () => {
-      const now = rows.get(row.id);
+    enqueueWrite(async () => {
+      const now = current(row.id);
       if (now && now.note !== row.note) return false;
-      for (const old of gone) await bring(old);
-      if (now) await take(now);
+      const made: { args: AnnotationAddArgs; was: string }[] = [];
+      /** Highlighted again in the meantime: one mark is enough there too. With the note it gets. */
+      const again = new Map<Annotation, string | null>();
+      for (const old of gone) {
+        const there = thereIs(old, now);
+        const note = there ? bothNotes(old.note, again.get(there) ?? there.note) : null;
+        if (there && (note ?? '').length <= NOTE_MAX) again.set(there, note);
+        else made.push({ args: argsOf(old), was: old.id });
+      }
+      const olds = now ? [now] : [];
+      for (const [there, note] of again) {
+        if (note === there.note) continue;
+        olds.push(there);
+        made.push({ args: { ...argsOf(there), note }, was: there.id });
+      }
+      if (made.length) {
+        const back = await replace(
+          made.map(({ args }) => args),
+          olds,
+        );
+        for (const old of olds) tell({ kind: 'gone', row: old });
+        back.forEach((one, i) => tell({ kind: 'put', row: one, was: made[i]!.was }));
+      } else if (now) await take(now);
       return true;
     }),
   /** Once the writes so far are done. */
   settled: (): Promise<void> => enqueue(async () => undefined),
+  writing: (): boolean => writes > 0,
+  /** Removed highlights that were asked back and are not there: nothing else has them. */
+  undone: (): string[] => [...asked].map(({ id }) => id).filter((id) => !current(id)),
+  undoAgain: (): void => [...asked].forEach(({ run }) => run()),
   /** Tests. */
   reset: (): void => {
     rows.clear();
+    became.clear();
+    asked.clear();
     listeners.clear();
     lastColor = null;
   },
@@ -202,6 +325,46 @@ export const noteStore = {
 export const failed = (what: string, id: string) => (error: unknown) => {
   console.warn('[notes]', error);
   toast.error(what, { id });
+};
+
+/** An Undo that was asked for and is not done. */
+interface Asked {
+  /** The highlight it is about. */
+  id: string;
+  /** The message that offers another try; null while it is being written. */
+  shown: string | null;
+  run: () => void;
+}
+const asked = new Set<Asked>();
+let tries = 0;
+/** Undo. What it brings back is nowhere else, so when it fails it can be tried again, and again. */
+const undo = (id: string, what: string, work: () => Promise<unknown>) => {
+  const one: Asked = { id, shown: null, run: () => run() };
+  const run = (): void => {
+    if (asked.has(one) && one.shown === null) return; // a double click
+    const last = one.shown;
+    one.shown = null;
+    if (last !== null) toast.dismiss(last);
+    asked.add(one);
+    void work().then(
+      () => asked.delete(one),
+      (error: unknown) => {
+        console.warn('[notes]', error);
+        // Another id for each try: Sonner takes a clicked message away a moment later, by its id.
+        const shown = `note-undo-${++tries}`;
+        one.shown = shown;
+        toast.error(what, {
+          id: shown,
+          duration: Infinity,
+          closeButton: true,
+          action: { label: 'Try again', onClick: run },
+          // Closed by the reader: it is not wanted back.
+          onDismiss: () => void (one.shown === shown && asked.delete(one)),
+        });
+      },
+    );
+  };
+  return run;
 };
 
 /** Removes a highlight with its note, and offers it back for as long as the message is there. */
@@ -220,8 +383,7 @@ export async function removeWithUndo(row: Annotation): Promise<void> {
     id: `note-removed-${row.id}`,
     action: {
       label: 'Undo',
-      onClick: () =>
-        void noteStore.restore(gone).catch(failed(`${what} could not be restored.`, 'note-undo')),
+      onClick: undo(gone.id, `${what} could not be restored.`, () => noteStore.restore(gone)),
     },
   });
 }
@@ -233,16 +395,10 @@ export function tellJoined(joined: Joined): void {
     id: `note-joined-${joined.row.id}`,
     action: {
       label: 'Undo',
-      onClick: () =>
-        void noteStore.part(joined).then(
-          (done) => {
-            if (!done)
-              toast('The note was changed since, so the highlights stay joined.', {
-                id: 'note-undo',
-              });
-          },
-          failed('The highlights could not be taken apart.', 'note-undo'),
-        ),
+      onClick: undo(joined.row.id, 'The highlights could not be taken apart.', async () => {
+        if (!(await noteStore.part(joined)))
+          toast('The note was changed since, so the highlights stay joined.', { id: 'note-undo' });
+      }),
     },
   });
 }

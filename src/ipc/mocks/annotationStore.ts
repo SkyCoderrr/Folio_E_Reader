@@ -5,6 +5,7 @@ import type {
   AnnotationAddArgs,
   AnnotationAnchor,
   AnnotationCount,
+  AnnotationVersion,
   AnnotationsListResult,
   AppError,
   BookRecord,
@@ -38,6 +39,7 @@ function checkRowid(value: unknown): string {
 const U32_MAX = 2 ** 32 - 1;
 const CFI_MAX = 4096;
 const BOOK_IDS_MAX = 10_000;
+const REPLACE_MAX = 10_000;
 const ANCHOR_KEYS = ['cfi', 'chapterTitle', 'endChar', 'progress', 'sectionIndex', 'startChar'];
 function checkAnchor(value: unknown): AnnotationAnchor {
   const a = (value ?? {}) as AnnotationAnchor;
@@ -68,6 +70,33 @@ export function createAnnotationStore(books: Books, seed: readonly Annotation[] 
   const find = (id: string) =>
     rows.find((a) => a.id === id) ?? reject('ANNOTATION_NOT_FOUND', 'Annotation not found', { id });
 
+  /** What annotation_add would store, not in the list yet. */
+  const make = (args: AnnotationAddArgs): Annotation => {
+    const { bookId, anchor, quote, prefix, suffix, color, note, createdAt } = args;
+    const at = checkAnchor(anchor);
+    checkBookId(bookId);
+    if (!quote.trim() || quote.length > QUOTE_MAX) invalid('quote', 'Blank or too long');
+    if (prefix.length > CONTEXT_MAX) invalid('prefix', 'Too long');
+    if (suffix.length > CONTEXT_MAX) invalid('suffix', 'Too long');
+    if (createdAt != null && !Number.isSafeInteger(createdAt)) invalid('createdAt', 'Expected a safe integer');
+    const now = Date.now();
+    return {
+      id: '', bookId, anchor: at, quote, prefix, suffix, color: checkColor(color),
+      note: checkNote(note), createdAt: createdAt ?? now, updatedAt: now,
+    };
+  };
+  const insert = (made: Annotation): Annotation => {
+    const added = { ...made, id: String(nextId++) };
+    rows.push(added);
+    return added;
+  };
+  const expect = (id: string, updatedAt: number): Annotation => {
+    const old = find(id);
+    return old.updatedAt === updatedAt
+      ? old
+      : reject('ANNOTATION_CHANGED', 'Annotation was changed since it was read', { annotation: old });
+  };
+
   const commands = {
     annotations_list: ({ bookId }): AnnotationsListResult => {
       const shown = (bookId === null ? [...books()] : [book(bookId)])
@@ -86,23 +115,43 @@ export function createAnnotationStore(books: Books, seed: readonly Annotation[] 
       };
     },
     annotation_add: (args): Annotation => {
-      const { bookId, anchor, quote, prefix, suffix, color, note, createdAt } = args as unknown as AnnotationAddArgs;
+      const { bookId, createdAt } = args as unknown as AnnotationAddArgs;
       if (createdAt != null) checkI64('createdAt', createdAt);
-      const at = checkAnchor(anchor);
-      checkBookId(bookId);
-      if (!quote.trim() || quote.length > QUOTE_MAX) invalid('quote', 'Blank or too long');
-      if (prefix.length > CONTEXT_MAX) invalid('prefix', 'Too long');
-      if (suffix.length > CONTEXT_MAX) invalid('suffix', 'Too long');
-      if (createdAt != null && !Number.isSafeInteger(createdAt)) invalid('createdAt', 'Expected a safe integer');
-      const now = Date.now();
-      const added: Annotation = {
-        id: String(nextId), bookId, anchor: at, quote, prefix, suffix, color: checkColor(color),
-        note: checkNote(note), createdAt: createdAt ?? now, updatedAt: now,
-      };
+      const made = make(args as unknown as AnnotationAddArgs);
       book(bookId);
-      nextId++;
-      rows.push(added);
-      return added;
+      return insert(made);
+    },
+    annotations_replace: ({ add, remove }): Annotation[] => {
+      const olds = (remove as AnnotationVersion[]).map(({ id, expectedUpdatedAt }) => ({
+        id,
+        at: checkI64('remove', expectedUpdatedAt),
+      }));
+      const news = (add as AnnotationAddArgs[]).map((args) => {
+        checkAnchor(args.anchor);
+        checkColor(args.color);
+        if (args.note === undefined) invalid('note', 'Expected string or null');
+        if (args.createdAt != null && !Number.isInteger(args.createdAt)) invalid('add', 'Expected whole times');
+        return args;
+      });
+      if (!news.length || news.length > REPLACE_MAX) invalid('add', 'Expected 1..10000 annotations');
+      if (olds.length > REPLACE_MAX) invalid('remove', 'Expected 0..10000 annotations');
+      const made = news.map(make);
+      const { bookId } = made[0]!;
+      if (made.some((a) => a.bookId !== bookId)) invalid('add', 'Expected annotations of one book');
+      olds.forEach(({ id }) => checkRowid(id));
+      book(bookId);
+      const before = rows;
+      try {
+        for (const { id, at } of olds) {
+          const old = expect(id, at);
+          if (old.bookId !== bookId) invalid('remove', 'Expected annotations of the same book');
+          rows = rows.filter((a) => a !== old);
+        }
+      } catch (error) {
+        rows = before; // the transaction
+        throw error;
+      }
+      return made.map(insert);
     },
     annotation_update: ({ id, expectedUpdatedAt, patch }): Annotation => {
       const expected = checkI64('expectedUpdatedAt', expectedUpdatedAt);
@@ -116,9 +165,7 @@ export function createAnnotationStore(books: Books, seed: readonly Annotation[] 
         ...('note' in p && { note: checkNote(p.note) }),
         ...('anchor' in p && { anchor: checkAnchor(p.anchor) }),
       };
-      const old = find(rowid);
-      if (old.updatedAt !== expected)
-        reject('ANNOTATION_CHANGED', 'Annotation was changed since it was read', { annotation: old });
+      const old = expect(rowid, expected);
       const next = { ...old, ...change, updatedAt: Math.max(Date.now(), old.updatedAt + 1) };
       rows = rows.map((a) => (a === old ? next : a));
       return next;

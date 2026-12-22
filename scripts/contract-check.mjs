@@ -210,11 +210,20 @@ const idx = [...cmdMd.matchAll(/^\| `(\w+)` \| (M\d) \| ([^|]+) \|/gm)].map((m) 
 check(eq(idx.map((x) => x[0]), tsCmds.map((x) => x[0])), 'commands.md index != TS Commands');
 const early = idx.filter(([, m]) => ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M7', 'M8'].includes(m)).map(([n]) => n);
 check(eq([...early].sort(), Object.keys(examples).sort()), `examples != M0-M8: ${early.filter((n) => !examples[n])} | ${Object.keys(examples).filter((n) => !early.includes(n))}`);
-check(tsCmds.length === 51 && early.length === 51, `counts ${tsCmds.length} ${early.length}`);
+check(tsCmds.length === 53 && early.length === 53, `counts ${tsCmds.length} ${early.length}`);
 for (const [n] of tsCmds) {
   check(cmdMd.includes('### `' + n + '`'), `no section ${n}`);
   check(readme.includes('`' + n + '`'), `README map misses ${n}`);
 }
+// Without its permission a registered command still fails in the app, and only there.
+const srcTauri = path.join(root, 'src-tauri');
+const granted = new Set(JSON.parse(read(path.join(srcTauri, 'capabilities/main.json'))).permissions);
+const allowed = read(path.join(srcTauri, 'permissions/app.toml')).split('[[permission]]')
+  .filter((p) => granted.has(/identifier = "([^"]+)"/.exec(p)?.[1]))
+  .flatMap((p) => [...(/commands\.allow = \[([^\]]*)\]/.exec(p)?.[1] ?? '').matchAll(/"(\w+)"/g)].map((m) => m[1]));
+check(eq([...allowed].sort(), tsCmds.map((x) => x[0]).sort()), 'permissions != TS Commands');
+const registered = [...read(path.join(srcTauri, 'src/lib.rs')).matchAll(/^\s+commands::(\w+),?$/gm)].map((m) => m[1]);
+check(eq([...registered].sort(), tsCmds.map((x) => x[0]).sort()), 'lib.rs handlers != TS Commands');
 const rsHas = (t) => new RegExp(`pub (struct|enum|type) ${t}\\b`).test(rs);
 for (const [n, a, r] of tsCmds) for (const t of [a, ...(r.match(/\b[A-Z]\w+\b/g) ?? [])]) if (!['EmptyArgs', 'JsonValue', 'AbsPath'].includes(t)) check(rsHas(t), `Rust missing ${t} (${n})`);
 const helpers = new Set(['MergePatch', 'Commands', 'CommandName', 'CommandArgs', 'CommandResult', 'Events', 'EventName', 'EventPayload', 'BuiltinPresetId']);
@@ -240,7 +249,7 @@ check(JSON.stringify(Object.keys(examples.book_open.result)) === JSON.stringify(
 check(JSON.stringify(Object.keys(examples.library_remove.result)) === JSON.stringify(tsFields('LibraryRemoveResult')), 'LibraryRemoveResult keys');
 const locFields = tsFields('Locator');
 for (const l of [examples.kv_get.result, examples.kv_set.args.value, examples.position_get.result, examples.position_save.args.locator, examples.book_open.result.locator]) check(JSON.stringify(Object.keys(l)) === JSON.stringify(locFields), 'Locator keys');
-for (const a of [examples.annotation_add.result, examples.annotation_update.result, ...examples.annotations_list.result.annotations]) {
+for (const a of [examples.annotation_add.result, examples.annotation_update.result, ...examples.annotations_replace.result, ...examples.annotations_list.result.annotations]) {
   check(JSON.stringify(Object.keys(a)) === JSON.stringify(tsFields('Annotation')), 'Annotation keys');
   check(JSON.stringify(Object.keys(a.anchor)) === JSON.stringify(tsFields('AnnotationAnchor')), 'AnnotationAnchor keys');
   check(tsConst('ANNOTATION_COLORS').includes(a.color), 'annotation color');
@@ -264,7 +273,7 @@ for (const [g, v] of Object.entries(patched.styleOverrides)) if (Object.keys(v).
 check(eq(patched, examples.settings_patch.result), 'settings_patch example result != merge(settings_get, patch)');
 check(eq(examples.settings_set.args.settings, examples.settings_set.result), 'settings_set result != args');
 
-for (const name of ['txt_prepare', 'txt_preview_split', 'txt_prefs_set', 'bookmarks_list', 'bookmark_add', 'bookmark_remove', 'stats_session_save', 'stats_query', 'book_set_total_chars', 'window_show_system_menu', 'window_set_background', 'open_external_url', 'app_take_open_files', 'book_set_finished', 'annotations_list', 'annotation_add', 'annotation_update', 'annotation_remove', 'annotations_count', 'text_export']) {
+for (const name of ['txt_prepare', 'txt_preview_split', 'txt_prefs_set', 'bookmarks_list', 'bookmark_add', 'bookmark_remove', 'stats_session_save', 'stats_query', 'book_set_total_chars', 'window_show_system_menu', 'window_set_background', 'open_external_url', 'app_take_open_files', 'book_set_finished', 'annotations_list', 'annotation_add', 'annotation_update', 'annotation_remove', 'annotations_replace', 'annotations_count', 'text_export', 'app_quit_cancel']) {
   const row = cmdMd.split('\n').find((line) => line.startsWith('| `' + name + '` |'));
   check(row?.includes('| stable |'), 'new command is not stable: ' + name);
   check(cmdMd.split('\n').some((line) => line.startsWith('### `' + name + '`') && line.endsWith('stable')), 'section is not stable: ' + name);

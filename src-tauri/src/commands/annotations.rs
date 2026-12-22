@@ -66,6 +66,21 @@ pub async fn annotation_remove(state: State<'_, AppState>, id: String) -> Result
     .await
 }
 #[tauri::command]
+pub async fn annotations_replace(
+    state: State<'_, AppState>,
+    add: Vec<Value>,
+    remove: Vec<AnnotationVersion>,
+) -> Result<Vec<Annotation>, AppError> {
+    worker(state.library.clone(), "annotations_replace", move |l| {
+        let add = add
+            .iter()
+            .map(annotations::addition)
+            .collect::<Result<_, _>>()?;
+        l.db.annotations_replace(add, &remove)
+    })
+    .await
+}
+#[tauri::command]
 pub async fn annotations_count(
     state: State<'_, AppState>,
     book_ids: Vec<String>,

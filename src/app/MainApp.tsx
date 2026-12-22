@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BossKeyStatus, BookRecord } from '@contract/types';
 import { toast } from 'sonner';
-import { loadSettings, flushSettings, useSettings } from '../state/settingsStore';
+import { loadSettings, useSettings } from '../state/settingsStore';
 import { useLibrary } from '../state/libraryStore';
 import { invoke } from '../ipc/commands';
 import { listen } from '../ipc/events';
@@ -12,8 +12,8 @@ import { listenForBookDrops } from './dragDrop';
 import { QuitContext } from './quitContext';
 import { LibraryDialogs, LibraryScreen } from './LibraryScreen';
 import { NotesScreen } from './NotesScreen';
-import { noteEditor } from '../features/notes/noteEditor';
 import { cancelNoteVisit, visitNote } from '../features/notes/noteVisit';
+import { useQuit } from './useQuit';
 import { StartupScreen } from './StartupScreen';
 import { StatsScreen } from './StatsScreen';
 import { SettingsScreen } from './SettingsScreen';
@@ -63,42 +63,8 @@ export default function MainApp() {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const saveRef = useRef<(() => Promise<void>) | null>(null);
-  const quitting = useRef(false);
-  const draftWarned = useRef(false);
   const back = useCallback(() => useLibrary.getState().close(), []);
-  const quit = useCallback(() => {
-    if (quitting.current) return;
-    quitting.current = true;
-    void (async () => {
-      // Native X / Alt+F4 and accessible caption activation share this bounded flush.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([
-          Promise.all([saveRef.current?.(), flushSettings(), noteEditor.save()]),
-          new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, 1500);
-          }),
-        ]);
-      } catch (e) {
-        console.warn('Position flush failed', e);
-      } finally {
-        clearTimeout(timer);
-      }
-      if (noteEditor.changed() && !draftWarned.current) {
-        // Once: what was typed is worth a second close.
-        draftWarned.current = true;
-        quitting.current = false;
-        toast.error('Your note could not be saved. Copy it, or close Folio again to quit without it.', {
-          id: 'note-draft',
-        });
-        return;
-      }
-      await invoke('app_quit', {});
-    })().catch((e: unknown) => {
-      quitting.current = false;
-      report(e);
-    });
-  }, []);
+  const { quit, saveAll } = useQuit(saveRef, report);
   /** A book asked for from outside (Explorer): the screen in front of it goes, an open book is saved. */
   const openFromOutside = useCallback((book: BookRecord) => {
     void (async () => {
@@ -121,6 +87,7 @@ export default function MainApp() {
     };
     void (async () => {
       keep(await listen('app://close-requested', quit));
+      keep(await listen('app://session-ending', () => void saveAll()));
       keep(await listen('tray://open-settings', openSettings));
       keep(
         await listen('tray://open-library', () => {
@@ -181,7 +148,7 @@ export default function MainApp() {
       disposed = true;
       stops.forEach((stop) => stop());
     };
-  }, [quit, back, openSettings, openFromOutside, attempt]);
+  }, [quit, saveAll, back, openSettings, openFromOutside, attempt]);
   useEffect(
     () =>
       installKeyRouter(window, {

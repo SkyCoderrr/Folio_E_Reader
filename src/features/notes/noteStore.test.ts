@@ -7,9 +7,10 @@ const { ipc, toast } = vi.hoisted(() => ({
     annotationAdd: vi.fn(),
     annotationUpdate: vi.fn(),
     annotationRemove: vi.fn(),
+    annotationsReplace: vi.fn(),
     annotationsList: vi.fn(),
   },
-  toast: Object.assign(vi.fn(), { error: vi.fn() }),
+  toast: Object.assign(vi.fn(), { error: vi.fn(), dismiss: vi.fn() }),
 }));
 vi.mock('../../ipc/commands', async (original) => ({ ...(await original<object>()), ...ipc }));
 vi.mock('sonner', () => ({ toast }));
@@ -121,19 +122,53 @@ describe('writing highlights and notes', () => {
   it('writes nothing when that is not wanted any more by the time its turn comes', async () => {
     ipc.annotationUpdate.mockResolvedValue(noteRow('1', { color: 'rose' }));
     void noteStore.update('1', { color: 'rose' });
-    await noteStore.update('1', { color: 'blue' }, (row) => row.color === 'amber');
+    await noteStore.update(
+      '1',
+      { color: 'blue' },
+      {
+        when: (row) => row.color === 'amber',
+      },
+    );
     expect(ipc.annotationUpdate).toHaveBeenCalledOnce();
   });
   it('does not take joined highlights apart when their note was changed since', async () => {
     const row = noteRow('8', { note: 'both' });
-    ipc.annotationAdd.mockResolvedValue(row);
-    ipc.annotationRemove.mockResolvedValue(null);
+    ipc.annotationsReplace.mockResolvedValue([row]);
     const joined = await noteStore.join(addArgs(row), [noteRow('1'), noteRow('2')]);
     expect(joined.gone.map((r) => r.id)).toEqual(['1', '2']);
     ipc.annotationUpdate.mockResolvedValue({ ...row, note: 'more' });
     await noteStore.update('8', { note: 'more' });
     expect(await noteStore.part(joined)).toBe(false);
-    expect(ipc.annotationAdd).toHaveBeenCalledOnce();
+    expect(ipc.annotationsReplace).toHaveBeenCalledOnce();
+  });
+  it('starts another try from the row that made joining fail', async () => {
+    const newer = noteRow('2', { note: 'came since', updatedAt: 60 });
+    ipc.annotationsReplace.mockRejectedValueOnce(changed(newer));
+    const args = addArgs(noteRow('8', { note: 'mine' }));
+    const over = [noteRow('1'), noteRow('2')];
+    await expect(noteStore.join(args, over)).rejects.toMatchObject({ code: 'ANNOTATION_CHANGED' });
+    ipc.annotationsReplace.mockResolvedValueOnce([noteRow('8')]);
+    await noteStore.join(args, over);
+    expect(ipc.annotationsReplace).toHaveBeenLastCalledWith(
+      [{ ...args, note: 'mine\n\ncame since' }],
+      [noteRow('1'), newer],
+    );
+  });
+  it('offers another try when Undo fails: the note is nowhere else', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const row = noteRow('1', { note: 'kept' });
+    ipc.annotationsList.mockResolvedValue({ annotations: [row], books: [] });
+    await noteStore.list(null);
+    ipc.annotationRemove.mockResolvedValue(null);
+    await removeWithUndo(row);
+    type Shown = [string, { action: { onClick(): void } }];
+    ipc.annotationAdd.mockRejectedValueOnce({ code: 'DB_ERROR', message: '' });
+    (toast.mock.calls[0] as Shown)[1].action.onClick();
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledOnce());
+    ipc.annotationAdd.mockResolvedValue({ ...row, id: '9' });
+    (toast.error.mock.calls[0] as Shown)[1].action.onClick();
+    await noteStore.settled();
+    expect(news.at(-1)).toEqual({ kind: 'put', row: { ...row, id: '9' }, was: '1' });
   });
   it('says when it could not be removed, and leaves it', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);

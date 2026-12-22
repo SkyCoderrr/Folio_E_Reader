@@ -12,6 +12,7 @@ const { ipc, toast, painted } = vi.hoisted(() => ({
     annotationAdd: vi.fn(),
     annotationUpdate: vi.fn(),
     annotationRemove: vi.fn(),
+    annotationsReplace: vi.fn(),
     annotationsList: vi.fn(),
   },
   toast: Object.assign(vi.fn(), { error: vi.fn() }),
@@ -154,6 +155,9 @@ beforeEach(() => {
     updatedAt: from.updatedAt + 1,
   }));
   ipc.annotationRemove.mockResolvedValue(null);
+  ipc.annotationsReplace.mockImplementation(async (add: AnnotationAddArgs[]) =>
+    add.map((args) => ({ createdAt: 1, ...args, id: String(next++), updatedAt: 1 })),
+  );
 });
 afterEach(() => {
   notes.dispose();
@@ -389,7 +393,7 @@ describe('highlighting selected text', () => {
     const doc = mount(0, ONE);
     select(doc, 'a bright');
     await notes.highlight('amber');
-    ipc.annotationRemove.mockRejectedValueOnce({ code: 'DB_ERROR', message: '' });
+    ipc.annotationsReplace.mockRejectedValueOnce({ code: 'DB_ERROR', message: '' });
     select(doc, 'bright cold');
     await notes.highlight('blue');
     expect(notes.getState().rows).toMatchObject([{ quote: 'a bright', color: 'amber' }]);

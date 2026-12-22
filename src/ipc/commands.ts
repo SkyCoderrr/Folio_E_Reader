@@ -56,6 +56,15 @@ export const annotationUpdate = (
   patch: import('@contract/types').AnnotationPatch,
 ) => invoke('annotation_update', { id: from.id, expectedUpdatedAt: from.updatedAt, patch });
 export const annotationRemove = (id: string) => invoke('annotation_remove', { id });
+/** One step: all of it is done, or nothing. `remove`: the annotations as they were read. */
+export const annotationsReplace = (
+  add: import('@contract/types').AnnotationAddArgs[],
+  remove: readonly Pick<import('@contract/types').Annotation, 'id' | 'updatedAt'>[],
+) =>
+  invoke('annotations_replace', {
+    add,
+    remove: remove.map(({ id, updatedAt }) => ({ id, expectedUpdatedAt: updatedAt })),
+  });
 export const annotationsCount = (bookIds: string[]) => invoke('annotations_count', { bookIds });
 /** Asks where to save; resolves to the path, or null when the user cancelled. */
 export const textExport = (suggestedName: string, text: string) =>

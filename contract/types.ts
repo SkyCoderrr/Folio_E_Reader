@@ -837,6 +837,18 @@ export interface AnnotationUpdateArgs {
 export interface AnnotationRemoveArgs {
   id: AnnotationId;
 }
+/** An annotation as it was read. */
+export interface AnnotationVersion {
+  id: AnnotationId;
+  /** Its updatedAt. */
+  expectedUpdatedAt: UnixMs;
+}
+export interface AnnotationsReplaceArgs {
+  /** 1..10000, all of one book. */
+  add: AnnotationAddArgs[];
+  /** 0..10000 of the same book. */
+  remove: AnnotationVersion[];
+}
 export interface AnnotationsCountArgs {
   /** 1..10000 ids. Unknown ids are ignored. */
   bookIds: BookId[];
@@ -956,6 +968,7 @@ export interface Commands {
   // M0
   app_info: { args: EmptyArgs; result: AppInfo };
   app_quit: { args: EmptyArgs; result: null };
+  app_quit_cancel: { args: EmptyArgs; result: null };
   window_get_state: { args: EmptyArgs; result: WindowState };
   window_minimize: { args: EmptyArgs; result: null };
   window_toggle_maximize: { args: EmptyArgs; result: null };
@@ -999,6 +1012,7 @@ export interface Commands {
   annotation_add: { args: AnnotationAddArgs; result: Annotation };
   annotation_update: { args: AnnotationUpdateArgs; result: Annotation };
   annotation_remove: { args: AnnotationRemoveArgs; result: null };
+  annotations_replace: { args: AnnotationsReplaceArgs; result: Annotation[] };
   annotations_count: { args: AnnotationsCountArgs; result: AnnotationCount[] };
   text_export: { args: TextExportArgs; result: AbsPath | null };
   // M7
@@ -1022,6 +1036,7 @@ export type CommandResult<C extends CommandName> = Commands[C]['result'];
 export interface Events {
   // M0
   'app://close-requested': null;
+  'app://session-ending': null;
   'app://open-files': null;
   'window://state-changed': WindowState;
   'window://caption-state': CaptionStatePayload;

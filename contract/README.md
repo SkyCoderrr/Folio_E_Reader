@@ -62,16 +62,16 @@ Statuses: **stable**, **provisional** (may change after ADR-003), **temporary**,
 
 | M | Commands | Events |
 | --- | --- | --- |
-| **M0** | `app_info`, `app_quit`, `window_get_state`, `window_minimize`, `window_toggle_maximize`, `window_start_drag`, `window_start_resize`ᵖ, `window_set_caption_rects`ᵖ, `window_show_system_menu`, `window_set_background`, `open_external_url`, `app_take_open_files` | `app://close-requested`, `app://open-files`, `window://state-changed`, `window://caption-state`ᵖ |
+| **M0** | `app_info`, `app_quit`, `app_quit_cancel`, `window_get_state`, `window_minimize`, `window_toggle_maximize`, `window_start_drag`, `window_start_resize`ᵖ, `window_set_caption_rects`ᵖ, `window_show_system_menu`, `window_set_background`, `open_external_url`, `app_take_open_files` | `app://close-requested`, `app://session-ending`, `app://open-files`, `window://state-changed`, `window://caption-state`ᵖ |
 | **M1** | `window_set_fullscreen`, `kv_get`ᵗ, `kv_set`ᵗ | — |
 | **M2** | `settings_get`, `settings_patch`, `settings_set`, `fonts_list` | `settings://changed` (declared now; first emitted by M7 commands) |
 | **M3** | `dialog_pick_books`, `library_import`, `library_list`, `book_get`, `library_remove`, `book_open`, `position_get`, `position_save`, `book_set_finished` | `import://item`, `import://done`, `library://changed` |
 | M4 | `txt_prepare`, `txt_preview_split`, `txt_prefs_set` | — |
-| M5 | `chapters_read_get`, `chapter_mark_read`, `bookmarks_list`, `bookmark_add`, `bookmark_remove`, `annotations_list`, `annotation_add`, `annotation_update`, `annotation_remove`, `annotations_count`, `text_export` (window commands from M0 become production per ADR-003) | — |
+| M5 | `chapters_read_get`, `chapter_mark_read`, `bookmarks_list`, `bookmark_add`, `bookmark_remove`, `annotations_list`, `annotation_add`, `annotation_update`, `annotation_remove`, `annotations_replace`, `annotations_count`, `text_export` (window commands from M0 become production per ADR-003) | — |
 | M7 | `boss_get_status`, `boss_set_shortcut`, `boss_set_enabled` (stable: R lane may start after M0.1), `dialog_pick_folder`ᵈ, `library_set_folder`ᵈ | `boss://hidden`, `boss://shown`, `boss://register-failed`, `tray://open-library`, `tray://open-settings` |
 | M8 | `stats_session_save`, `stats_query`, `book_set_total_chars`, `book_set_section_chars` | — |
 
-ᵖ provisional · ᵗ temporary · ᵈ draft. Counts: M0 12, M1 3, M2 4, M3 9 (**28 M0–M3**), M4 3, M5 11, M7 5, M8 4 (**51 total, all with examples**). Events: 13.
+ᵖ provisional · ᵗ temporary · ᵈ draft. Counts: M0 13, M1 3, M2 4, M3 9 (**29 M0–M3**), M4 3, M5 12, M7 5, M8 4 (**53 total, all with examples**). Events: 14.
 
 ## Decisions (where the PRD was silent or ambiguous)
 
@@ -92,7 +92,7 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 13. **Import jobs:** the UI generates `jobId`; `library_import` returns once the job is queued; per-file `import://item` then `import://done`; jobs run FIFO. Inside folders only `.epub`/`.txt` are candidates, and other files are ignored silently. Files given directly with other extensions are reported as `unsupported`. Re-importing a book whose copy is missing restores the copy (R16).
 14. **DRM and fixed-layout EPUBs are imported**, then `book_open` rejects with `BOOK_DRM_PROTECTED` / `BOOK_FIXED_LAYOUT` so the UI shows the FMT-01 messages. `BookRecord.fileMissing` is computed on every read (R16), and `book_open` rejects `BOOK_FILE_MISSING`.
 15. **The UI uses no Tauri plugin JS APIs and no `@tauri-apps/api/window`.** The file picker (`dialog_pick_books`, `dialog_pick_folder`) and window control (`window_*`) are contract commands, so ADR-003 can change the mechanism without UI changes. Drag-drop uses Tauri's built-in webview drop event.
-16. **Quit handshake:** Ordinary OS, tray, Alt+F4 and native overlay close requests emit `app://close-requested`; the UI bounds flushing and calls `app_quit` in `finally`; Rust enforces one monotonic 3000 ms deadline with best-effort cleanup (events.md). Needed for NAV-01 "save on quit".
+16. **Quit handshake:** Ordinary OS, tray, Alt+F4 and native overlay close requests emit `app://close-requested`; the UI bounds flushing and answers with `app_quit`, or with `app_quit_cancel` when a note is not saved; Rust enforces one monotonic 3000 ms deadline for the answer and the best-effort cleanup (events.md), so a page that hangs or crashed never keeps the app open. Needed for NAV-01 "save on quit".
 17. **`boss_get_status` exists alongside `boss://register-failed`,** because a startup registration failure can happen before the UI's listeners are attached. Ordinary command failures reject; failed compensating rollback may also emit `boss://register-failed` with `INTERNAL` and actual state remains queryable.
 18. **Every un-hide (boss key, tray, second launch) emits `boss://shown { source }`,** and every hide emits `boss://hidden { source }`, so the UI has one pause and resume path.
 19. **Ids are strings everywhere,** including bookmark and annotation ids (the SQLite rowid as a decimal string).
@@ -140,7 +140,7 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 - TXT: `TxtSection.continued` (present only when true), four more `TxtEncoding` values (`euc-jp`, `windows-1251`, `koi8-r`, `windows-1250`), `detectedEncoding` is what Auto picks even while an encoding is forced, `lang` can be `ja`, `ko`, `ru` or `und`. `txt_prepare` moves saved positions, bookmarks and read marks to newly prepared pages, so read them after it. A new binary file named `.txt` fails at import with `TXT_DECODE_FAILED`. New default `txt.chapterRegex`; a settings file that still holds the old default gets the new one on load. DB schema 4 (migration 004, book_prefs rebuilt with its rows).
 
 ### 0.11.0 - 2026-12-22
-- Owner-authorised: highlights and notes. New commands: `annotations_list`, `annotation_add`, `annotation_update`, `annotation_remove`, `annotations_count`, `text_export` (51 commands). New error codes: `ANNOTATION_NOT_FOUND`, `ANNOTATION_CHANGED`. New reader actions: `annotation.highlight` (`Ctrl+Shift+H`), `annotation.note` (`Ctrl+Shift+N`), `notes.show` (`N`) (41 ids). No new events. Settings schema stays 1.
+- Owner-authorised: highlights and notes. New commands: `annotations_list`, `annotation_add`, `annotation_update`, `annotation_remove`, `annotations_replace`, `annotations_count`, `text_export`, and `app_quit_cancel` (53 commands). New error codes: `ANNOTATION_NOT_FOUND`, `ANNOTATION_CHANGED`. New reader actions: `annotation.highlight` (`Ctrl+Shift+H`), `annotation.note` (`Ctrl+Shift+N`), `notes.show` (`N`) (41 ids). New event: `app://session-ending` (14 events). A close request can be called off while a note cannot be saved. Settings schema stays 1.
 - DB schema 5 (migration 005): table `annotations`. Existing tables are untouched. Rust never moves an annotation and never rewrites its quote; a change based on an old `updatedAt` is refused. Annotation writes run with `synchronous = FULL` (db-schema.md).
 - A default chord gives way to a chord the user set for another action (settings.md §9).
 - `library_remove` also deletes the annotations of the books. Wording: the database headings said v3 while the schema was 4.
