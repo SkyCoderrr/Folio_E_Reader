@@ -4,7 +4,13 @@ import { fileURLToPath, URL } from 'node:url';
 export default defineConfig({
   plugins: [react()],
   resolve: { alias: { '@contract': fileURLToPath(new URL('./contract', import.meta.url)) } },
-  server: { port: 1420, strictPort: true, host: '127.0.0.1' },
+  server: {
+    port: 1420,
+    strictPort: true,
+    host: '127.0.0.1',
+    // Watching the Rust build output costs hundreds of MB and reloads nothing.
+    watch: { ignored: ['**/src-tauri/**', '**/tmp/**', '**/.test-profile*/**'] },
+  },
   clearScreen: false,
   test: { include: ['src/**/*.test.{ts,tsx}'], environment: 'node' },
 });
