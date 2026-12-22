@@ -916,7 +916,10 @@ export class ReaderSession {
 
   #hitOnPage = (hit: SearchHit): boolean => !!this.#renderer?.getLocatorRect(hit.locator);
   /** The search goes to a match, unless it can be read where it is. */
-  #goToHit = (hit: Pick<SearchHit, 'locator'>): void => this.#goToText(hit, true);
+  #goToHit = (hit: Pick<SearchHit, 'locator'>): void => {
+    if (this.#ready) this.notes.deselect(); // a highlight or a note is meant for the match now
+    this.#goToText(hit, true);
+  };
   #goToText(hit: Pick<SearchHit, 'locator'>, stepping: boolean): void {
     const renderer = this.#renderer;
     if (!this.#ready || !renderer) return;
@@ -1212,8 +1215,10 @@ export class ReaderSession {
     // A search is for a single use too: it never opens by itself with the next book.
     if (!sidebar.open || sidebar.tab !== 'search') this.#rememberSidebar(sidebar.open);
     const searched = before.open && before.tab === 'search';
-    if (searched && !sidebar.open && this.#sidebarFloats('search')) this.#search.keepCurrent();
-    else this.#search.show(sidebar.open && sidebar.tab === 'search');
+    if (sidebar.open && sidebar.tab === 'search') this.#search.show(true);
+    // The other tabs leave the match alone that F3 marked while the search was closed.
+    else if (searched && !sidebar.open && this.#sidebarFloats('search')) this.#search.keepCurrent();
+    else if (searched) this.#search.show(false);
   }
 
   #openSidebar(tab: SidebarTab, byKey: boolean): void {

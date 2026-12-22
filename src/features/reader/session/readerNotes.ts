@@ -220,7 +220,8 @@ export class ReaderNotes {
         if (change.kind === 'put') {
           rows.push(row);
           rows.sort(inOrder);
-          if (was !== undefined && this.#wasLost.delete(was)) {
+          // While all are being looked at, this one is not among them.
+          if (was !== undefined && this.#wasLost.delete(was) && !this.#looking) {
             lost.add(row.id);
             if (unsure.has(was)) unsure.add(row.id);
           }
@@ -292,6 +293,7 @@ export class ReaderNotes {
     this.#placed = false;
     this.#failed = new Set();
     this.#tries = 0;
+    this.#wasLost.clear();
   }
   /** The page goes: the bar with it. A note that is being written stays. */
   unmounted(): void {
@@ -382,8 +384,9 @@ export class ReaderNotes {
     if (!this.#holds(entry, row)) return false;
     if (this.#source?.format !== 'txt') return true;
     const { lost, unread } = this.#state;
-    // Until all of them have been looked at, what is known of the others is from the text before.
-    return this.#placed ? !lost.has(row.id) && !unread.has(row.id) : this.#stayed(row);
+    // Until all of them have been looked at, what is known of the others is from the text before. One
+    // that has come since (Undo, a note that was open) can still have its place in that text.
+    return this.#stayed(row) && !(this.#placed && (lost.has(row.id) || unread.has(row.id)));
   }
   #checkAll(): void {
     if (this.#source?.format === 'txt') this.#checkLater(CHECK_DELAY_MS);
@@ -470,6 +473,7 @@ export class ReaderNotes {
     }
     this.#placed = true;
     this.#failed = failing;
+    this.#wasLost.clear();
     this.#set({ lost, unsure, unread });
     this.refresh();
     this.paint();
@@ -520,6 +524,9 @@ export class ReaderNotes {
     for (const row of this.#state.rows) {
       const { anchor } = row;
       if (this.#state.lost.has(row.id) || this.#state.unread.has(row.id)) continue;
+      // It has come since the places were looked at, and has its own in the text before. The progress
+      // is what tells where that was: written over, it is gone for good.
+      if (!this.#stayed(row)) continue;
       const { chapter, progress, sure } = this.#hooks.describe({
         sectionIndex: anchor.sectionIndex,
         charOffset: anchor.startChar,
@@ -538,18 +545,27 @@ export class ReaderNotes {
   locatorOf(id: string): Locator | null {
     const row = this.#state.rows.find((r) => r.id === id);
     const { lost, unread } = this.#state;
-    if (!row || !this.#trusted() || lost.has(id) || unread.has(id)) return null;
+    if (!row || !this.#trusted() || lost.has(id) || unread.has(id) || !this.#stayed(row))
+      return null;
     const { sectionIndex, startChar, progress } = row.anchor;
     return textLocator({ sectionIndex, charOffset: startChar }, progress);
   }
   /** Once the places have been looked at: a TXT may just have been divided anew. */
   async whenPlaced(id: string): Promise<Locator | null> {
     await noteStore.settled(); // the list itself may still be on its way
-    if (!this.#disposed && (!this.#trusted() || this.#state.unread.has(id)))
-      await new Promise<void>((done) => {
+    /** It came since the places were looked at: it was not among them. */
+    const late = () => {
+      const row = this.#state.rows.find((r) => r.id === id);
+      return !!row && !this.#state.lost.has(id) && !this.#stayed(row);
+    };
+    const looked = () =>
+      new Promise<void>((done) => {
         this.#waiting.push(done);
         if (this.#mounted && !this.#looking) void this.#check();
       });
+    if (!this.#disposed && (!this.#trusted() || this.#state.unread.has(id) || late()))
+      await looked();
+    if (!this.#disposed && !this.#state.unread.has(id) && late()) await looked();
     return this.locatorOf(id);
   }
 
@@ -671,6 +687,12 @@ export class ReaderNotes {
   closeStrip = (): void => {
     if (this.#state.strip) this.#set({ strip: null });
   };
+  /** The reader is led to a match: what they selected before is no longer what they mean. */
+  deselect(): void {
+    for (const { doc } of this.#docs.values())
+      if (doc.defaultView) doc.getSelection()?.removeAllRanges();
+    if (this.#state.strip?.id === null) this.closeStrip();
+  }
   #show(id: string | null, marked: Marked, at: Strip['at'] = null): void {
     const lines = this.#linesOf(marked);
     if (!lines.length) return;
@@ -912,8 +934,10 @@ export class ReaderNotes {
     const row = this.#state.rows.find((r) => r.id === id);
     if (!row) return;
     this.#recent = id;
+    const { strip } = this.#state;
     await noteEditor.open({ row }, near ?? this.#linesOnPage(id));
-    this.closeStrip();
+    // Saving the note before can take a while: the bar of what was selected since stays.
+    if (this.#state.strip?.stamp === strip?.stamp) this.closeStrip();
   };
   /** Where the passage of the note that is being written is now; nothing when it is not on the page. */
   draftLines = (): Box[] => {

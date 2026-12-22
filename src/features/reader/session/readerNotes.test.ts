@@ -346,8 +346,8 @@ describe('a chapter that is in a TXT twice', () => {
   const reopen = async (row: Annotation, now: BookSource) => {
     hooks = {
       describe: ({ sectionIndex, charOffset }) => ({
-        chapter: now.toc[sectionIndex]!.label,
-        progress: progressIn(sizesOf(now), sectionIndex, charOffset),
+        chapter: shown!.toc[sectionIndex]!.label,
+        progress: progressIn(sizesOf(shown!), sectionIndex, charOffset),
         sure: true,
       }),
     };
@@ -406,6 +406,82 @@ describe('a chapter that is in a TXT twice', () => {
     await reopen(row, divideTxt(text, /^Chapter [1-4]$|^w700016$/));
     expect(notes.getState().rows).toEqual([row]);
     expect([...notes.getState().unsure]).toEqual(['1']);
+  });
+});
+
+describe('a highlight that is brought back when the text was divided anew since', () => {
+  const PARTS = [1, 5, 7, 2].map((seed, i) => `Chapter ${i + 1}\n${filler(3000, seed)}\n`);
+  const ALL = /^Chapter [1-4]$/;
+  const SAME = filler(250, 7);
+  const inChapter = async (id: string, of: BookSource, section: number, quote: string) => {
+    const doc = await of.sections[section]!.createDocument();
+    const row = marked(id, section, doc.body.textContent!, quote);
+    const { startChar, endChar } = row.anchor;
+    const progress = progressIn(sizesOf(of), section, startChar);
+    const chapterTitle = `Chapter ${section + 1}`;
+    return {
+      ...row,
+      ...contextOf(doc, buildSectionText(doc), startChar, endChar),
+      anchor: { ...row.anchor, progress, chapterTitle },
+    };
+  };
+  const show = (now: BookSource) => {
+    notes.useSource(now);
+    notes.mounted();
+  };
+  beforeEach(() => {
+    hooks = {
+      describe: ({ sectionIndex, charOffset }) => ({
+        chapter: shown!.toc[sectionIndex]!.label,
+        progress: progressIn(sizesOf(shown!), sectionIndex, charOffset),
+        sure: true,
+      }),
+    };
+  });
+  it('keeps the place it had, also while the places are being looked through', async () => {
+    const old = divideTxt(PARTS.join(''), ALL);
+    const one = await inChapter('1', old, 2, 'w700020 w700021');
+    await open(one, await inChapter('2', old, 3, 'w200020 w200021'));
+    show(old);
+    await checked();
+    const gone = await noteStore.remove(one);
+    const now = divideTxt(PARTS.join(''), /^Chapter [134]$/);
+    const last = now.sections[2]!;
+    const read = last.createDocument;
+    let go!: () => void;
+    last.createDocument = async () => {
+      await new Promise<void>((done) => (go = done));
+      return (last.createDocument = read)();
+    };
+    show(now);
+    await vi.advanceTimersByTimeAsync(700);
+    await noteStore.restore(gone);
+    const at = notes.whenPlaced('100');
+    go();
+    await checked();
+    const mine = () => notes.getState().rows.find((r) => r.id === '100')!.anchor;
+    expect(mine()).toMatchObject({ sectionIndex: 1, chapterTitle: 'Chapter 3' });
+    expect(await at).toMatchObject({ sectionIndex: 1 });
+    expect(notes.getState().lost.size).toBe(0);
+    show(old);
+    await checked();
+    expect(mine()).toMatchObject(one.anchor);
+  });
+  it('is looked for, whatever was said of it in the text before', async () => {
+    const text = `Chapter 1\n${filler(20_000)}\nChapter 2\n${SAME}\nChapter 3\n${SAME}\nChapter 4\nEnd\n`;
+    const old = divideTxt(text, ALL);
+    const row = await inChapter('1', old, 1, 'w700015 w700016');
+    await open(row);
+    show(divideTxt(text, /^Chapter [134]$/, true));
+    await checked();
+    await vi.waitFor(() => expect([...notes.getState().unsure]).toEqual(['1']));
+    const gone = await noteStore.remove(row);
+    show(old);
+    await checked();
+    await noteStore.restore(gone);
+    await checked();
+    expect(notes.getState().lost.size).toBe(0);
+    expect(notes.locatorOf('100')).toMatchObject({ sectionIndex: 1 });
   });
 });
 
@@ -512,6 +588,24 @@ describe('highlighting selected text', () => {
       await second;
       expect(noteEditor.get()).toMatchObject({ quote: 'April' });
       expect(doc.getSelection()!.toString()).toBe('He laughed.');
+    });
+    it('leaves alone the bar at what is selected while another note is asked for', async () => {
+      const doc = mount(0, ONE);
+      select(doc, 'bright cold');
+      await notes.highlight('green');
+      select(doc, 'April');
+      await notes.write();
+      noteEditor.edit({ text: 'First' });
+      const go = slow();
+      const second = notes.edit('100');
+      await vi.advanceTimersByTimeAsync(0);
+      select(doc, 'He laughed.');
+      doc.dispatchEvent(new Event('selectionchange'));
+      await vi.advanceTimersByTimeAsync(400);
+      go();
+      await second;
+      expect(noteEditor.get()).toMatchObject({ row: { id: '100' } });
+      expect(notes.getState().strip).toMatchObject({ id: null });
     });
     it('does not say that the text is still selected when it is not', async () => {
       const doc = mount(0, ONE);

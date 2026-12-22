@@ -2619,6 +2619,42 @@ describe('F3', () => {
     await key('Escape');
     expect(marks()).toEqual([]);
   });
+  it('leaves the match marked when Contents opens and closes', async () => {
+    window.innerWidth = 1280;
+    bookWithText();
+    await open();
+    const doc = await loadSection(bodies[1]!);
+    const highlights = new Map<string, unknown>();
+    Object.assign(doc.defaultView!, { CSS: { highlights }, Highlight: class {} });
+    mocks.rect.mockReturnValue({ left: 100, right: 120, top: 200, bottom: 220, marginLeft: 50 });
+    const marks = () => [...highlights.keys()].filter((k) => k.startsWith('folio-search'));
+    await key('KeyF', { ctrlKey: true });
+    await typeQuery('one');
+    await inField('Escape');
+    await press(mount());
+    for (const isOpen of ['true', 'false']) {
+      await key('KeyT');
+      expect(sidebar().getAttribute('data-open')).toBe(isOpen);
+      expect(marks()).toEqual(['folio-search-current']);
+    }
+    // From the search itself another tab takes the marks away.
+    await key('KeyF', { ctrlKey: true });
+    await key('KeyB', { ctrlKey: true });
+    expect(marks()).toEqual([]);
+  });
+  it('takes away what was selected before: the match is what is meant now', async () => {
+    bookWithText();
+    await open();
+    await relocate({ sectionIndex: 0, charOffset: 0, progress: 0 });
+    const doc = await loadSection(bodies[0]!);
+    await key('KeyF', { ctrlKey: true });
+    await typeQuery('fox');
+    await inField('Escape');
+    doc.getSelection()!.selectAllChildren(doc.body);
+    await press(mount());
+    expect(mocks.goTo).toHaveBeenCalledOnce();
+    expect(doc.getSelection()!.isCollapsed).toBe(true);
+  });
   it('does nothing without matches, under a menu or dialog, with Ctrl, or where it has another job', async () => {
     bookWithText();
     await open();
