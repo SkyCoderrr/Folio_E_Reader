@@ -164,6 +164,7 @@ export default function MainApp() {
           if (phase === 'up') return true;
           if (action === 'dismiss') return overlays.dismissTop();
           if (action === 'settings.open') {
+            if (overlays.top()?.kind === 'modal') return true; // never under an open dialog or menu
             openSettings();
             return true;
           }
