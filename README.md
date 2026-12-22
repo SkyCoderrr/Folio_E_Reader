@@ -18,6 +18,7 @@ A lean, keyboard-first e-book reader for Windows, built for long reading session
 | Key | Action |
 | --- | --- |
 | ↑ / ↓, PgUp / PgDn, Space | Scroll or turn page |
+| Click in the page margin, swipe, or mouse wheel | Turn page (Paged and two-page view) |
 | Home / End | Start / end of chapter |
 | Ctrl+Home / Ctrl+End | Start / end of book |
 | F11 | Fullscreen |

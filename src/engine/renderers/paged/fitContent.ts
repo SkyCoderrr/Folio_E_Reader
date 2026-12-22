@@ -19,6 +19,7 @@ const MIN_WORD_SCALE = 0.6;
 const SLACK_PX = 1;
 const ELEMENT_NODE = 1;
 const TEXT_NODE = 3;
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const isBlank = (n: Node): boolean =>
   n.nodeType === TEXT_NODE ? !/\S/.test((n as Text).data) : n.nodeType !== ELEMENT_NODE;
@@ -31,7 +32,9 @@ type Geometry = Pick<PagedGeometry, 'pitch' | 'textW'>;
  */
 function fitRatio(el: Element | Range, g: Geometry): number {
   let ratio = 1;
-  for (const r of Array.from(el.getClientRects())) {
+  const rects = el.getClientRects();
+  for (let i = 0; i < rects.length; i++) {
+    const r = rects[i]!;
     if (r.width <= 0) continue;
     const start = r.left - columnOfX(r.left + 1, g.pitch) * g.pitch;
     const room = g.textW - Math.max(0, start);
@@ -42,14 +45,15 @@ function fitRatio(el: Element | Range, g: Geometry): number {
 
 /** A `nowrap` block keeps its own width while its line runs on: only the text shows that. */
 function hasLongLine(el: Element, g: Geometry, range: Range): boolean {
-  const own = Array.from(el.childNodes).filter((n) => !isBlank(n) && n.nodeType === TEXT_NODE);
-  if (own.length === 0) return false;
-  const space = el.ownerDocument.defaultView?.getComputedStyle(el).whiteSpace ?? '';
-  if (!/^(nowrap|pre)$/.test(space)) return false;
-  return own.some((n) => {
+  let space = '';
+  for (let n = el.firstChild; n; n = n.nextSibling) {
+    if (n.nodeType !== TEXT_NODE || isBlank(n)) continue;
+    space ||= el.ownerDocument.defaultView?.getComputedStyle(el).whiteSpace || 'normal';
+    if (space !== 'nowrap' && space !== 'pre') return false;
     range.selectNodeContents(n);
-    return fitRatio(range, g) < 1;
-  });
+    if (fitRatio(range, g) < 1) return true;
+  }
+  return false;
 }
 
 function scale(el: Element, ratio: number): void {
@@ -86,7 +90,7 @@ export function fitContent(doc: Document, g: Geometry, reset: boolean): void {
   const tooWide = (el: Element): boolean => fitRatio(el, g) < 1 || hasLongLine(el, g, range);
   // Read first, write after: each write would lay the section out again.
   const wide = Array.from(body.getElementsByTagName('*')).filter(
-    (el) => !el.hasAttribute(FIT_ATTR) && !el.parentElement?.closest('svg') && tooWide(el),
+    (el) => !el.hasAttribute(FIT_ATTR) && (el.namespaceURI !== SVG_NS || el.localName === 'svg') && tooWide(el),
   );
   for (const el of wide) {
     if (el.parentElement?.closest(`table[${FIT_ATTR}], math`)) continue; // fitted with its parent
