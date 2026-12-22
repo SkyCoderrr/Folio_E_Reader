@@ -56,7 +56,7 @@ export function NumberField({
           ref={input}
           aria-label={label}
           className={styles.input}
-          style={unit ? { paddingRight: `calc(${unit.length}ch + var(--space-3))` } : undefined}
+          style={unit ? { paddingRight: `calc(${unit.length * 0.7}ch + var(--space-4))` } : undefined}
           onChange={() => {
             typed.current = true;
           }}

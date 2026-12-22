@@ -198,6 +198,7 @@ export function ScrollingPane(p: PaneProps) {
           section="scroll"
           k="startRampMs"
           label="Start ramp"
+          hint="How long scrolling takes to reach its speed."
           unit="ms"
           min={0}
           max={400}
@@ -208,6 +209,7 @@ export function ScrollingPane(p: PaneProps) {
           section="scroll"
           k="stopDecelMs"
           label="Stop easing"
+          hint="How long scrolling takes to come to rest."
           unit="ms"
           min={0}
           max={500}
@@ -227,6 +229,7 @@ export function ScrollingPane(p: PaneProps) {
           section="scroll"
           k="pageOverlapLines"
           label="Page overlap"
+          hint="Lines kept from the last screen when you move by a page."
           unit="lines"
           min={0}
           max={10}

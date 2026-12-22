@@ -198,7 +198,7 @@
 .toggleRow {
   position: relative;
 }
-.toggleRow > label > span {
+.toggleRow > label > :first-child {
   padding-right: var(--space-5);
 }
 .toggleRow > :last-child {

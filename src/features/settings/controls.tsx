@@ -75,16 +75,17 @@ export function NumSetting({
   ...range
 }: NumSettingProps) {
   const short = unit.length <= 4;
+  const said = label.toLowerCase().includes(unit); // "Lines per tap" needs no "(lines)"
   return (
     <Row
-      title={short ? label : `${label} (${unit})`}
+      title={short || said ? label : `${label} (${unit})`}
       hint={hint}
       wide
       onReset={value === def ? undefined : onReset}
     >
       <Slider
         bare
-        label={`${label} (${unit})`}
+        label={said ? label : `${label} (${unit})`}
         unit={short ? unit : undefined}
         value={value / scale}
         onChange={(v) => onChange(scale === 1 ? v : Math.round(v * scale))}

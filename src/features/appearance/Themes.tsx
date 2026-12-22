@@ -68,7 +68,10 @@ function ThemeNameDialog({
             setError('');
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') submit();
+            if (e.key !== 'Enter' || e.nativeEvent.isComposing) return;
+            // Closing hands focus to the button that opened this: the same press must not click it.
+            e.preventDefault();
+            submit();
           }}
         />
         {error ? (

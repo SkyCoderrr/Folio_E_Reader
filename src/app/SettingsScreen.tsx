@@ -172,7 +172,7 @@ export function SettingsScreen({
               Cancel
             </Button>
             <Button disabled={busy} onClick={() => void changeFolder(false)}>
-              Leave books there
+              Leave them
             </Button>
             <Button variant="primary" disabled={busy} onClick={() => void changeFolder(true)}>
               {busy ? 'Moving…' : 'Move books'}

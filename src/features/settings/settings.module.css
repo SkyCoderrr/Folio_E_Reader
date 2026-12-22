@@ -140,7 +140,7 @@
 }
 .rowText {
   display: flex;
-  flex: 1 1 240px;
+  flex: 1 1 160px;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
@@ -363,6 +363,14 @@
   margin-top: 0;
 }
 
+@media (max-width: 899.98px) {
+  .pane {
+    padding-inline: var(--space-5);
+  }
+  .rowControl[data-wide] {
+    flex-basis: 260px;
+  }
+}
 /* Narrow windows (SettingsPage NARROW): the pane list becomes a wrapping strip above the pane. */
 @media (max-width: 719.98px) {
   .body {

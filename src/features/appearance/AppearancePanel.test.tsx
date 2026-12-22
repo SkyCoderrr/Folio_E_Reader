@@ -216,3 +216,13 @@ it('a pressed reset dot hands focus to its control', async () => {
   expect(q('button[aria-label="Reset Line height"]')).toBeNull();
   expect(document.activeElement?.getAttribute('aria-label')).toBe('Line height');
 });
+
+it('Enter in the name dialog saves once: the press does not reach the button focus returns to', async () => {
+  const save = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Save as theme…')!;
+  await act(async () => save.click());
+  const input = document.querySelector<HTMLInputElement>('input[aria-label="Theme name"]')!;
+  await type(input, 'Evening');
+  expect(await press(input, 'Enter')).toBe(true);
+  expect(useSettings.getState().settings.presets.map((p) => p.name)).toContain('Evening');
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+});

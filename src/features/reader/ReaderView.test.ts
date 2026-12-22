@@ -921,7 +921,7 @@ it('runs the library folder picker, move confirmation and managed reset flow', a
   });
   expect(container.querySelector('[data-testid="library-dir"]')?.textContent).toBe('C:\\NewBooks');
   await act(async () => button('Reset to default').click());
-  await clickDialog('Leave books there');
+  await clickDialog('Leave them');
   expect(mocks.invoke).toHaveBeenCalledWith('library_set_folder', { path: null, moveFiles: false });
   expect(useSettings.getState().settings.library.folder).toBeNull();
 });

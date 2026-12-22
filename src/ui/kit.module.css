@@ -380,6 +380,7 @@
   overflow-wrap: anywhere; /* long paths */
   white-space: pre-line;
   color: var(--text-2);
+  font-size: var(--fs-body);
   line-height: var(--lh-body);
 }
 .dialogActions {
