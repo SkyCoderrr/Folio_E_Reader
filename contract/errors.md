@@ -51,7 +51,7 @@ Rust: `AppError { code: ErrorCode, message: String, details: Option<serde_json::
 | `EPUB_INVALID` | M3 | Import or `book_open` revalidation: EPUB is not a readable zip, or lacks `META-INF/container.xml` or OPF. Import failures use `import://item.error`. | `{ reason: string }` |
 | `IMPORT_EMPTY_FILE` | M3 | Import: the file is 0 bytes. Reported in `import://item.error`. | none |
 | `LIBRARY_FOLDER_INVALID` | M7 | `library_set_folder`: the path is not absolute, cannot be created or written, is equal to/above profileDir, or equal to/within the profile's `cache\` or `library\covers\` (canonical/reparse-aware validator, settings.md). Device paths, NUL and UNC without server/share are invalid. Startup repairs invalid library.folder to null. | `{ path: string, reason: string }` |
-| `TXT_DECODE_FAILED` | M4 | `txt_prepare`: with encoding `auto`, the content looks binary (NUL bytes in the first 8 KiB that a UTF-16 BOM or pattern does not explain). | `{ bookId: string }` |
+| `TXT_DECODE_FAILED` | M4 | `txt_prepare`: with encoding `auto`, the content looks binary (more than rare NUL bytes that UTF-16 does not explain; commands.md, `txt_prepare`). Import: a new `.txt` file with such content; reported in `import://item.error`. | `{ bookId: string }`; none at import |
 | `TXT_REGEX_INVALID` | M4 | `txt_preview_split` or `txt_prefs_set`: the regex does not compile with fancy-regex or is > 1000 chars. | `{ message: string, position: number \| null }` |
 | `BOOKMARK_NOT_FOUND` | M5 | `bookmark_remove` with an unknown id. | `{ bookmarkId: string }` |
 | `SHORTCUT_INVALID` | M7 | `boss_set_shortcut`: the chord does not match the grammar/boss rule or uses unsupported/ambiguous Windows tokens (settings.md §10). | `{ shortcut: string, reason: string }` |

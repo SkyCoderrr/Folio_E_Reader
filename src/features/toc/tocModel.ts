@@ -144,8 +144,9 @@ export function chapterKeyFor(start: number, href: string): string {
 /**
  * Persisted TXT chapter id (#5): the chapter's first character in the decoded text, with the
  * encoding that decoded it. A re-split (chapter pattern, fallback size) keeps the id of every
- * chapter that still starts at the same character and gives moved or new chapters new ids, so a
- * read mark never lands on a different chapter. Old "t:<index>" keys simply stop matching.
+ * chapter that still starts at the same character and gives moved or new chapters new ids. Rust
+ * knows this form: txt_prepare copies a mark to the chapter that now holds its character
+ * (move_read_marks in places.rs). Old "t:<index>" keys simply stop matching.
  */
 export function txtChapterKey(encoding: string, startChar: number): string {
   return `t:${encoding}@${startChar}`;

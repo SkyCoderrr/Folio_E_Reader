@@ -1617,6 +1617,12 @@ it('takes the TXT position again after txt_prepare, which moves it to new pages'
     ),
   );
   expect(mocks.mount.mock.calls[0]![3]).toEqual(at(11));
+  // The read marks move too, so they are read again.
+  const readAgain = () => {
+    const commands = mocks.invoke.mock.calls.map(([command]) => command);
+    return commands.lastIndexOf('chapters_read_get') > commands.lastIndexOf('txt_prepare');
+  };
+  expect(readAgain()).toBe(true);
   const button = (label: string) => [...container.querySelectorAll('button')].find((b) => b.textContent === label)!;
   const resplit = async () => {
     await act(async () => button('Text encoding…').click());
@@ -1627,6 +1633,7 @@ it('takes the TXT position again after txt_prepare, which moves it to new pages'
   await resplit();
   expect(mocks.mount.mock.calls[1]![3]).toEqual(at(21));
   expect(mocks.invoke.mock.calls.filter(([c]) => c === 'bookmarks_list')).toHaveLength(2);
+  expect(readAgain()).toBe(true);
   // Reading that went on meanwhile wins over the saved place.
   mocks.getLocator.mockReturnValueOnce(at(21)).mockReturnValueOnce(at(21)).mockReturnValue(at(40));
   await resplit();

@@ -1,4 +1,4 @@
-import { errorCopy } from '../../ipc/errorCopy';
+import { importErrorCopy } from '../../ipc/errorCopy';
 import type { ImportReport } from '../../state/importSummary';
 import { importSummary } from '../../state/importSummary';
 import { Button, Dialog, DialogClose } from '../../ui/kit';
@@ -7,7 +7,7 @@ import styles from './dialogs.module.css';
 /** Every file that was not added, and why. */
 export function ImportReportDialog({ report, onClose }: { report: ImportReport; onClose(): void }) {
   const missed = [
-    ...report.failed.map((f) => ({ name: f.fileName, why: errorCopy(f.error) })),
+    ...report.failed.map((f) => ({ name: f.fileName, why: importErrorCopy(f.error) })),
     ...report.unsupported.map((name) => ({ name, why: 'Folio reads EPUB and TXT files only.' })),
   ];
   const one = missed.length === 1;

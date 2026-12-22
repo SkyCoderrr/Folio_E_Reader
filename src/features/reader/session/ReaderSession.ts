@@ -448,6 +448,7 @@ export class ReaderSession {
     this.#manifest = manifest;
     this.#sectionChars = manifest ? manifest.sections.map((s) => s.chars) : null;
     this.#setTocBook({ pending: !manifest });
+    if (manifest) void this.#memory.load(); // txt_prepare moved the read marks to these pages
     this.#set({ title: source.metadata.title || this.book.title, toc: source.toc });
   }
 

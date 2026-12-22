@@ -3,6 +3,7 @@ use crate::{
     contract::*,
     db::{Database, NewBook, SAFE_INTEGER},
     storage::{holds_book, set_aside},
+    txt::decode,
 };
 use std::{
     fs::{self, File, OpenOptions},
@@ -10,6 +11,8 @@ use std::{
     path::Path,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
 };
+/// A larger file is not read into memory just to see whether it is text.
+const MAX_JUDGED: u64 = 1 << 30;
 static SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub(super) struct ImportControl<'a> {
@@ -102,6 +105,7 @@ fn process<R: Read>(
         .map_err(|e| walk::io(stage, "write", e))?;
     let mut hash = blake3::Hasher::new();
     let mut size = 0u64;
+    let mut has_nul = false;
     let mut buffer = [0; 64 * 1024];
     loop {
         check_closing(closing)?;
@@ -117,6 +121,7 @@ fn process<R: Read>(
             return Err(walk::io(path, "read", "File exceeds safe integer size"));
         }
         hash.update(&buffer[..count]);
+        has_nul = has_nul || buffer[..count].contains(&0);
         target
             .write_all(&buffer[..count])
             .map_err(|e| walk::io(stage, "write", e))?;
@@ -128,6 +133,10 @@ fn process<R: Read>(
         return Err(AppError::new(ErrorCode::ImportEmptyFile, "Empty book"));
     }
     let id = hash.finalize().to_hex()[..32].to_owned();
+    if format == "txt" && has_nul && size <= MAX_JUDGED {
+        check_text(db, stage, &id)?;
+        check_closing(closing)?;
+    }
     let part = db.library_dir().join(format!(".{id}.{format}.part"));
     make_room(db, &part)?;
     journal.claim(db, &part, Some(&id), false)?;
@@ -244,6 +253,23 @@ fn process<R: Read>(
         metadata,
     })?;
     Ok((ImportOutcome::Added, Some(book)))
+}
+
+/// Refuses a file that is no text, whatever its name says. A book that is in the library already
+/// may have an encoding chosen by hand, so its copy can always be restored.
+fn check_text(db: &Database, stage: &Path, id: &str) -> Result<(), AppError> {
+    match db.get(id) {
+        Err(e) if e.code == ErrorCode::BookNotFound => {}
+        known => return known.map(|_| ()),
+    }
+    let bytes = fs::read(stage).map_err(|e| walk::io(stage, "read", e))?;
+    if decode::detect(&bytes).is_none() {
+        return Err(AppError::new(
+            ErrorCode::TxtDecodeFailed,
+            "Binary TXT content",
+        ));
+    }
+    Ok(())
 }
 
 /// Moves an unexpected file out of the way of a generated name, never deleting it.

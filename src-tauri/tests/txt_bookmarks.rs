@@ -540,6 +540,96 @@ fn places_from_the_first_generator_are_carried_over() {
     let chapters = db.txt_prepare(ID, &st).unwrap();
     shows(&chapters, &db.position_get(ID).unwrap().unwrap(), reading);
 }
+/// Where version 1 cut a text without headings: at the blank line before a paragraph.
+fn first_generator_parts(text: &str, chunk: u64) -> Vec<u64> {
+    let (mut starts, mut count, mut at) = (vec![0], 0, 0);
+    for (byte, c) in text.char_indices() {
+        if count >= chunk && (text[byte..].starts_with("\n\n") || count >= chunk * 2) {
+            starts.push(at);
+            count = 0;
+        }
+        count += c.len_utf16() as u64;
+        at += c.len_utf16() as u64;
+    }
+    starts
+}
+fn read_mark(start: u64) -> String {
+    format!("t:utf-8@{start}")
+}
+fn read_sections(db: &Database, manifest: &TxtManifest) -> Vec<usize> {
+    let keys = db.chapters_read_get(ID).unwrap().chapter_keys;
+    let read = |s: &TxtSection| !s.continued && keys.contains(&read_mark(s.start_char));
+    (0..manifest.sections.len())
+        .filter(|i| read(&manifest.sections[*i]))
+        .collect()
+}
+/// Each mark gets its own time, as in the app.
+fn mark_read(db: &Database, key: &str) {
+    db.chapter_mark_read(ID, key).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(3));
+}
+#[test]
+fn read_marks_from_the_first_generator_are_carried_over() {
+    let text: String = (0..1200)
+        .map(|i| {
+            format!(
+                "Paragraph {i} of a story without chapters. {}\n\n",
+                "It goes on. ".repeat(6)
+            )
+        })
+        .collect();
+    let (_t, db) = database(&text);
+    let old = first_generator_parts(&text, settings().fallback_chunk_chars.into());
+    assert!(old.len() > 6);
+    for part in [0, 1, 2, 5] {
+        mark_read(&db, &read_mark(old[part]));
+    }
+    // Marks in another form or encoding, and one past the end, are left alone.
+    for key in ["t:3", "t:gb18030@7", "t:utf-8@x", "t:utf-8@99999999"] {
+        mark_read(&db, key);
+    }
+    let parts = db.txt_prepare(ID, &settings()).unwrap();
+    assert_eq!(parts.sections.len(), old.len());
+    assert!(
+        parts.sections[1..]
+            .iter()
+            .all(|s| !old.contains(&s.start_char))
+    );
+    assert_eq!(read_sections(&db, &parts), [0, 1, 2, 5]);
+    assert_eq!(db.chapters_read_get(ID).unwrap().chapter_keys.len(), 8 + 3);
+}
+#[test]
+fn read_marks_follow_new_rules_and_come_back_unchanged() {
+    let (_t, db) = database(&novel(40));
+    let parts = db.txt_prepare(ID, &settings()).unwrap();
+    let start = parts.sections[4].start_char;
+    mark_read(&db, &read_mark(start));
+    let chapters = TxtSettings {
+        chapter_regex: CHAPTERS.into(),
+        ..settings()
+    };
+    let split = db.txt_prepare(ID, &chapters).unwrap();
+    let holds = |s: &TxtSection| s.start_char <= start && start < s.start_char + s.chars;
+    let chapter = split.sections.iter().position(holds).unwrap();
+    assert!(split.sections[chapter].start_char < start);
+    assert_eq!(read_sections(&db, &split), [chapter]);
+    // The chapter starts in part 4, which was not read.
+    for _ in 0..2 {
+        let again = db.txt_prepare(ID, &settings()).unwrap();
+        assert_eq!(read_sections(&db, &again), [4]);
+        let again = db.txt_prepare(ID, &chapters).unwrap();
+        assert_eq!(read_sections(&db, &again), [chapter]);
+    }
+    // A chapter too long for one page has one entry in Contents, at its first page.
+    let volumes = TxtSettings {
+        chapter_regex: "^〈(1|2)〉.*$".into(),
+        fallback_chunk_chars: 1000,
+        ..settings()
+    };
+    let long = db.txt_prepare(ID, &volumes).unwrap();
+    assert!(long.sections[2].continued);
+    assert_eq!(read_sections(&db, &long), [1]);
+}
 #[test]
 fn position_keeps_its_share_when_the_encoding_changes() {
     let text = novel(40);
@@ -670,6 +760,48 @@ fn a_page_name_that_is_not_a_plain_file_is_rebuilt() {
     assert_eq!(db.txt_prepare(ID, &st).unwrap(), manifest);
 }
 #[test]
+fn a_page_that_lost_its_content_is_rebuilt() {
+    let (_t, db) = database(&novel(3));
+    let st = TxtSettings {
+        chapter_regex: CHAPTERS.into(),
+        ..settings()
+    };
+    let manifest = db.txt_prepare(ID, &st).unwrap();
+    let path = &manifest.sections[1].path;
+    let page = fs::read(path).unwrap();
+    // What a power loss leaves behind: no data, zeros, or zeros after the first clusters.
+    let mut partly = page.clone();
+    partly[4096..].fill(0);
+    for damaged in [vec![], vec![0; page.len()], partly, page[..4096].to_vec()] {
+        fs::write(path, damaged).unwrap();
+        assert_eq!(db.txt_prepare(ID, &st).unwrap(), manifest);
+        assert!(fs::read(path).unwrap() == page);
+    }
+    // Pages that were whole long after they were written are not opened each time.
+    let dir = std::path::Path::new(path).parent().unwrap();
+    let checked = dir.join("checked");
+    db.txt_prepare(ID, &st).unwrap();
+    assert!(!checked.exists(), "too early to tell");
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let file = fs::File::options()
+        .write(true)
+        .open(dir.join("manifest.json"));
+    file.unwrap().set_modified(hour_ago).unwrap();
+    fs::write(path, []).unwrap();
+    db.txt_prepare(ID, &st).unwrap();
+    assert!(!checked.exists(), "written again just now");
+    let file = fs::File::options()
+        .write(true)
+        .open(dir.join("manifest.json"));
+    file.unwrap().set_modified(hour_ago).unwrap();
+    db.txt_prepare(ID, &st).unwrap();
+    assert!(checked.exists());
+    // A missing page is still noticed, and the new pages count as unchecked.
+    fs::remove_file(path).unwrap();
+    assert_eq!(db.txt_prepare(ID, &st).unwrap(), manifest);
+    assert!(fs::read(path).unwrap() == page && !checked.exists());
+}
+#[test]
 fn new_encodings_can_be_stored() {
     let (_t, db) = database("book");
     for encoding in ["euc-jp", "windows-1251", "koi8-r", "windows-1250"] {
@@ -696,4 +828,29 @@ fn benchmark_reopen_3000_chapters() {
     let start = std::time::Instant::now();
     assert_eq!(db.txt_prepare(ID, &st).unwrap(), manifest);
     println!("3000 chapters: first {cold:?}, again {:?}", start.elapsed());
+}
+fn utf16(text: &str, unit: fn(u16) -> [u8; 2]) -> Vec<u8> {
+    text.encode_utf16().flat_map(unit).collect()
+}
+#[test]
+fn utf16_of_any_script_without_a_mark_is_text() {
+    for text in [
+        "그는 오래된 집의 문을 열었다. 바람이 불었다.\n아무도 없었다.\n",
+        "เขาเปิดประตูบ้านเก่า แล้วเดินเข้าไป\nไม่มีใครอยู่เลย\n",
+        "فتح باب البيت القديم ودخل ببطء.\nلم يكن هناك أحد.\n",
+        "他推开旧屋的门，慢慢走进去。\n里面 没有人。\n",
+    ] {
+        let text = text.repeat(400);
+        for (unit, encoding) in [
+            (u16::to_le_bytes as fn(u16) -> [u8; 2], TxtEncoding::Utf16Le),
+            (u16::to_be_bytes, TxtEncoding::Utf16Be),
+        ] {
+            let bytes = utf16(&text, unit);
+            assert!(bytes.contains(&0));
+            assert_eq!(decode::detect(&bytes), Some(encoding), "{}", &text[..30]);
+        }
+    }
+    // UTF-8 Chinese between many NULs is not UTF-16 Korean.
+    let records = "他推开旧屋的门，慢慢走进去。\n\0\0\0\0".repeat(200);
+    assert_eq!(decode::detect(records.as_bytes()), None);
 }

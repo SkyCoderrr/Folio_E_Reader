@@ -1,4 +1,4 @@
-//! The reading position and the bookmarks of a TXT book, moved along when its pages change.
+//! The reading position, bookmarks and read marks of a TXT book, moved along when its pages change.
 use super::{anchor::Prepared, *};
 use crate::db::positions::moved;
 use serde::{Deserialize, Serialize};
@@ -114,6 +114,40 @@ impl Move<'_> {
         })
     }
 }
+/// Gives the read marks of a book to the chapters that now hold the places they were made for.
+/// The keys are those of txtChapterKey in tocModel.ts. Marks of another encoding wait for it, and
+/// the old rows stay, so going back to earlier rules finds them unchanged.
+fn move_read_marks(
+    tx: &rusqlite::Transaction,
+    id: &str,
+    encoding: &str,
+    text: &Prepared,
+) -> Result<(), AppError> {
+    let prefix = format!("t:{encoding}@");
+    let rows: Vec<(String, i64)> = tx
+        .prepare("SELECT chapter_key,read_at FROM chapter_read WHERE book_id=?1")
+        .and_then(|mut s| s.query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .map_err(db_error)?;
+    // A moved mark keeps its time and lies at or before its origin. Moving only the furthest one
+    // of each time keeps marks from creeping backwards with every change of the rules.
+    let mut visits: BTreeMap<i64, u64> = BTreeMap::new();
+    for (key, read_at) in rows {
+        if let Some(at) = key.strip_prefix(&prefix).and_then(|at| at.parse().ok()) {
+            let furthest = visits.entry(read_at).or_insert(at);
+            *furthest = at.max(*furthest);
+        }
+    }
+    for (read_at, at) in visits {
+        if let Some(start) = text.chapter_start(at) {
+            tx.execute(
+                "INSERT INTO chapter_read(book_id,chapter_key,read_at) VALUES (?1,?2,?3) ON CONFLICT(book_id,chapter_key) DO NOTHING",
+                params![id, format!("{prefix}{start}"), read_at],
+            )
+            .map_err(db_error)?;
+        }
+    }
+    Ok(())
+}
 fn to_json<T: Serialize>(value: &T) -> Result<String, AppError> {
     serde_json::to_string(value).map_err(db_error)
 }
@@ -134,7 +168,7 @@ impl Database {
             Ok(basis)
         })
     }
-    /// Moves the reading position and the bookmarks of a book to newly prepared pages.
+    /// Moves the reading position, bookmarks and read marks of a book to newly prepared pages.
     pub(super) fn txt_move_places(
         &self,
         manifest: &TxtManifest,
@@ -202,6 +236,7 @@ impl Database {
                     .map_err(db_error)?;
                 }
             }
+            move_read_marks(&tx, id, &encoding, text)?;
             let basis = Basis {
                 params: Some(params.to_owned()),
                 encoding: Some(encoding.clone()),

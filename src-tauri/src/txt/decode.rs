@@ -70,7 +70,8 @@ fn mostly_utf8(bytes: &[u8]) -> bool {
     bad == 0 || (bad == last && wide > 0) || bad * 4 <= wide
 }
 /// UTF-16 without a byte order mark: the byte order that gives readable text, if one does.
-fn bare_utf16(bytes: &[u8]) -> Option<TxtEncoding> {
+/// `any_script` adds the scripts that other encodings can look like when read as UTF-16.
+fn bare_utf16(bytes: &[u8], any_script: bool) -> Option<TxtEncoding> {
     let sample = &bytes[..bytes.len().min(SAMPLE)];
     let pairs = sample.as_chunks::<2>().0;
     let readable = |unit: fn([u8; 2]) -> u16| {
@@ -79,9 +80,11 @@ fn bare_utf16(bytes: &[u8]) -> Option<TxtEncoding> {
             .filter(|p| {
                 matches!(unit(**p), 0x09 | 0x0a | 0x0d | 0x20..=0x7e | 0xa0..=0x24f | 0x370..=0x52f
                     | 0x2010..=0x203b | 0x3000..=0x30ff | 0x4e00..=0x9fff | 0xff00..=0xffef)
+                    || any_script
+                        && matches!(unit(**p), 0x530..=0x10ff | 0x1e00..=0x1fff | 0xac00..=0xd7a3)
             })
             .count();
-        // Hangul is left out: UTF-8 Chinese read as UTF-16 is full of it.
+        // UTF-8 Chinese read as UTF-16 is full of Hangul.
         good * 10 >= pairs.len() * 9 && pairs.iter().any(|p| matches!(unit(*p), 0x0a | 0x0d | 0x20))
     };
     match (readable(u16::from_le_bytes), readable(u16::from_be_bytes)) {
@@ -91,7 +94,7 @@ fn bare_utf16(bytes: &[u8]) -> Option<TxtEncoding> {
     }
 }
 const SAMPLE: usize = 8192;
-/// What Auto uses. None: this is not text.
+/// What Auto uses. None: this is not text. Only a file with NULs can give None.
 pub fn detect(bytes: &[u8]) -> Option<TxtEncoding> {
     if let Some((e, _)) = Encoding::for_bom(bytes) {
         return Some(if e == UTF_8 {
@@ -124,11 +127,13 @@ pub fn detect(bytes: &[u8]) -> Option<TxtEncoding> {
         let end = text.iter().rposition(|b| *b != 0).map_or(0, |i| i + 1);
         let zeros = text[..end].iter().filter(|b| **b == 0).count();
         if end == 0 || zeros * 1000 > end {
-            return bare_utf16(bytes);
+            // Korean, Thai or Arabic UTF-16 has NULs in its spaces and line ends only. The bytes of
+            // Thai are all in the ASCII range.
+            return bare_utf16(bytes, bytes.is_ascii() || !mostly_utf8(bytes));
         }
         if zeros > 0
             && !mostly_utf8(&text[..end])
-            && let Some(e) = bare_utf16(bytes)
+            && let Some(e) = bare_utf16(bytes, false)
         {
             return Some(e);
         }

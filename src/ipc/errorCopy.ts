@@ -43,6 +43,13 @@ export function errorCopy(reason: unknown): string {
   return isAppError(reason) ? COPY[reason.code] : GENERIC_ERROR;
 }
 
+/** Why a file was not added. Its text encoding can only be chosen once it is a book. */
+export function importErrorCopy(reason: unknown): string {
+  return isAppError(reason) && reason.code === 'TXT_DECODE_FAILED'
+    ? 'This is not a text file, although its name ends in .txt.'
+    : errorCopy(reason);
+}
+
 /** Where a chapter pattern breaks, in the words of the pattern compiler (it has no copy of its own). */
 export function regexProblem(reason: unknown): string | null {
   if (!isAppError(reason) || reason.code !== 'TXT_REGEX_INVALID') return null;
