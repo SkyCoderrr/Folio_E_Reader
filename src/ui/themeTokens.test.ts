@@ -3,7 +3,11 @@ import { join, relative, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { contrast, luminance, mix, parseHex, type Rgb } from '../engine/style/color';
 import { BUILTIN_PRESETS } from '../engine/style/readingStyle';
-import { MARK_CONTRAST, TEXT_CONTRAST, themeTokens, type ThemeTokens } from './themeTokens';
+import { themeTokens, type ThemeTokens } from './themeTokens';
+
+/** WCAG AA, written out here: taken from the code, a lower bar there would lower it here too. */
+const TEXT_CONTRAST = 4.5;
+const MARK_CONTRAST = 3;
 
 type Name = `--${string}`;
 

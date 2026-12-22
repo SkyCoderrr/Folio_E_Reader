@@ -26,8 +26,8 @@ import {
   type Rgb,
 } from '../engine/style/color';
 
-export const TEXT_CONTRAST = 4.5;
-export const MARK_CONTRAST = 3;
+const TEXT_CONTRAST = 4.5;
+const MARK_CONTRAST = 3;
 /** Kept above the promise: the browser rounds composited tints its own way. */
 const TEXT = TEXT_CONTRAST * 1.01;
 const MARK = MARK_CONTRAST * 1.01;
