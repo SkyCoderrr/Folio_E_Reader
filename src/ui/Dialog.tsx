@@ -13,6 +13,8 @@ export interface DialogProps {
   description?: string;
   /** Action buttons; wrap a button in <DialogClose> to dismiss. */
   actions: ReactNode;
+  /** Where focus goes on close (the reader's text); default what had it before. */
+  focusHome?: () => HTMLElement | null;
 }
 
 export function Dialog({
@@ -23,6 +25,7 @@ export function Dialog({
   title,
   description,
   actions,
+  focusHome,
 }: DialogProps) {
   const [inner, setInner] = useState(false);
   useOverlay(useId(), 'modal', open ?? inner); // #13: dialogs own the keyboard and Escape
@@ -37,7 +40,10 @@ export function Dialog({
       {trigger ? <BaseDialog.Trigger render={trigger} /> : null}
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className={styles.backdrop} />
-        <BaseDialog.Popup className={styles.dialog}>
+        <BaseDialog.Popup
+          className={styles.dialog}
+          finalFocus={focusHome && (() => focusHome() ?? true)}
+        >
           <BaseDialog.Title className={styles.dialogTitle}>{title}</BaseDialog.Title>
           {description ? (
             <BaseDialog.Description className={styles.dialogDesc}>

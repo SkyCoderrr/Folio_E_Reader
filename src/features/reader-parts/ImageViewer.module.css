@@ -1,0 +1,92 @@
+.viewer {
+  position: fixed;
+  /* Below the title bar, so the window can still be moved and closed. */
+  inset: var(--titlebar-h) 0 0;
+  z-index: 60;
+  background: var(--viewer-bg, var(--surface-0));
+  color: var(--viewer-fg, var(--text-1));
+  transition: opacity var(--dur-dialog-in) var(--ease-out);
+}
+.viewer:focus-visible {
+  outline: none; /* the whole window has focus: a ring says nothing */
+}
+.viewer[data-starting-style],
+.viewer[data-ending-style] {
+  opacity: 0;
+}
+.viewer[data-ending-style] {
+  transition-duration: var(--dur-dialog-out);
+}
+.stage {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  cursor: default;
+}
+.stage[data-zoomed='true'] {
+  cursor: grab;
+}
+.stage[data-dragging='true'][data-zoomed='true'] {
+  cursor: grabbing;
+}
+.image {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  max-width: none;
+  opacity: 0;
+  transition: opacity var(--dur-hover) ease;
+}
+.image[data-ready='true'] {
+  opacity: 1;
+}
+.message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: var(--space-5);
+  text-align: center;
+}
+.toolbar {
+  position: absolute;
+  bottom: var(--space-3);
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-xl);
+  background: var(--surface-1);
+  color: var(--text-1);
+  font-family: var(--font-ui);
+  box-shadow: var(--popover-shadow);
+  transform: translateX(-50%);
+}
+.toolbar button[aria-disabled='true'] {
+  background: none;
+  opacity: 0.4;
+  transform: none;
+}
+/* The bar sits at the bottom edge: its tooltips open upwards. */
+.toolbar [role='tooltip'] {
+  top: auto;
+  bottom: calc(100% + var(--space-3));
+}
+.percent {
+  min-width: 48px;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.divider {
+  width: 1px;
+  height: 20px;
+  margin-inline: var(--space-1);
+  background: var(--border-strong);
+}

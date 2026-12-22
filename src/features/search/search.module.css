@@ -1,0 +1,218 @@
+/* Fills the reader sidebar under its tabs; same colours as the contents list (toc.module.css). */
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--chrome-text-2, var(--text-2));
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+}
+.head {
+  position: relative;
+  flex: none;
+  padding: var(--space-3) var(--space-3) var(--space-2);
+}
+.field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding-inline: var(--space-3) var(--space-1);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+}
+.field:focus-within {
+  outline: var(--focus-ring) solid var(--accent);
+  outline-offset: -1px;
+}
+.fieldIcon {
+  flex: none;
+  color: var(--text-3);
+}
+.input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.input:focus-visible {
+  outline: none; /* the field around it shows the ring */
+}
+.input::placeholder {
+  color: var(--text-3);
+}
+.icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--icon-button-dense);
+  height: var(--icon-button-dense);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: inherit;
+  cursor: default;
+  transition: background-color var(--dur-hover) ease;
+}
+.icon:disabled {
+  opacity: 0.4;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  min-height: var(--icon-button-dense);
+  margin-block-start: var(--space-2);
+  padding-inline-start: var(--space-1);
+}
+.status {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-variant-numeric: tabular-nums;
+}
+.progress {
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  overflow: hidden;
+  background: var(--chrome-border, var(--border));
+}
+.progress span {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  opacity: 0;
+  transform-origin: left;
+  transition: opacity var(--dur-hover) ease;
+}
+.progress[data-on='true'] span {
+  opacity: 1;
+}
+
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* bottom: clear the 28 px reader footer that overlays the sidebar's foot */
+  padding-block-end: calc(28px + var(--space-3));
+  /* a row brought into view clears the group heading above and the footer below */
+  scroll-padding-block: 36px 40px;
+}
+.groupHead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-1) calc(var(--space-2) + var(--space-3));
+  background: var(--chrome-bg, var(--surface-1));
+  color: var(--chrome-text-1, var(--text-1));
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: var(--fw-strong);
+}
+.groupTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.groupCount {
+  color: var(--chrome-text-3, var(--text-3));
+  font-weight: var(--fw-regular);
+  font-variant-numeric: tabular-nums;
+}
+.hits {
+  margin: 0;
+  padding: 0 var(--space-2);
+  list-style: none;
+}
+.hit {
+  display: block;
+  width: 100%;
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: var(--lh-body);
+  text-align: start;
+  cursor: default;
+}
+.excerpt {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.match {
+  border-radius: 2px;
+  background: var(--accent-tint);
+  color: var(--text-1);
+  font-weight: var(--fw-strong);
+}
+.hit[aria-current='true'] {
+  background: var(--accent-tint);
+  color: var(--text-1);
+}
+.hit[aria-current='true'] .match {
+  background: none;
+  color: var(--accent);
+}
+.icon:focus-visible,
+.hit:focus-visible {
+  outline: var(--focus-ring) solid var(--accent);
+  outline-offset: -2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .icon:hover:not(:disabled) {
+    background: var(--active-tint);
+    color: var(--chrome-text-1, var(--text-1));
+  }
+  .hit:hover:not([aria-current='true']) {
+    background: var(--hover-tint);
+  }
+}
+
+.empty {
+  padding: var(--space-6) var(--space-5);
+  color: var(--chrome-text-3, var(--text-3));
+  line-height: var(--lh-body);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.empty p {
+  margin: 0;
+}
+.empty .emptyTitle {
+  margin-block-end: var(--space-1);
+  color: var(--chrome-text-1, var(--text-1));
+  font-weight: var(--fw-strong);
+}
+.note {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  margin: var(--space-3) var(--space-5);
+  color: var(--chrome-text-2, var(--text-2));
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.note p {
+  margin: 0;
+}
