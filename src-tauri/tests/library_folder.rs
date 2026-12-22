@@ -326,7 +326,12 @@ fn moving_back_after_a_half_finished_move_accepts_the_copy_that_never_left() {
     let second = real_book(&db, "second");
     let books = temp.path().join("books");
     change(&db, &mut settings, books.to_str(), true).unwrap();
-    // An older version was killed here: the second book is complete only in the old folder.
+    // Folio was killed here: the second book is complete only in the old folder.
+    fs::write(
+        db.profile.root.join("folder-move.json"),
+        serde_json::json!({"from":[Path::new(&first.file_path).parent()],"to":books}).to_string(),
+    )
+    .unwrap();
     fs::write(&second.file_path, "second").unwrap();
     fs::write(db.get(&second.id).unwrap().file_path, "sec").unwrap();
     assert!(db.get(&second.id).unwrap().file_missing);
@@ -336,6 +341,50 @@ fn moving_back_after_a_half_finished_move_accepts_the_copy_that_never_left() {
     assert_eq!(fs::read(&second.file_path).unwrap(), b"second");
     assert!(db.list().unwrap().iter().all(|b| !b.file_missing));
     assert_eq!(fs::read_dir(&books).unwrap().count(), 0);
+}
+#[test]
+fn copies_that_were_already_in_the_new_folder_do_not_cost_the_old_files() {
+    let (temp, db, mut settings) = fixture();
+    let synced = real_book(&db, "synced");
+    let gone = real_book(&db, "gone");
+    fs::remove_file(&gone.file_path).unwrap();
+    // Other software keeps the two folders the same and would repeat a deletion.
+    let books = temp.path().join("books");
+    fs::create_dir(&books).unwrap();
+    let copy = books.join(format!("{}.txt", synced.id));
+    fs::write(&copy, "synced").unwrap();
+    let record = db.profile.root.join("folder-move.json");
+    let mut saved = Vec::new();
+    let result = library_folder::change_with_commit(
+        &db.profile,
+        &db,
+        &mut settings,
+        books.to_str(),
+        true,
+        &db.profile.root.join("library"),
+        |candidate| {
+            saved = fs::read(&record).unwrap();
+            candidate.write(&db.profile.settings)
+        },
+    )
+    .unwrap();
+    assert_eq!((result.moved, result.failed.len()), (1, 1));
+    assert!(copy.exists() && Path::new(&synced.file_path).exists());
+    // Nor does the next start after a quit in the middle of the command.
+    fs::write(&record, saved).unwrap();
+    library_folder::resume(
+        &db,
+        &Default::default(),
+        &std::sync::atomic::AtomicBool::new(false),
+        &mut false,
+    )
+    .unwrap();
+    assert!(copy.exists() && Path::new(&synced.file_path).exists());
+    assert!(!record.exists());
+    // The way back finds the old file in place, and leaves the other one.
+    let result = change(&db, &mut settings, None, true).unwrap();
+    assert_eq!(result.moved, 1);
+    assert!(copy.exists() && Path::new(&synced.file_path).exists());
 }
 #[test]
 fn a_failed_settings_write_leaves_no_move_to_resume() {
