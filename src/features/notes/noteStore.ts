@@ -311,6 +311,7 @@ export const noteStore = {
   writing: (): boolean => writes > 0,
   /** Removed highlights that were asked back and are not there: nothing else has them. */
   undone: (): string[] => [...asked].map(({ id }) => id).filter((id) => !current(id)),
+  undoAgain: (): void => [...asked].forEach(({ run }) => run()),
   /** Tests. */
   reset: (): void => {
     rows.clear();
@@ -332,12 +333,13 @@ interface Asked {
   id: string;
   /** The message that offers another try; null while it is being written. */
   shown: string | null;
+  run: () => void;
 }
 const asked = new Set<Asked>();
 let tries = 0;
 /** Undo. What it brings back is nowhere else, so when it fails it can be tried again, and again. */
 const undo = (id: string, what: string, work: () => Promise<unknown>) => {
-  const one: Asked = { id, shown: null };
+  const one: Asked = { id, shown: null, run: () => run() };
   const run = (): void => {
     if (asked.has(one) && one.shown === null) return; // a double click
     const last = one.shown;

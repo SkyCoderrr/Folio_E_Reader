@@ -31,7 +31,7 @@
 ### `app://close-requested` · M0 · stable
 - **When:** ordinary close/quit requests: Alt+F4, taskbar Close window, native X, native overlay custom close, or tray Quit. Direct UI keyboard/accessibility close bounds flushing then calls `app_quit`; `app_quit` itself does not emit this event.
 - **Rust:** prevent ordinary close, emit once and start one monotonic **3000 ms** deadline; repeated requests do not reset it. Until the UI answers, nothing is given up: imports go on, and later launches wait. `app_quit` makes the close final: stop accepting imports, cancel/drain work only within the remaining budget, then exit with best-effort window-state/DB/log cleanup. `app_quit_cancel` ends the request and its deadline. Without an answer the process exits at the deadline: a page that hangs or crashed never keeps the app open. Keep the event loop unblocked. Log cleanup errors; app_quit never rejects. SQLite's 5000 ms busy timeout must not extend the shutdown budget.
-- **UI:** bound locator/settings/note flushing below the deadline, then answer in every case: `app_quit`, also when the flush rejects, or `app_quit_cancel` when a note that is being written could not be saved and the user was not told yet.
+- **UI:** bound locator/settings/note flushing below the deadline, then answer in every case: `app_quit`, also when the flush rejects, or `app_quit_cancel` when a note is not saved and the user was not told yet (commands.md, `app_quit_cancel`).
 - Timeout, session end/logoff and forced termination may lose unacknowledged writes; acknowledged writes are the recovery basis. No guaranteed JS flush on forced shutdown and no import completion after process exit.
 
 ### `app://session-ending` · M0 · stable

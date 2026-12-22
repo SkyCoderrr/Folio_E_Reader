@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, type RefObject } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { toast } from 'sonner';
 import type { BookRecord } from '@contract/types';
 import defaults from '../../contract/settings.defaults.json';
 import { sampleBooks } from '../dev/sampleBooks';
@@ -10,10 +11,13 @@ const ipc = vi.hoisted(() => ({
   invoke: vi.fn(),
   listeners: new Map<string, (payload: unknown) => void>(),
   saves: [] as string[],
+  annotationAdd: vi.fn(),
 }));
 vi.mock('../ipc/commands', async (original) => ({
   ...(await original<typeof import('../ipc/commands')>()),
   invoke: ipc.invoke,
+  annotationAdd: ipc.annotationAdd,
+  annotationRemove: async () => null,
 }));
 vi.mock('../ipc/events', () => ({
   listen: async (name: string, cb: (payload: unknown) => void) => {
@@ -43,7 +47,7 @@ vi.mock('./NotesScreen', () => ({
 
 import MainApp from './MainApp';
 import { noteEditor } from '../features/notes/noteEditor';
-import { noteStore } from '../features/notes/noteStore';
+import { noteStore, removeWithUndo } from '../features/notes/noteStore';
 import { takeNoteVisit } from '../features/notes/noteVisit';
 import { noteRow } from '../features/notes/testRows';
 import { useLibrary } from '../state/libraryStore';
@@ -342,4 +346,135 @@ it('saves the note when Windows ends the session, and stays open', async () => {
   await settle();
   expect(update).toHaveBeenCalledWith('1', { note: 'Typed' }, { from: null });
   expect(ipc.invoke).not.toHaveBeenCalledWith('app_quit', {});
+});
+
+describe('closing while notes are written', () => {
+  const dbError = { code: 'DB_ERROR', message: '' };
+  /** What Folio answered since `begin`: quit or stay. */
+  const answers = () =>
+    ipc.invoke.mock.calls.flatMap(([n]) =>
+      n === 'app_quit' ? ['quit'] : n === 'app_quit_cancel' ? ['stay'] : [],
+    );
+  const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+  const close = async (ms: number) => {
+    await act(async () => ipc.listeners.get('app://close-requested')!(null));
+    await pass(ms);
+  };
+  const begin = async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await start();
+    ipc.invoke.mockClear();
+    vi.useFakeTimers();
+  };
+  /** A note whose save answers after `ms`. */
+  const slow = async (ms: number, works = true) => {
+    vi.spyOn(noteStore, 'update').mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, ms));
+      if (!works) throw dbError;
+      return noteRow('1', { note: 'Typed' });
+    });
+    await noteEditor.open({ row: noteRow('1') });
+    noteEditor.edit({ text: 'Typed' });
+  };
+  /** Undo of a removed note is clicked; it answers after `ms`. */
+  const undo = async (ms: number, works = true) => {
+    ipc.annotationAdd.mockImplementation(async () => {
+      await new Promise((r) => setTimeout(r, ms));
+      if (!works) throw dbError;
+      return noteRow('9', { note: 'Only copy' });
+    });
+    await act(async () => removeWithUndo(noteRow('1', { note: 'Only copy' })));
+    await pass(50);
+    await act(async () => button('Undo').click());
+  };
+  afterEach(async () => {
+    noteEditor.discard();
+    await pass(60_000); // the slowest save is over: the editor writes one at a time
+    toast.dismiss();
+    await pass(1000);
+    vi.useRealTimers();
+    noteStore.reset();
+  });
+
+  it('waits for a save that is only slow, within what the native side allows', async () => {
+    await begin();
+    await slow(2000);
+    await close(1900);
+    expect(answers()).toEqual([]);
+    await pass(200);
+    expect(answers()).toEqual(['quit']);
+  });
+  it('is called off when that takes longer, and goes on once it is saved', async () => {
+    await begin();
+    await slow(4000);
+    await close(2900);
+    expect(answers()).toEqual(['stay']);
+    expect(document.body.textContent).toContain('still being saved');
+    expect(document.body.textContent).not.toContain('could not be saved');
+    await pass(1200);
+    expect(answers()).toEqual(['stay', 'quit']);
+    await pass(1000);
+    expect(document.body.textContent).not.toContain('still being saved');
+  });
+  it('says that it could not be saved only when that is so, and stays then', async () => {
+    await begin();
+    await slow(4000, false);
+    await close(2900);
+    expect(document.body.textContent).not.toContain('could not be saved');
+    await pass(1200);
+    expect(document.body.textContent).toContain('Your note could not be saved. Copy it');
+    expect(button('Stay open')).toBeUndefined();
+    await pass(3000);
+    expect(answers()).toEqual(['stay']);
+  });
+  it('stays when that is asked for while it is saved', async () => {
+    await begin();
+    await slow(4000);
+    await close(2900);
+    await act(async () => button('Stay open').click());
+    await pass(3000);
+    expect(answers()).toEqual(['stay']);
+  });
+  it('ends all the same with a second close, however long a save takes', async () => {
+    await begin();
+    await slow(60_000);
+    await close(4000);
+    await close(2900);
+    expect(answers()).toEqual(['stay', 'quit']);
+  });
+  it('waits for a note that Undo is bringing back', async () => {
+    await begin();
+    await undo(500);
+    await close(400);
+    expect(answers()).toEqual([]);
+    await pass(200);
+    expect(answers()).toEqual(['quit']);
+  });
+  it('is called off once for a note that Undo could not bring back', async () => {
+    await begin();
+    await undo(10, false);
+    await pass(300);
+    await close(300);
+    expect(answers()).toEqual(['stay']);
+    expect(document.body.textContent).toContain('What you removed could not be restored.');
+    await pass(1500);
+    await close(300);
+    expect(answers()).toEqual(['stay', 'quit']);
+  });
+  it('offers another try with that warning, and closes when it worked', async () => {
+    await begin();
+    await undo(10, false);
+    await pass(300);
+    await close(300);
+    ipc.annotationAdd.mockResolvedValue(noteRow('9', { note: 'Only copy' }));
+    const warning = [...document.querySelectorAll('[data-sonner-toast]')].find((t) =>
+      t.textContent!.startsWith('What you removed'),
+    )!;
+    await act(async () => warning.querySelector<HTMLElement>('[data-action]')!.click());
+    await pass(500);
+    expect(noteStore.get('1')).toMatchObject({ id: '9' });
+    expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(0);
+    await close(300);
+    expect(answers()).toEqual(['stay', 'quit']);
+  });
 });

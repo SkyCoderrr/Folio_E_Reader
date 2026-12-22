@@ -129,7 +129,7 @@ Example (`examples/app_info.json`):
 - **Args:** none. **Returns:** `null`. The promise may never settle, because the process exits.
 - **Errors:** never rejects.
 - **Side effects:** best-effort saves `window-state.json`, unregisters the global shortcut, closes the DB and flushes logs within the shutdown budget, then exits with code 0. Does not emit `app://close-requested`.
-- **UI:** used by the custom close button, `Ctrl+Q` and the reply to `app://close-requested`. Bound flushing (`position_save`, pending settings write, the note being written) and call it even on flush rejection. The one exception is a note that could not be saved: see `app_quit_cancel`. Native overlay pointer close uses the event handshake; keyboard/accessibility close uses this UI path. Cleanup is best-effort and errors are logged; it never rejects. From here on closing cannot be called off. Start the same single monotonic 3000 ms deadline on direct quit if one is not already active, stop accepting imports, and cancel/drain only within the remaining budget without blocking the UI thread. Timeout/session end may lose unacknowledged writes; acknowledged writes are the recovery basis.
+- **UI:** used by the custom close button, `Ctrl+Q` and the reply to `app://close-requested`. Bound flushing (`position_save`, pending settings write, everything written on highlights and notes) and call it even on flush rejection. The one exception is a note that is not saved: see `app_quit_cancel`. Native overlay pointer close uses the event handshake; keyboard/accessibility close uses this UI path. Cleanup is best-effort and errors are logged; it never rejects. From here on closing cannot be called off. Start the same single monotonic 3000 ms deadline on direct quit if one is not already active, stop accepting imports, and cancel/drain only within the remaining budget without blocking the UI thread. Timeout/session end may lose unacknowledged writes; acknowledged writes are the recovery basis.
 
 Example (`examples/app_quit.json`):
 ```json
@@ -138,9 +138,9 @@ Example (`examples/app_quit.json`):
 
 ### `app_quit_cancel` · M0 · stable
 - **Args:** none. **Returns:** `null`. **Errors:** never rejects.
-- **Purpose:** the other answer to `app://close-requested`: the app stays open, because a note that is being written could not be saved. The 3000 ms deadline of that request ends with it, and later launches are handed over again. The next close request starts a new deadline. Without a pending request, or after `app_quit`, it does nothing to the shutdown.
+- **Purpose:** the other answer to `app://close-requested`: the app stays open, because a note is not saved: the write failed or takes too long, or a removed one could not be restored with Undo. The 3000 ms deadline of that request ends with it, and later launches are handed over again. The next close request starts a new deadline. Without a pending request, or after `app_quit`, it does nothing to the shutdown.
 - **Window:** a window that is hidden, minimized or behind another one is shown (`boss://shown` with `source: "tray"` when it was hidden), because the tray menu and the taskbar can ask to close a window nobody sees.
-- **UI:** say why the app is still open, and how to close it all the same. A second close request for the same unsaved text is answered with `app_quit`.
+- **UI:** say why the app is still open, and how to close it all the same. Say that a note could not be saved only when its write has failed. When it is only slow, call `app_quit` once it is written, unless the user chose to stay. A second close request for the same unsaved text is answered with `app_quit`.
 
 Example (`examples/app_quit_cancel.json`):
 ```json
@@ -1021,7 +1021,7 @@ Example (`examples/annotation_remove.json`):
 ### `annotations_replace` · M5 · stable
 - **Args:** `AnnotationsReplaceArgs { add, remove }`. `add`: 1–10000 `AnnotationAddArgs` with the limits of `annotation_add`. `remove`: 0–10000 `AnnotationVersion { id, expectedUpdatedAt }`. All of them belong to one book, else `INVALID_ARGUMENT`.
 - **Returns:** the stored annotations, in the order of `add`, each with a new id.
-- **One transaction:** everything is added and removed, or nothing is. For highlights that are joined into one (one added, the others removed), and for the Undo of that (the others added with their `createdAt`, the joined one removed).
+- **One transaction:** everything is added and removed, or nothing is. For highlights that are joined into one (one added, the others removed), and for the Undo of that (the others added with their `createdAt`, the joined one removed; a passage that was highlighted again in between has its highlight removed and added with both notes).
 - **Errors:** `BOOK_NOT_FOUND`; `ANNOTATION_NOT_FOUND` or `ANNOTATION_CHANGED` for the first of `remove` that is gone or was changed since it was read. Nothing is written then.
 
 Example (`examples/annotations_replace.json`):
