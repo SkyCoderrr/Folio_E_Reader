@@ -85,7 +85,7 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
   useEffect(() => {
     if (width !== null) setOpen(false);
   }, [width, setOpen]);
-  const byKey = useRef(false);
+  const [byKey, setByKey] = useState(false);
 
   if (!item || !surface.width) return null;
   const right = surface.right + CARD_EDGE_PX;
@@ -95,7 +95,7 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
         right={surface.right}
         focusHome={focusHome}
         onOpen={(key) => {
-          byKey.current = key;
+          setByKey(key);
           setOpen(true);
         }}
       />
@@ -107,7 +107,7 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
       item={item}
       position={position}
       floating={floating}
-      takesFocus={floating && byKey.current}
+      takesFocus={floating && byKey}
       style={{ right, width: width ?? Math.min(360, surface.width - 2 * CARD_EDGE_PX) }}
       onFold={fold}
       focusHome={focusHome}

@@ -79,7 +79,7 @@ it('never reads, counts, quotes or paints anything from the place on', async () 
   expect(latest.locator.snippet).not.toMatch(/died/);
   expect(latest.excerpt.after).toBe('. The…');
   expect(await c.paragraph(latest)).toEqual({ before: 'A ', match: 'fox', after: '. The…' });
-  expect(c.paintFor(3)?.others.map((o) => o.charOffset)).toEqual([4, 16]);
+  expect(c.paintFor(3)?.others?.map((o) => o.charOffset)).toEqual([4, 16]);
   expect(c.paintFor(4)).toBeNull();
 });
 
