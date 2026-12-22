@@ -25,8 +25,8 @@ export function StartupScreen({
         <main className={styles.content} role="alert">
           <h1>Folio could not start</h1>
           <p>
-            {problem} Your books and reading positions have not been changed. If trying again does not help, restart
-            your computer and check that its disk is not full.
+            {problem} Your books and reading positions have not been changed. If trying again does
+            not help, restart your computer and check that its disk is not full.
           </p>
           <div className={styles.actions}>
             <Button onClick={onQuit}>Quit</Button>

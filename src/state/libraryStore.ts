@@ -67,7 +67,10 @@ const FLUSH_MS = 200;
 
 const names = (books: BookRecord[]) =>
   books.length > 3
-    ? `${books.slice(0, 2).map((b) => `“${b.title}”`).join(', ')} and ${books.length - 2} more books`
+    ? `${books
+        .slice(0, 2)
+        .map((b) => `“${b.title}”`)
+        .join(', ')} and ${books.length - 2} more books`
     : books.map((b) => `“${b.title}”`).join(', ');
 
 export function createLibraryStore(settings = useSettings) {
@@ -124,7 +127,14 @@ export function createLibraryStore(settings = useSettings) {
     const job = (id: string, total: number): Job => {
       const known = jobs.get(id);
       if (known) return known;
-      const added = { done: 0, total, added: [], known: [], restored: [], selection: get().selection };
+      const added = {
+        done: 0,
+        total,
+        added: [],
+        known: [],
+        restored: [],
+        selection: get().selection,
+      };
       jobs.set(id, added);
       return added;
     };
@@ -150,7 +160,10 @@ export function createLibraryStore(settings = useSettings) {
       } else if (!j.onBook) {
         // A search or a filter can hide what was just added: offer the way to it.
         const { query, filter, formatFilter } = get();
-        const narrowed = !reading && ids.length > 0 && (query !== '' || filter !== 'all' || formatFilter !== 'all');
+        const narrowed =
+          !reading &&
+          ids.length > 0 &&
+          (query !== '' || filter !== 'all' || formatFilter !== 'all');
         toast(
           importSummary(report, single),
           narrowed
@@ -209,7 +222,8 @@ export function createLibraryStore(settings = useSettings) {
                 arrived.push(book);
               }
               flushSoon();
-              if (book && j.added.length + j.known.length + j.restored.length === 1) j.onBook?.(book);
+              if (book && j.added.length + j.known.length + j.restored.length === 1)
+                j.onBook?.(book);
             }),
           );
           stops.push(
@@ -262,14 +276,22 @@ export function createLibraryStore(settings = useSettings) {
           books,
           status: 'ready',
           loadError: null,
-          selection: selection.every((id) => ids.has(id)) ? selection : selection.filter((id) => ids.has(id)),
+          selection: selection.every((id) => ids.has(id))
+            ? selection
+            : selection.filter((id) => ids.has(id)),
         });
       },
       importPaths: async (paths, onBook) => {
         if (!paths.length) return;
         const jobId = crypto.randomUUID();
         jobs.set(jobId, {
-          done: 0, total: paths.length, added: [], known: [], restored: [], onBook, selection: get().selection,
+          done: 0,
+          total: paths.length,
+          added: [],
+          known: [],
+          restored: [],
+          onBook,
+          selection: get().selection,
         });
         flushNow();
         // The library shows the progress itself; the reader has no place for it.
@@ -324,7 +346,9 @@ export function createLibraryStore(settings = useSettings) {
           if (book) set({ openProblem: { book, error } });
           else toast.error(errorMessage(error));
           // The file may have gone since the list was read: show that on the book too.
-          void get().refresh().catch(() => undefined);
+          void get()
+            .refresh()
+            .catch(() => undefined);
           return false;
         }
       },

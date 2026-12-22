@@ -120,8 +120,9 @@
 /* Row: cover | title | author | format | progress | last read | added | time left | more */
 .row {
   display: grid;
-  grid-template-columns:
-    32px minmax(0, 3fr) minmax(0, 2fr) 48px 128px 96px 96px 88px var(--icon-button-dense);
+  grid-template-columns: 32px minmax(0, 3fr) minmax(0, 2fr) 48px 128px 96px 96px 88px var(
+      --icon-button-dense
+    );
   align-items: center;
   gap: var(--space-4);
   height: 56px;
@@ -188,8 +189,9 @@
     display: none;
   }
   .row {
-    grid-template-columns:
-      32px minmax(0, 3fr) minmax(0, 2fr) 48px 128px 96px 88px var(--icon-button-dense);
+    grid-template-columns: 32px minmax(0, 3fr) minmax(0, 2fr) 48px 128px 96px 88px var(
+        --icon-button-dense
+      );
   }
 }
 @container library (max-width: 880px) {
@@ -197,7 +199,9 @@
     display: none;
   }
   .row {
-    grid-template-columns: 32px minmax(0, 3fr) minmax(0, 2fr) 48px 112px 96px var(--icon-button-dense);
+    grid-template-columns: 32px minmax(0, 3fr) minmax(0, 2fr) 48px 112px 96px var(
+        --icon-button-dense
+      );
   }
 }
 @container library (max-width: 740px) {

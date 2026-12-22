@@ -7,6 +7,15 @@
   background: var(--surface-0);
   list-style: none;
 }
+.names,
+.report,
+.facts {
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+.names {
+  max-height: 30vh;
+}
 .names > li {
   overflow: hidden;
   padding: var(--space-1) 0;

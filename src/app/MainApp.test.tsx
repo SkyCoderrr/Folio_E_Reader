@@ -1,0 +1,179 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, type RefObject } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import type { BookRecord } from '@contract/types';
+import defaults from '../../contract/settings.defaults.json';
+import { sampleBooks } from '../dev/sampleBooks';
+
+const ipc = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  listeners: new Map<string, (payload: unknown) => void>(),
+  saves: [] as string[],
+}));
+vi.mock('../ipc/commands', async (original) => ({
+  ...(await original<typeof import('../ipc/commands')>()),
+  invoke: ipc.invoke,
+}));
+vi.mock('../ipc/events', () => ({
+  listen: async (name: string, cb: (payload: unknown) => void) => {
+    ipc.listeners.set(name, cb);
+    return () => ipc.listeners.delete(name);
+  },
+}));
+vi.mock('./dragDrop', () => ({ listenForBookDrops: async () => () => undefined }));
+vi.mock('../ui/TitleBar', () => ({
+  TitleBar: ({ actions }: { actions?: React.ReactNode }) => <header>title bar{actions}</header>,
+}));
+vi.mock('../features/reader/ReaderView', () => ({
+  ReaderView: ({ book, saveRef }: { book: BookRecord; saveRef: RefObject<unknown> }) => {
+    saveRef.current = async () => void ipc.saves.push(book.id);
+    return <div data-reading-surface tabIndex={-1}>{`reading ${book.title}`}</div>;
+  },
+}));
+vi.mock('./SettingsScreen', () => ({ SettingsScreen: () => <button>pane</button> }));
+vi.mock('./StatsScreen', () => ({ StatsScreen: () => <div>stats</div> }));
+
+import MainApp from './MainApp';
+import { useLibrary } from '../state/libraryStore';
+import { overlays } from '../state/overlayStore';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe() {}
+    disconnect() {}
+  },
+);
+Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, value: 1200 });
+
+const books = sampleBooks(1_000_000_000_000).slice(0, 5);
+let openFiles: string[];
+let failStart: boolean;
+let host: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  openFiles = [];
+  failStart = false;
+  ipc.saves.length = 0;
+  ipc.invoke.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    switch (name) {
+      case 'settings_get':
+        if (failStart) throw { code: 'IO_ERROR', message: 'disk' };
+        return structuredClone(defaults);
+      case 'boss_get_status':
+        return { enabled: false, registered: false, shortcut: '', error: null };
+      case 'app_info':
+        return { libraryOffline: false };
+      case 'app_take_open_files':
+        return openFiles.splice(0);
+      case 'library_list':
+        return books;
+      case 'stats_query':
+        return { days: [], books: [], totals: { activeMs: 0, chars: 0 } };
+      case 'book_open':
+        return { book: books.find((b) => b.id === args.bookId), locator: null };
+      default:
+        return null;
+    }
+  });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = '';
+  overlays.reset();
+  useLibrary.setState(useLibrary.getInitialState());
+});
+const settle = () => act(async () => new Promise((r) => setTimeout(r, 20)));
+const start = async () => {
+  await act(async () => root.render(<MainApp />));
+  await settle();
+};
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find(
+    (b) => b.textContent === name || b.getAttribute('aria-label') === name,
+  )!;
+const imported = async (book: BookRecord) => {
+  const { jobId } = ipc.invoke.mock.calls.filter(([n]) => n === 'library_import').at(-1)![1];
+  await act(async () =>
+    ipc.listeners.get('import://item')!({
+      jobId,
+      index: 0,
+      total: 1,
+      path: 'x',
+      fileName: 'x',
+      outcome: 'duplicate',
+      book,
+      error: null,
+    }),
+  );
+  await settle();
+};
+
+it('a failed start keeps the title bar, says why and starts on a retry', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  failStart = true;
+  await start();
+  expect(host.textContent).toContain('title bar');
+  expect(host.querySelector('[role=alert]')!.textContent).toContain('A file could not be read');
+  expect(document.activeElement).toBe(button('Try again'));
+  failStart = false;
+  await act(async () => button('Try again').click());
+  await settle();
+  expect(host.textContent).toContain('5 books');
+});
+
+it('opens the book Folio was started with', async () => {
+  openFiles = ['C:\\x\\three-body.txt'];
+  await start();
+  expect(ipc.invoke).toHaveBeenCalledWith('library_import', {
+    jobId: expect.any(String),
+    paths: ['C:\\x\\three-body.txt'],
+  });
+  await imported(books[1]!);
+  expect(host.textContent).toContain(`reading ${books[1]!.title}`);
+});
+
+it('a file opened from Explorer saves the open book and replaces it, above Settings too', async () => {
+  await start();
+  await act(async () => void useLibrary.getState().open(books[2]!.id));
+  await act(async () => ipc.listeners.get('tray://open-settings')!(null));
+  expect(document.querySelector('[data-settings-screen]')).toBeTruthy();
+  openFiles = ['C:\\x\\a.epub'];
+  await act(async () => ipc.listeners.get('app://open-files')!(null));
+  await imported(books[3]!);
+  expect(ipc.saves).toEqual([books[2]!.id]);
+  expect(host.textContent).toContain(`reading ${books[3]!.title}`);
+  expect(document.querySelector('[data-settings-screen]')).toBeNull();
+});
+
+it('Settings gives the focus back to the button that opened it', async () => {
+  await start();
+  button('Settings').focus();
+  await act(async () => button('Settings').click());
+  (document.activeElement as HTMLElement).blur(); // the browser does, when the library turns inert
+  await act(async () => void overlays.dismissTop());
+  expect(document.activeElement).toBe(button('Settings'));
+});
+
+it('the library keeps its place while a book is open', async () => {
+  await start();
+  const box = () =>
+    document.querySelector<HTMLElement>('[role=listbox]')!.parentElement!.parentElement!;
+  await act(async () => {
+    box().scrollTop = 300;
+    box().dispatchEvent(new Event('scroll'));
+    useLibrary.getState().setColumnSort({ key: 'format', dir: 'asc' });
+  });
+  await act(async () => void useLibrary.getState().open(books[1]!.id));
+  await act(async () => useLibrary.getState().close());
+  await settle();
+  expect(box().scrollTop).toBe(300);
+  expect(document.activeElement).toBe(document.querySelector('[role=listbox]'));
+  expect(button('Sort: Format, A to Z')).toBeTruthy();
+  expect(useLibrary.getState().selection).toEqual([books[1]!.id]);
+});

@@ -44,7 +44,10 @@ export const BookCover = memo(function BookCover({
             <span className={styles.initial}>{[...book.title.trim()][0]?.toLocaleUpperCase()}</span>
           ) : (
             <>
-              <span className={styles.title} style={{ fontSize: `${coverTitleSize(book.title)}cqi` }}>
+              <span
+                className={styles.title}
+                style={{ fontSize: `${coverTitleSize(book.title)}cqi` }}
+              >
                 {breakable(book.title)}
               </span>
               <span className={styles.rule} />

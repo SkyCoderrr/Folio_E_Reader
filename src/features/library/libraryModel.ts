@@ -99,7 +99,8 @@ export function sortByColumn(
   const out = [...books];
   if (key === 'format') return out.sort((a, b) => sign * a.format.localeCompare(b.format));
   return out.sort((a, b) => {
-    const x = timeLeftMs[a.id], y = timeLeftMs[b.id];
+    const x = timeLeftMs[a.id],
+      y = timeLeftMs[b.id];
     if (x === undefined || y === undefined) return x === y ? 0 : x === undefined ? 1 : -1;
     return sign * (x - y);
   });
@@ -107,7 +108,10 @@ export function sortByColumn(
 
 /** One form for text that looks the same: full-width letters, accents and case are ignored. */
 const fold = (s: string) =>
-  s.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase();
+  s
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLocaleLowerCase();
 const haystacks = new WeakMap<BookRecord, string>();
 function haystack(b: BookRecord): string {
   let text = haystacks.get(b);

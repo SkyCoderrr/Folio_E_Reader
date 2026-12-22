@@ -19,7 +19,9 @@ export function ImportReportDialog({ report, onClose }: { report: ImportReport; 
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={one ? 'One file was not added' : `${missed.length.toLocaleString()} files were not added`}
+      title={
+        one ? 'One file was not added' : `${missed.length.toLocaleString()} files were not added`
+      }
       description={did ? `${importSummary(rest)}.` : undefined}
       actions={
         <DialogClose>

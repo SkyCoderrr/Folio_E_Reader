@@ -107,7 +107,9 @@ export const BookRow = memo(function BookRow(p: BookItemProps & { timeLeft: numb
       </span>
       <span className={clsx(styles.cell, styles.colRead)}>{formatLastRead(book.lastOpenedAt)}</span>
       <span className={clsx(styles.cell, styles.colAdded)}>{formatDate(book.addedAt)}</span>
-      <span className={clsx(styles.cell, styles.colLeft)}>{formatTimeLeft(p.timeLeft ?? null)}</span>
+      <span className={clsx(styles.cell, styles.colLeft)}>
+        {formatTimeLeft(p.timeLeft ?? null)}
+      </span>
       {more}
     </div>
   );
@@ -145,8 +147,14 @@ export function ListHeader({
             type="button"
             className={clsx(styles.headBtn, className)}
             aria-pressed={active}
-            aria-label={active ? `${info.label}, ${info.order[dir === 'asc' ? 0 : 1].toLowerCase()}` : info.label}
-            onClick={() => onSort(key, active ? (dir === 'asc' ? 'desc' : 'asc') : defaultSortDir(key))}
+            aria-label={
+              active
+                ? `${info.label}, ${info.order[dir === 'asc' ? 0 : 1]}`
+                : info.label
+            }
+            onClick={() =>
+              onSort(key, active ? (dir === 'asc' ? 'desc' : 'asc') : defaultSortDir(key))
+            }
           >
             {label ?? info.label}
             {active ? (dir === 'asc' ? ' ↑' : ' ↓') : ''}

@@ -32,7 +32,10 @@ export function ContinueShelf({
       <h2 id="continue-reading" className={styles.heading}>
         Continue reading
       </h2>
-      <ul className={styles.cards} style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+      <ul
+        className={styles.cards}
+        style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+      >
         {recent.map((b) => {
           const percent = progressPercent(b);
           const left = timeLeftMs?.[b.id];

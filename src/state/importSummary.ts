@@ -22,7 +22,9 @@ export function importSummary(r: ImportReport, title?: string): string {
     missed ? `${missed.toLocaleString()} ${missed === 1 ? 'file' : 'files'} not added` : '',
   ].filter(Boolean);
   if (!r.added && !r.restored && r.known && !missed)
-    return only ? `${only} is already in your library` : `${books(r.known)} already in your library`;
+    return only
+      ? `${only} is already in your library`
+      : `${books(r.known)} already in your library`;
   return parts.join(' · ') || 'No books found';
 }
 

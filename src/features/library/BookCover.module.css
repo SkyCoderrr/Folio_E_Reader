@@ -96,7 +96,7 @@
   color: var(--text-1);
 }
 /* Too small to read the author in: the text beside it says it. */
-@container (max-width: 110px) {
+@container (max-width: 120px) {
   .author {
     display: none;
   }

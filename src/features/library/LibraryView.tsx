@@ -125,7 +125,8 @@ export function LibraryView(props: LibraryViewProps) {
   // The keyboard's place: the last item touched, else the end of the selection. When that book is
   // gone (removed, marked, filtered out) the one that took its place.
   const [cursor, setCursor] = useState<{ id: string; index: number } | null>(null);
-  const cursorAt = cursor && (selected.has(cursor.id) || !chosen.length) ? indexOf.get(cursor.id) : undefined;
+  const cursorAt =
+    cursor && (selected.has(cursor.id) || !chosen.length) ? indexOf.get(cursor.id) : undefined;
   const activeIndex =
     cursorAt ??
     indexOf.get(chosen[chosen.length - 1] ?? '') ??
@@ -139,7 +140,13 @@ export function LibraryView(props: LibraryViewProps) {
   const listRef = useRef<HTMLDivElement>(null);
   const anchor = useRef<string | null>(null);
   const typed = useRef({ text: '', at: 0 });
-  const [menu, setMenu] = useState({ open: false, x: 0, y: 0, ids: [] as string[] });
+  const [menu, setMenu] = useState({
+    open: false,
+    x: 0,
+    y: 0,
+    ids: [] as string[],
+    keyboard: false,
+  });
   const menuFrom = useRef<HTMLElement | null>(null);
   const [removing, setRemoving] = useState<string[] | null>(null);
   const [details, setDetails] = useState<string | null>(null);
@@ -168,7 +175,8 @@ export function LibraryView(props: LibraryViewProps) {
       Math.floor(index / columns) * stride;
     const covered = toolbarRef.current?.offsetHeight ?? 0;
     if (top - covered < box.scrollTop) box.scrollTop = top - covered;
-    else if (top + stride > box.scrollTop + box.clientHeight) box.scrollTop = top + stride - box.clientHeight;
+    else if (top + stride > box.scrollTop + box.clientHeight)
+      box.scrollTop = top + stride - box.clientHeight;
   };
   const latest = useRef({ scrollToIndex, indexOf, props });
   useLayoutEffect(() => {
@@ -196,7 +204,9 @@ export function LibraryView(props: LibraryViewProps) {
   useEffect(() => {
     if (!reveal || revealed.current === reveal) return;
     revealed.current = reveal;
-    const at = reveal.ids.map((id) => latest.current.indexOf.get(id)).filter((i) => i !== undefined);
+    const at = reveal.ids
+      .map((id) => latest.current.indexOf.get(id))
+      .filter((i) => i !== undefined);
     if (at.length) latest.current.scrollToIndex(Math.min(...at));
     if (document.activeElement === document.body) listRef.current?.focus({ preventScroll: true });
   }, [reveal]);
@@ -210,7 +220,8 @@ export function LibraryView(props: LibraryViewProps) {
           if (phase === 'up') return true;
           // Keys that act on the selected books are the list's: on a button Enter presses the button.
           const target = event.target as Element | null;
-          const onBooks = !target || target === document.body || !!listRef.current?.contains(target);
+          const onBooks =
+            !target || target === document.body || !!listRef.current?.contains(target);
           switch (action) {
             case 'library.search':
               searchRef.current?.focus();
@@ -256,9 +267,15 @@ export function LibraryView(props: LibraryViewProps) {
     onSelectionChange([id]);
   };
 
-  const openMenu = (ids: string[], x: number, y: number, from: HTMLElement | null) => {
+  const openMenu = (
+    ids: string[],
+    x: number,
+    y: number,
+    from: HTMLElement | null,
+    keyboard = false,
+  ) => {
     menuFrom.current = from;
-    setMenu({ open: true, x, y, ids });
+    setMenu({ open: true, x, y, ids, keyboard });
   };
   const openMenuFor = (id: string, x: number, y: number) => {
     if (!selected.has(id)) select(id, false);
@@ -280,7 +297,8 @@ export function LibraryView(props: LibraryViewProps) {
     };
     // With nothing selected the first press shows where the keyboard is.
     const step = (by: number) => go(chosen.length ? activeIndex + by : activeIndex);
-    const page = Math.max(1, Math.floor(((scrollRef.current?.clientHeight ?? 0) - 80) / stride)) * columns;
+    const page =
+      Math.max(1, Math.floor(((scrollRef.current?.clientHeight ?? 0) - 80) / stride)) * columns;
     switch (e.key) {
       case 'ArrowRight':
         return view === 'grid' ? step(1) : undefined;
@@ -309,7 +327,7 @@ export function LibraryView(props: LibraryViewProps) {
         e.preventDefault();
         scrollToIndex(activeIndex);
         const r = document.getElementById(optionId(active.id))?.getBoundingClientRect();
-        openMenu(chosen, (r?.left ?? 0) + 24, (r?.top ?? 0) + 24, listRef.current);
+        openMenu(chosen, (r?.left ?? 0) + 24, (r?.top ?? 0) + 24, listRef.current, true);
         return;
       }
     }
@@ -359,7 +377,12 @@ export function LibraryView(props: LibraryViewProps) {
     const finished = targets.every(isFinished);
     const { onSetFinished, onEncoding, onChapterDetection } = props;
     const items: MenuEntry[] = [];
-    if (only) items.push({ label: 'Open', shortcut: shortcut('library.open'), onSelect: () => onOpen(only.id) });
+    if (only)
+      items.push({
+        label: 'Open',
+        shortcut: shortcut('library.open'),
+        onSelect: () => onOpen(only.id),
+      });
     if (onSetFinished)
       items.push({
         label: `Mark ${only ? '' : `${bookNoun(targets)} `}as ${finished ? 'not finished' : 'finished'}`,
@@ -433,7 +456,11 @@ export function LibraryView(props: LibraryViewProps) {
         <div className={styles.header}>
           <h1 className={styles.heading}>Library</h1>
           <span className={styles.count} role="status">
-            {!ready ? '' : shown.length === books.length ? total : `${shown.length.toLocaleString()} of ${total}`}
+            {!ready
+              ? ''
+              : shown.length === books.length
+                ? total
+                : `${shown.length.toLocaleString()} of ${total}`}
           </span>
           {ready && (
             <div className={styles.search}>
@@ -462,7 +489,11 @@ export function LibraryView(props: LibraryViewProps) {
             </div>
           )}
           {ready && (
-            <Button variant="primary" onClick={onAddBooks} aria-keyshortcuts={shortcut('library.import')}>
+            <Button
+              variant="primary"
+              onClick={onAddBooks}
+              aria-keyshortcuts={shortcut('library.import')}
+            >
               Add books
             </Button>
           )}
@@ -471,8 +502,8 @@ export function LibraryView(props: LibraryViewProps) {
         {props.libraryOffline && (
           <div className={styles.notice} role="status">
             <p>
-              The library folder is unavailable, so books cannot be opened. Reconnect the drive it is on, or choose
-              another folder.
+              The library folder is unavailable, so books cannot be opened. Reconnect the drive it
+              is on, or choose another folder.
             </p>
             <Button onClick={props.onSettings}>Settings</Button>
           </div>
@@ -484,7 +515,11 @@ export function LibraryView(props: LibraryViewProps) {
               {importing.total.toLocaleString()}…
             </span>
             <span className={styles.importBar}>
-              <span style={{ width: `${importing.total ? (importing.done / importing.total) * 100 : 0}%` }} />
+              <span
+                style={{
+                  width: `${importing.total ? (importing.done / importing.total) * 100 : 0}%`,
+                }}
+              />
             </span>
           </div>
         )}
@@ -519,7 +554,8 @@ export function LibraryView(props: LibraryViewProps) {
               scrolled.current = e.currentTarget.scrollTop;
             }}
             onClick={(e) => {
-              if (e.target === e.currentTarget || e.target === contentRef.current) onSelectionChange([]);
+              if (e.target === e.currentTarget || e.target === contentRef.current)
+                onSelectionChange([]);
             }}
           >
             <div ref={contentRef} className={styles.content}>
@@ -545,7 +581,9 @@ export function LibraryView(props: LibraryViewProps) {
                 onFilterChange={props.onFilterChange}
                 onFormatFilterChange={props.onFormatFilterChange}
               >
-                {view === 'list' && shown.length > 0 && <ListHeader sort={sortKey} dir={dir} onSort={onSort} />}
+                {view === 'list' && shown.length > 0 && (
+                  <ListHeader sort={sortKey} dir={dir} onSort={onSort} />
+                )}
               </LibraryToolbar>
               {shown.length === 0 ? (
                 <div className={styles.noMatch}>
@@ -589,7 +627,8 @@ export function LibraryView(props: LibraryViewProps) {
                   onClick={onListClick}
                   onDoubleClick={(e) => {
                     const item = itemOf(e.target);
-                    if (item && !(e.target as Element).closest('[data-more]')) onOpen(item.dataset.bookId!);
+                    if (item && !(e.target as Element).closest('[data-more]'))
+                      onOpen(item.dataset.bookId!);
                   }}
                   onContextMenu={(e) => {
                     const item = itemOf(e.target);
@@ -626,12 +665,17 @@ export function LibraryView(props: LibraryViewProps) {
         open={menu.open}
         x={menu.x}
         y={menu.y}
+        keyboard={menu.keyboard}
         items={menuItems()}
         onClose={() => setMenu((m) => ({ ...m, open: false }))}
         focusHome={() => (menuFrom.current?.isConnected ? menuFrom.current : listRef.current)}
       />
       {removingBooks.length > 0 && (
-        <RemoveBooksDialog books={removingBooks} onClose={() => setRemoving(null)} onRemove={props.onRemove} />
+        <RemoveBooksDialog
+          books={removingBooks}
+          onClose={() => setRemoving(null)}
+          onRemove={props.onRemove}
+        />
       )}
       {detailsBook && (
         <BookDetailsDialog

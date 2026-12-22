@@ -29,7 +29,10 @@ export function useVirtualRows(
   rows: number,
   stride: number,
 ): [first: number, end: number] {
-  const [range, setRange] = useState<[number, number]>([0, Math.ceil(FALLBACK_HEIGHT / stride) + OVERSCAN]);
+  const [range, setRange] = useState<[number, number]>([
+    0,
+    Math.ceil(FALLBACK_HEIGHT / stride) + OVERSCAN,
+  ]);
   useEffect(() => {
     const box = scroller.current;
     const el = list.current;

@@ -157,6 +157,7 @@
   max-width: 56ch;
   margin: 0 0 var(--space-2);
   color: var(--text-2);
+  text-wrap: balance;
 }
 .noMatch {
   display: flex;
@@ -171,6 +172,11 @@
   margin: 0;
   overflow-wrap: anywhere;
   text-align: center;
+}
+/* The highlighted command shows where the keyboard is, not a ring around the menu. */
+.menu:focus-visible,
+.menu > [role='menuitem']:focus-visible {
+  outline: none;
 }
 /* Only when loading takes long enough to notice. */
 .skeleton {

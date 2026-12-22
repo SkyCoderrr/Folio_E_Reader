@@ -56,7 +56,13 @@ export function LibraryScreen({
     };
   }, [statsEnabled]);
   const timeLeft = useMemo(
-    () => (stats && statsEnabled ? timeLeftByBook(stats, books.filter((b) => !isFinished(b))) : {}),
+    () =>
+      stats && statsEnabled
+        ? timeLeftByBook(
+            stats,
+            books.filter((b) => !isFinished(b)),
+          )
+        : {},
     [stats, statsEnabled, books],
   );
   return (
@@ -98,7 +104,11 @@ export function LibraryScreen({
         onAddBooks={addBooks}
       />
       {txtTarget && (
-        <TxtSettingsDialogs key={txtTarget.bookId} target={txtTarget} onClose={() => setTxtTarget(null)} />
+        <TxtSettingsDialogs
+          key={txtTarget.bookId}
+          target={txtTarget}
+          onClose={() => setTxtTarget(null)}
+        />
       )}
     </>
   );
@@ -112,7 +122,10 @@ export function LibraryDialogs({ info }: { info: AppInfo | null }) {
   return (
     <>
       {importReport && (
-        <ImportReportDialog report={importReport} onClose={() => useLibrary.setState({ importReport: null })} />
+        <ImportReportDialog
+          report={importReport}
+          onClose={() => useLibrary.setState({ importReport: null })}
+        />
       )}
       {problem && (
         <OpenProblemDialog

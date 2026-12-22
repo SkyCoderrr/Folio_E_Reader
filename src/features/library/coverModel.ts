@@ -14,7 +14,8 @@ export function coverColor(id: string): string {
 
 const WIDE = /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]/;
 /** Rough advance in em of the display face; caps and CJK are wider. */
-const advance = (ch: string) => (WIDE.test(ch) ? 1 : /[A-ZMW@%]/.test(ch) ? 0.74 : /[iljt.,'’ ]/.test(ch) ? 0.34 : 0.58);
+const advance = (ch: string) =>
+  WIDE.test(ch) ? 1 : /[A-ZMW@%]/.test(ch) ? 0.74 : /[iljt.,'’ ]/.test(ch) ? 0.34 : 0.58;
 const width = (s: string) => [...s].reduce((sum, ch) => sum + advance(ch), 0);
 
 /** File-name titles have no spaces: let them wrap after the separators. */
