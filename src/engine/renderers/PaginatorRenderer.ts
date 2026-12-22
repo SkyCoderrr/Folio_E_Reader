@@ -87,6 +87,12 @@ const WHEEL_QUIET_MS = 160;
 /** Longest a jump to the last page waits for the page beside it. */
 const NEIGHBOUR_WAIT_MS = 1000;
 
+/**
+ * When an input event happened, on one time line for every section document. Not performance.now():
+ * after a slow frame, queued events are handled in one go and their real spacing would be lost.
+ */
+const eventTime = (e: UIEvent): number => e.timeStamp + (e.view?.performance.timeOrigin ?? 0);
+
 interface Hold {
   dir: 1 | -1;
   source: 'key' | 'wheel';
@@ -735,7 +741,7 @@ export class PaginatorRenderer implements Renderer {
    */
   #onWheel(e: WheelEvent): void {
     const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-    const now = performance.now();
+    const now = eventTime(e);
     const gap = now - this.#lastWheel;
     this.#lastWheel = now;
     if (!this.#filmstrip || this.#reduced()) {

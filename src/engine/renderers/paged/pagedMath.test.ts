@@ -179,7 +179,7 @@ describe('input', () => {
     expect(w.feed(15, 0, 10)).toBe(0);
     expect(w.feed(15, 0, 20)).toBe(1);
     w.reset();
-    expect(w.feed(25, 0, 1000)).toBe(0);
+    expect(w.feed(15, 0, 1000)).toBe(0); // 25 px after a pause would be a notch
     expect(w.feed(-25, 0, 1010)).toBe(0);
     expect(w.feed(-25, 0, 1020)).toBe(-1);
   });

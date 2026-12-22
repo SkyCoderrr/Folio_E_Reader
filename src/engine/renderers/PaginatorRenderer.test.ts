@@ -262,6 +262,7 @@ beforeEach(() => {
   reduced = false;
   vi.useFakeTimers();
   vi.spyOn(performance, 'now').mockImplementation(() => now);
+  vi.spyOn(Event.prototype, 'timeStamp', 'get').mockImplementation(() => now);
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
     rafQueue.set(++rafId, cb);
     return rafId;
@@ -527,9 +528,8 @@ describe('page turn slide, paged + 1 (t20u #5)', () => {
           isPrimary: true,
         }),
       );
-    /** Swipe with a steady speed; time stamps come from the mocked clock. */
+    /** Swipe with a steady speed. */
     const swipe = (r: PaginatorRenderer, dx: number, ms: number, end = 'pointerup') => {
-      const stamp = vi.spyOn(Event.prototype, 'timeStamp', 'get').mockImplementation(() => now);
       touch(r, 'pointerdown', 900);
       for (let k = 1; k <= 10; k++) {
         now += ms / 10;
@@ -537,7 +537,6 @@ describe('page turn slide, paged + 1 (t20u #5)', () => {
       }
       const x = visual();
       touch(r, end, 900 + dx);
-      stamp.mockRestore();
       return x;
     };
 
@@ -751,10 +750,11 @@ describe('two-page filmstrip (t20u #6, ADR-005)', () => {
     expect(pos(r)).toEqual({ index: 0, column: 1 });
     r.page(1);
     expect(visual().x).toBe(2 * pitch());
+    await r.goToSectionEdge(1, 'start');
     scroller.press(1);
     for (let k = 0; k < 46; k++) frame(); // 736 ms: the press, and repeats at 512 and 720 ms
     scroller.release(1);
-    expect(visual().x).toBe(5 * pitch());
+    expect(pos(r)).toEqual({ index: 1, column: 3 });
   });
 
   it('wheel: one notch = one page; a continuous stream moves continuously and settles on a page', async () => {
