@@ -102,6 +102,37 @@ it('no text or control in the reader is faded with opacity: that takes it below 
   expect(css.match(/opacity: 0?\.\d+/g)).toBeNull();
 });
 
+it('every field has an outline of 3:1 and the fill of a field, and sliders show where they end', () => {
+  const kit = 'ui/kit.module.css';
+  for (const [file, cls, tag] of [
+    [kit, 'input', 'input'],
+    [kit, 'selectTrigger', 'button'],
+    ['features/appearance/appearance.module.css', 'fontTrigger', 'button'],
+    ['features/appearance/appearance.module.css', 'search', 'input'],
+    ['features/txt/txt.module.css', 'regex', 'textarea'],
+    ['features/settings/settings.module.css', 'textarea', 'textarea'],
+    ['features/reader/GoToPosition.module.css', 'input', 'input'],
+    ['features/search/search.module.css', 'field', 'div'],
+  ] as const) {
+    const field = el(`<${tag} data-it class="${cls}"></${tag}>`);
+    expect(winner(load(file), field, 'border'), `${file} ${cls}`).toBe('1px solid var(--quiet-mark)');
+    expect(winner(load(file), field, 'background'), `${file} ${cls}`).toBe('var(--surface-0)');
+  }
+  expect(winner(load(kit), el('<div data-it class="track"></div>'), 'background')).toBe('var(--track)');
+});
+
+it('rings of controls that float over the page or a swatch lie inside them', () => {
+  for (const [file, html] of [
+    ['features/reader/JumpPill.module.css', '<button data-it class="back" data-is="focus-visible">'],
+    ['features/reader/JumpPill.module.css', '<button data-it class="dismiss" data-is="focus-visible">'],
+    ['features/autoscroll/AutoScrollPill.module.css', '<button data-it class="button" data-is="focus-visible">'],
+    ['features/reader-parts/ImageViewer.module.css', '<div class="toolbar"><button data-it data-is="focus-visible">'],
+    ['features/appearance/appearance.module.css', '<button data-it class="themeMore" data-is="focus-visible">'],
+    ['ui/kit.module.css', '<div data-it class="popup menuPopup" data-is="focus-visible">'],
+  ] as const)
+    expect(winner(load(file), el(html), 'outline-offset'), html).toBe('calc(var(--focus-ring) * -1)');
+});
+
 it('selected text has the colours of the theme', () => {
   expect(load('style.css')).toMatch(/(?:^|\n)::selection \{\s*background: var\(--accent\);\s*color: var\(--accent-ink\);/);
 });
