@@ -281,6 +281,18 @@ it('does not go to the highlight later when its book did not open', async () => 
   expect(takeNoteVisit(books[1]!.id)).toBeNull();
 });
 
+it('makes no highlight of a note card that is still empty when it quits', async () => {
+  const add = vi.spyOn(noteStore, 'add').mockResolvedValue(noteRow('1'));
+  await start();
+  const { bookId, anchor, quote, prefix, suffix, color } = noteRow('1');
+  await noteEditor.open({ add: { bookId, anchor, quote, prefix, suffix, color, note: null } });
+  await act(async () => ipc.listeners.get('app://close-requested')!(null));
+  await settle();
+  expect(ipc.invoke).toHaveBeenCalledWith('app_quit', {});
+  expect(add).not.toHaveBeenCalled();
+  noteEditor.discard();
+});
+
 it('saves the note that is being written before it quits, and stays once when that fails', async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   const quits = () => ipc.invoke.mock.calls.filter(([n]) => n === 'app_quit').length;

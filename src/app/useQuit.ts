@@ -60,7 +60,8 @@ export function useQuit(
     const failed = (e: unknown) => console.warn('Position flush failed', e);
     await Promise.all([
       settleWithin(PLACE_MS, [saveRef.current?.().catch(failed), flushSettings().catch(failed)]),
-      settleWithin(NOTES_MS, [noteEditor.save(), noteStore.settled()]),
+      // A card without words is no highlight yet: only what was changed is saved.
+      settleWithin(NOTES_MS, [noteEditor.changed() ? noteEditor.save() : undefined, noteStore.settled()]),
     ]);
   }, [saveRef]);
 
