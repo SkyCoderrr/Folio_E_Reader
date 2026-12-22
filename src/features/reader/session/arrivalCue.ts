@@ -19,7 +19,7 @@ export interface Cue {
 /** How long it is there, the fading included (ArrivalTick.module.css). */
 export const CUE_MS = 2400;
 /** Between the text and the bookmark marks (ReaderSession: 18 px out, 10 px wide). */
-const OUT_PX = 7;
+const OUT_PX = 8;
 /** A jump can lead to a picture: the tick stays a tick. */
 const MAX_HEIGHT_PX = 64;
 

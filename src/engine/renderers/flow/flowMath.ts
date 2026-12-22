@@ -23,6 +23,9 @@ export function columnWidth(containerPx: number, marginXPx: number, maxLineWidth
 /** Height of the reader's top bar, which is drawn over the text while it is shown. */
 export const READER_BAR_PX = 40;
 
+/** Height of the reader's footer, drawn over the text in the same way (--reader-footer-h). */
+export const READER_FOOTER_PX = 48;
+
 /** Space kept above the target of a jump: the vertical margin, and never less than the top bar. */
 export function startInset(marginYPx: number): number {
   return Math.round(Math.max(READER_BAR_PX, marginYPx));

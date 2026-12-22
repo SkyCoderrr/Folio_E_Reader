@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   setStyle: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
   page: vi.fn(),
   edge: vi.fn(async () => undefined),
+  chapterEnd: vi.fn(async () => undefined),
   invoke: vi.fn(),
   listeners: new Map<string, () => void>(),
   saved: null as Locator | null,
@@ -92,6 +93,7 @@ vi.mock('../../engine/renderers/createRenderer', async (original) => ({
       setStyle = mocks.setStyle;
       page = mocks.page;
       goToSectionEdge = mocks.edge;
+      goToChapterEnd = mocks.chapterEnd;
       getSectionIndex = () => 1;
       getLocator = mocks.getLocator;
       on = (name: string, cb: (event: never) => void) => {
@@ -1984,6 +1986,8 @@ it('the mouse side buttons retrace jumps', async () => {
   expect(up.defaultPrevented).toBe(true);
   expect(mocks.goTo).toHaveBeenLastCalledWith(expect.objectContaining({ progress: 0.12 }));
 });
+const enter = (input: HTMLInputElement) =>
+  act(async () => void input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
 it('the footer goes to a fraction of the book in the weights the progress uses', async () => {
   await open();
   await key('KeyG', { ctrlKey: true });
@@ -1992,7 +1996,7 @@ it('the footer goes to a fraction of the book in the weights the progress uses',
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '20');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await act(async () => input.form!.requestSubmit());
+  await enter(input);
   // Sections hold 100 and 200 characters: a fifth of the book is in the first.
   expect(mocks.goTo).toHaveBeenCalledWith(expect.objectContaining({ sectionIndex: 0, progress: 0.2, snippet: '' }));
 });
@@ -2182,7 +2186,12 @@ it('a page read after a jump is kept when the reader jumps on, and Home two turn
   await relocate(chars(12_000));
   const contents = async (to: number) => {
     await key('KeyG', { ctrlKey: true });
-    await act(async () => document.querySelector<HTMLInputElement>('#reader-goto')!.form!.requestSubmit());
+    const input = document.querySelector<HTMLInputElement>('#reader-goto')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, String(to / 1000));
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await enter(input);
     await relocate(chars(to), 'goto');
   };
   await contents(30_000);
@@ -2617,4 +2626,50 @@ it('the Appearance button says that a theme is being edited, also while the pane
   await act(async () => void useSettings.getState().cancelEdit());
   expect(marked()).toBeUndefined();
   await act(async () => void useSettings.getState().deletePreset(id));
+});
+
+it('Home and End keep to the chapter of the contents, not to its file', async () => {
+  await open();
+  await relocate({ sectionIndex: 0, charOffset: 50, progress: 0.1 });
+  mocks.edge.mockClear();
+  await key('End');
+  expect(mocks.chapterEnd).toHaveBeenCalledWith({ index: 0, href: null }, { index: 1, href: null });
+  await key('Home');
+  expect(mocks.edge).toHaveBeenCalledExactlyOnceWith(0, 'start');
+});
+
+it('a tick stands beside the line of a long jump for a moment, and beside no other', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'] });
+  try {
+    mocks.rect.mockReturnValue({ left: 200, top: 100, right: 210, bottom: 120, marginLeft: 180 });
+    const tick = () => container.querySelector<HTMLElement>('[data-arrival]');
+    const wait = (ms: number) => act(async () => vi.advanceTimersByTime(ms));
+    await open();
+    await relocate(chars(12_000));
+    await relocate(chars(12_100), 'goto'); // a place in sight
+    await wait(50);
+    expect(tick()).toBeNull();
+    await relocate(chars(60_000), 'goto');
+    await wait(50);
+    expect(tick()?.style.cssText).toContain('left: 172px; top: 100px; height: 20px;');
+    await wait(2400);
+    expect(tick()).toBeNull();
+    await relocate(chars(90_000)); // reading on
+    await wait(50);
+    expect(tick()).toBeNull();
+    await key('Home');
+    await relocate({ ...chars(0), sectionIndex: 0 }, 'goto');
+    await wait(50);
+    expect(tick()).toBeNull(); // the start of a chapter is plain to see
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('the way back names its chapter', async () => {
+  await open();
+  await relocate({ sectionIndex: 0, charOffset: 12, progress: 0.12 });
+  await relocate({ sectionIndex: 1, charOffset: 9000, progress: 0.9 }, 'goto');
+  const pill = container.querySelector('[aria-label="Return to where you were"] button')!;
+  expect(pill.getAttribute('title')).toContain('First chapter (Alt+');
 });

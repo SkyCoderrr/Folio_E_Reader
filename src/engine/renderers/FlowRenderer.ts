@@ -25,13 +25,13 @@ import {
   type LocatorBridge,
   type Placement,
 } from './flow/flowAnchor';
-import { clamp, pageStep, ScrollVelocity, startInset } from './flow/flowMath';
+import { clamp, pageStep, READER_FOOTER_PX, ScrollVelocity, startInset } from './flow/flowMath';
 import { FlowSlots, type AnchorStats } from './flow/flowSlots';
 import type { SectionFrame } from './flow/sectionFrame';
-import { rangeTop, targetTop } from './flow/sectionText';
+import { positionBox, rangeTop, targetTop } from './flow/sectionText';
 import { mountBudget, selectWindow } from './flow/slotWindow';
 import { resolveLink } from './rendererParts';
-import { edgeTarget, firstOf, type ChapterEdge } from './chapterEdge';
+import { edgeTarget, firstOf, lastBefore, type ChapterEdge } from './chapterEdge';
 import type {
   GoToTarget,
   RelocateReason,
@@ -396,8 +396,9 @@ export class FlowRenderer implements Renderer {
     }, reason);
   }
   /**
-   * The end of a chapter: its last line at the bottom of the view. `end` is where the next one
-   * starts. A chapter that fits the view is shown from its start, never with more above it.
+   * The end of a chapter: its last line at the bottom of the view, clear of the footer. `end` is
+   * where the next one starts. A chapter that fits the view is shown from its start, never with
+   * more above it.
    */
   async goToChapterEnd(start: ChapterEdge, end: ChapterEdge): Promise<void> {
     const index = end.href ? end.index : end.index - 1;
@@ -408,8 +409,11 @@ export class FlowRenderer implements Renderer {
       const f = slots.frameAt(index);
       if (!f) return null;
       const next = edgeTarget(this.#book, end, f);
-      const bottom = layout.contentTop(index) + (next ? (targetTop(next) ?? 0) : layout.contentHeight(index));
-      const y = bottom - scroller.clientHeight;
+      const last = next && lastBefore(f, next).map((at) => ('nodeType' in at ? at.getBoundingClientRect() : positionBox(at))?.bottom ?? 0);
+      const bottom = last
+        ? Math.max(targetTop(next) ?? 0, Math.max(0, ...last) + READER_FOOTER_PX)
+        : layout.contentHeight(index) + READER_FOOTER_PX;
+      const y = layout.contentTop(index) + bottom - scroller.clientHeight;
       const first = slots.frameAt(start.index);
       if (!first?.doc) return { y, range: null }; // it starts sections before
       const own = edgeTarget(this.#book, start, first);

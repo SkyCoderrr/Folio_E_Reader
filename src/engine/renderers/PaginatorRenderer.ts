@@ -235,13 +235,10 @@ export class PaginatorRenderer implements Renderer {
     }
     await this.#navigate(r.index, (f) => {
       const t = f.doc && r.anchor ? r.anchor(f.doc) : null;
-      if (!t || !f.doc) return { column: 0, range: null };
-      const range = 'nodeType' in t ? f.doc.createRange() : t;
-      if ('nodeType' in t) {
-        range.selectNodeContents(t);
-        range.collapse(true);
-      }
-      return { column: columnOfTarget(t, this.#g()) ?? 0, range };
+      if (!t) return { column: 0, range: null };
+      // An empty anchor can be left behind at the foot of the page before its heading.
+      const range = firstOf(f, t);
+      return { column: columnOfTarget(range ?? t, this.#g()) ?? 0, range };
     });
   }
 
