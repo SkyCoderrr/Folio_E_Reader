@@ -471,6 +471,7 @@ describe('closing while notes are written', () => {
       t.textContent!.startsWith('What you removed'),
     )!;
     await act(async () => warning.querySelector<HTMLElement>('[data-action]')!.click());
+    await pass(500); // React shows the messages leaving at the end of the first
     await pass(500);
     expect(noteStore.get('1')).toMatchObject({ id: '9' });
     expect(document.querySelectorAll('[data-sonner-toast]')).toHaveLength(0);
