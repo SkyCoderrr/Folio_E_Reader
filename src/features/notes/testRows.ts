@@ -1,4 +1,4 @@
-import type { Annotation } from '@contract/types';
+import type { Annotation, AnnotationAddArgs } from '@contract/types';
 
 /** An annotation for tests. */
 export const noteRow = (id: string, more: Partial<Annotation> = {}): Annotation => ({
@@ -20,4 +20,23 @@ export const noteRow = (id: string, more: Partial<Annotation> = {}): Annotation 
   createdAt: Number(id),
   updatedAt: Number(id),
   ...more,
+});
+
+/** What it was, or would be, made from. */
+export const addArgs = ({
+  bookId,
+  anchor,
+  quote,
+  prefix,
+  suffix,
+  color,
+  note,
+}: Annotation): AnnotationAddArgs => ({
+  bookId,
+  anchor,
+  quote,
+  prefix,
+  suffix,
+  color,
+  note,
 });

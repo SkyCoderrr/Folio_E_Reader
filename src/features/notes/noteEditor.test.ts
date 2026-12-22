@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { noteEditor } from './noteEditor';
-import { noteRow } from './testRows';
+import { addArgs, noteRow } from './testRows';
 
 const { store, toast } = vi.hoisted(() => {
   const listeners: ((change: unknown) => void)[] = [];
@@ -17,7 +17,7 @@ const { store, toast } = vi.hoisted(() => {
 vi.mock('./noteStore', () => ({ noteStore: store }));
 vi.mock('sonner', () => ({ toast }));
 const tell = (change: unknown) => store.listeners.forEach((fn) => fn(change));
-const { id: _id, createdAt: _c, updatedAt: _u, ...add } = noteRow('1');
+const add = addArgs(noteRow('1'));
 const dbError = { code: 'DB_ERROR', message: '' };
 
 beforeEach(() => {

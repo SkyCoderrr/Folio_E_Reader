@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { noteStore, removeWithUndo, type NoteChange } from './noteStore';
-import { noteRow } from './testRows';
+import { addArgs, noteRow } from './testRows';
 
 const { ipc, toast } = vi.hoisted(() => ({
   ipc: {
@@ -84,8 +84,7 @@ describe('writing highlights and notes', () => {
     ipc.annotationAdd.mockResolvedValue({ ...row, id: '9' });
     action.onClick();
     await noteStore.settled();
-    const { id: _id, updatedAt: _at, ...own } = row;
-    expect(ipc.annotationAdd).toHaveBeenCalledWith(own);
+    expect(ipc.annotationAdd).toHaveBeenCalledWith({ ...addArgs(row), createdAt: row.createdAt });
     expect(news.at(-1)).toEqual({ kind: 'put', row: { ...row, id: '9' }, was: '1' });
   });
   it('says when it could not be removed, and leaves it', async () => {
