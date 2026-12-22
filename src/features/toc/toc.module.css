@@ -269,9 +269,16 @@
 .bmRow:focus-within .bmDelete {
   opacity: 1;
 }
+/* The delete button takes the place of the percentage; it would cover it only in part. */
+.bmRow:focus-within .bmPct {
+  visibility: hidden;
+}
 @media (hover: hover) and (pointer: fine) {
   .bmRow:hover .bmDelete {
     opacity: 1;
+  }
+  .bmRow:hover .bmPct {
+    visibility: hidden;
   }
   .bmRow:hover .bmMain {
     background: var(--hover-tint);
@@ -280,6 +287,10 @@
 @media (hover: none) {
   .bmDelete {
     opacity: 1;
+  }
+  .bmRow .bmPct {
+    visibility: visible;
+    margin-inline-end: 28px;
   }
 }
 
