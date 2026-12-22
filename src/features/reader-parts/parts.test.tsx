@@ -32,6 +32,8 @@ beforeEach(() => {
   const box = document.createElement('div');
   home = document.createElement('div');
   home.tabIndex = -1;
+  // A chapter that failed to load, perhaps off screen, has a button in the text.
+  home.append(document.createElement('button'));
   document.body.append(box, home);
   root = createRoot(box);
 });
@@ -293,6 +295,25 @@ describe('reader context menu', () => {
     expect(bookPress()).toBe(true);
     await key('Escape');
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe.each(['link', 'menu', 'picture'])('closing the %s', (what) => {
+  it('focuses the text itself, not a control in it', async () => {
+    const ui = (on: boolean) => {
+      const common = { onClose: vi.fn(), focusHome: () => home };
+      if (what === 'link')
+        return <ExternalLinkDialog url={on ? 'https://a.b/' : null} onOpen={vi.fn()} {...common} />;
+      if (what === 'picture')
+        return <ImageViewer image={on ? { src: 'data:,', alt: '' } : null} {...common} />;
+      const at = { x: 5, y: 5, sectionIndex: 0, charOffset: 0, selection: '', searchText: '', image: null, link: null };
+      return <ReaderContextMenu at={on ? at : null} items={[{ label: 'One', onSelect: vi.fn() }]} {...common} />;
+    };
+    await show(ui(true));
+    expect(home.contains(document.activeElement)).toBe(false);
+    await show(ui(false));
+    await wait(300);
+    expect(document.activeElement).toBe(home);
   });
 });
 

@@ -1,5 +1,6 @@
 import type { EpubSectionChars } from '@contract/types';
 import type { BookSource } from './BookSource';
+import { readSection } from './readSection';
 import { buildSectionText } from '../renderers/flow/sectionText';
 import { planTocAnchors, readTocOffsets } from '../../features/toc/tocOffsets';
 
@@ -16,7 +17,7 @@ export async function measureEpubSections(
   const anchors = planTocAnchors(source, source.toc);
   // Let the mounted text paint first, then bound each batch so input/scrolling can run.
   let nextYield = performance.now();
-  for (const [i, section] of source.sections.entries()) {
+  for (let i = 0; i < source.sections.length; i++) {
     if (cancelled()) return null;
     if (sectionChars[i] !== null) continue;
     if (performance.now() >= nextYield) {
@@ -25,7 +26,7 @@ export async function measureEpubSections(
       nextYield = performance.now() + 8;
     }
     try {
-      const doc = await section.createDocument();
+      const doc = await readSection(source, i);
       if (cancelled()) return null;
       const text = buildSectionText(doc);
       sectionChars[i] = text.total;

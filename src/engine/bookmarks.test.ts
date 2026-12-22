@@ -10,3 +10,12 @@ it('sorts bookmarks by book position, not creation time', () => {
   expect(sortBookmarks(rows).map((r) => r.id)).toEqual(['c', 'b', 'd', 'a']);
   expect(rows[0]!.id).toBe('a');
 });
+
+it('a picture comes before the text below it, whichever was marked first', () => {
+  const rows = [
+    { ...bm('text', 1, 40, 1), locator: { sectionIndex: 1, charOffset: 40, cfi: 'epubcfi(/6/4!/4/12/1:0)' } },
+    { ...bm('second', 1, 40, 2), locator: { sectionIndex: 1, charOffset: 40, cfi: 'epubcfi(/6/4!/4/8)' } },
+    { ...bm('first', 1, 40, 3), locator: { sectionIndex: 1, charOffset: 40, cfi: 'epubcfi(/6/4!/4/4)' } },
+  ] as Bookmark[];
+  expect(sortBookmarks(rows).map((r) => r.id)).toEqual(['first', 'second', 'text']);
+});

@@ -26,7 +26,8 @@ vi.mock('../../../engine/book/epubSource', () => ({
 const at = (n: number): Locator => ({
   sectionIndex: 0, charOffset: n, globalCharOffset: n, cfi: null, progress: n / 200_000, snippet: 'Alice was',
 });
-vi.mock('../../../engine/renderers/createRenderer', () => ({
+vi.mock('../../../engine/renderers/createRenderer', async (original) => ({
+  ...(await original<typeof import('../../../engine/renderers/createRenderer')>()),
   createRenderer: () => ({
     // Everything the session asks of a renderer besides its place and size does nothing here.
     renderer: new Proxy(

@@ -4,7 +4,7 @@
  * attributes, styles, ids, remote images) ever reaches the app document.
  */
 import type { BookSource } from '../../engine/book/BookSource';
-import { readSection } from '../../engine/search/bookSearch';
+import { readSection } from '../../engine/book/readSection';
 
 export type NoteNode = string | NoteElement;
 export interface NoteElement {

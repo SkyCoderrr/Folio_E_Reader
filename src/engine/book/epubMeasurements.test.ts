@@ -55,3 +55,16 @@ it('yields before reading and between batches so the mounted reader can paint an
     vi.useRealTimers();
   }
 });
+
+it('measures broken XHTML as the reader shows it, not as the parser error page', async () => {
+  const broken = '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>one<br></p><p id="x">end</p></body></html>';
+  let type: DOMParserSupportedType = 'application/xhtml+xml';
+  const book = source(vi.fn(async () => new DOMParser().parseFromString(broken, type)));
+  const unload = vi.fn();
+  // Loading a section is what makes foliate fall back to HTML.
+  Object.assign(book.sections[1]!, { load: async () => ((type = 'text/html'), 'blob:x'), unload });
+  const result = await measureEpubSections(book, cached, vi.fn(), () => false);
+  expect(result?.sectionChars).toEqual([7, 6]);
+  expect(result?.tocFragmentOffsets['two#x']).toBe(3);
+  expect(unload).toHaveBeenCalledOnce();
+});

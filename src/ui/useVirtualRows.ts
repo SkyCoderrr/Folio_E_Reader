@@ -15,7 +15,7 @@ export function useWidth(ref: RefObject<HTMLElement | null>, mounted: boolean): 
   return width;
 }
 
-/** Rows kept on each side of the view, so a quick scroll does not show gaps. */
+/** Rows kept on each side of the view, so a quick scroll does not show gaps: enough for book rows. */
 const OVERSCAN = 4;
 const FALLBACK_HEIGHT = 800; // no layout (tests)
 
@@ -28,10 +28,11 @@ export function useVirtualRows(
   list: RefObject<HTMLElement | null>,
   rows: number,
   stride: number,
+  overscan = OVERSCAN,
 ): [first: number, end: number] {
   const [range, setRange] = useState<[number, number]>([
     0,
-    Math.ceil(FALLBACK_HEIGHT / stride) + OVERSCAN,
+    Math.ceil(FALLBACK_HEIGHT / stride) + overscan,
   ]);
   useEffect(() => {
     const box = scroller.current;
@@ -40,8 +41,8 @@ export function useVirtualRows(
     const measure = () => {
       const above = box.getBoundingClientRect().top - el.getBoundingClientRect().top;
       const height = box.clientHeight || FALLBACK_HEIGHT;
-      const first = Math.max(0, Math.floor(above / stride) - OVERSCAN);
-      const end = Math.max(first, Math.ceil((above + height) / stride) + OVERSCAN);
+      const first = Math.max(0, Math.floor(above / stride) - overscan);
+      const end = Math.max(first, Math.ceil((above + height) / stride) + overscan);
       setRange((r) => (r[0] === first && r[1] === end ? r : [first, end]));
     };
     measure();
@@ -53,7 +54,7 @@ export function useVirtualRows(
       box.removeEventListener('scroll', measure);
       observer.disconnect();
     };
-  }, [scroller, list, rows, stride]);
+  }, [scroller, list, rows, stride, overscan]);
   const first = Math.min(range[0], Math.max(0, rows - 1));
   return [first, Math.min(rows, Math.max(first + 1, range[1]))];
 }

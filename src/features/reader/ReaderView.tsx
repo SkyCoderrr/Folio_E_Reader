@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from 'react';
 import type { BookOpenResult, BookRecord } from '@contract/types';
-import { ALargeSmall, Bookmark } from 'lucide-react';
+import { ALargeSmall, Bookmark, Search } from 'lucide-react';
 import { useSettings } from '../../state/settingsStore';
 import { TxtSettingsDialogs } from '../txt/TxtSettingsDialogs';
 import { prepareTxtPreferences } from '../txt/txtSettings';
@@ -25,11 +25,13 @@ import { footerReadout } from './footerReadout';
 import { EndOfBook } from './EndOfBook';
 import { JumpPill } from './JumpPill';
 import { FailedStatus, OpeningStatus } from './ReaderStatus';
+import { SearchTab } from './SearchTab';
+import { useBookParts } from './useBookParts';
 import { useSlow } from './useSlow';
 import chromeStyles from './ReaderChrome.module.css';
 import { chapterTicks } from './session/places';
 import { NO_TIME_LEFT } from './session/timeLeft';
-import { ReaderSession, type ReaderState } from './session/ReaderSession';
+import { ReaderSession, type ReaderSessionCallbacks, type ReaderState } from './session/ReaderSession';
 
 interface Props {
   book: BookRecord;
@@ -65,6 +67,7 @@ function useReaderSession(
   saveRef: RefObject<(() => Promise<void>) | null>,
   openedData: BookOpenResult | undefined,
   attempt: number,
+  onSection: RefObject<ReaderSessionCallbacks['onSection']>,
 ): [ReaderSession | null, ReaderState | null] {
   const [session, setSession] = useState<ReaderSession | null>(null);
   const backRef = useRef(onBack);
@@ -72,7 +75,10 @@ function useReaderSession(
     backRef.current = onBack;
   });
   useEffect(() => {
-    const s = new ReaderSession(book, host.current!, { onBack: () => backRef.current() }, openedData);
+    const s = new ReaderSession(book, host.current!, {
+      onBack: () => backRef.current(),
+      onSection: (event, source) => onSection.current?.(event, source),
+    }, openedData);
     s.start();
     setSession(s);
     // Quitting and the tray leave the book as well: bounded, and never held up by a failed write.
@@ -81,7 +87,7 @@ function useReaderSession(
       if (saveRef.current === s.leave) saveRef.current = null;
       s.dispose();
     };
-  }, [book, host, saveRef, openedData, attempt]);
+  }, [book, host, saveRef, openedData, attempt, onSection]);
   useEffect(() => session?.setSuspended(suspended), [session, suspended]);
   const state = useSyncExternalStore(session?.subscribe ?? noSubscribe, () => session?.getState() ?? null);
   return [session, state];
@@ -90,7 +96,13 @@ function useReaderSession(
 export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettings, suspended = false }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
-  const [session, state] = useReaderSession(book, host, onBack, suspended, saveRef, openedData, attempt);
+  const onSection = useRef<ReaderSessionCallbacks['onSection']>(undefined);
+  const [session, state] = useReaderSession(book, host, onBack, suspended, saveRef, openedData, attempt, onSection);
+  const focusHome = useCallback(() => host.current, []);
+  const parts = useBookParts(session, state?.bookmarked ?? false, focusHome);
+  useEffect(() => {
+    onSection.current = parts.attach;
+  }, [parts.attach]);
   const chromeDelay = useSettings((s) => s.settings.chrome.autoHideDelayMs);
   const footerProgress = useSettings((s) => s.settings.chrome.footerProgress);
   const cursorDelay = useSettings((s) => s.settings.cursor.autoHideDelayMs);
@@ -184,6 +196,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
             { label: 'Appearance', shortcut: sc('appearance.toggle'), onSelect: () => session.toggleAppearance(false) },
             { label: 'Contents', shortcut: sc('toc.toggle'), onSelect: () => session.showSidebar('contents', false, true) },
             { label: 'Bookmarks', shortcut: sc('bookmarks.show'), onSelect: () => session.showSidebar('bookmarks', false) },
+            { label: 'Search in book', shortcut: sc('search.open'), onSelect: () => session.openSearch(false) },
             { label: bookmarked ? 'Remove bookmark' : 'Add bookmark', shortcut: sc('bookmark.toggle'), onSelect: session.toggleBookmark },
             { label: 'Go to position…', shortcut: sc('position.goto'), onSelect: () => session.setGoto(true) },
             ...(canGoBack !== null
@@ -193,11 +206,16 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
               ? [{ label: `Forward to ${bookPercent(canGoForward)}`, shortcut: sc('history.forward'), onSelect: () => session.stepHistory('forward') }]
               : []),
             { type: 'separator' as const },
-            {
-              label: flowSetting === 'scroll' ? 'Paged' : 'Scroll',
-              shortcut: sc('layout.toggleFlow'),
-              onSelect: () => session.setFlow(flowSetting === 'scroll' ? 'paged' : 'scroll'),
-            },
+            // Two pages have one way to be read; the Layout popover says so.
+            ...(pagesSetting === 2
+              ? []
+              : [
+                  {
+                    label: flowSetting === 'scroll' ? 'Paged' : 'Scroll',
+                    shortcut: sc('layout.toggleFlow'),
+                    onSelect: () => session.setFlow(flowSetting === 'scroll' ? 'paged' : 'scroll'),
+                  },
+                ]),
             {
               label: pagesSetting === 2 ? 'One page' : 'Two pages',
               shortcut: sc('layout.togglePages'),
@@ -226,9 +244,20 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
     [session, bookmarks, toc, spans, labels],
   );
   const sidebarOpen = state?.sidebar.open ?? false;
+  const sidebarTab = state?.sidebar.tab;
+  const searchOpen = sidebarOpen && sidebarTab === 'search';
+  const search = state?.search ?? null;
+  const searchField = state?.sidebar.field ?? 0;
+  const searchTab = useMemo(
+    () =>
+      session && search ? (
+        <SearchTab search={search} onOpen={session.openHit} onClose={session.closeSearch} focusStamp={searchField} />
+      ) : null,
+    [session, search, searchField],
+  );
   const appearanceOpen = state?.appearance.open ?? false;
   const sidebarToggle = useMemo(
-    () => (session ? { open: sidebarOpen, onToggle: () => session.showSidebar('contents', false, true) } : undefined),
+    () => (session ? { open: sidebarOpen, onToggle: session.toggleSidebar } : undefined),
     [session, sidebarOpen],
   );
   const bookTitle = state?.title ?? book.title;
@@ -237,7 +266,15 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   const actions = useMemo(
     () => (
       <>
-        {/* The search button goes here, first in the row (action 'search.open'). */}
+        <IconButton
+          label="Search in book"
+          action="search.open"
+          disabled={!ready}
+          aria-pressed={searchOpen}
+          onClick={() => session?.toggleSearch()}
+        >
+          <Search size={20} strokeWidth={1.5} aria-hidden />
+        </IconButton>
         <IconButton
           label={bookmarked ? 'Remove bookmark' : 'Add bookmark'}
           action="bookmark.toggle"
@@ -257,7 +294,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
         </IconButton>
       </>
     ),
-    [session, ready, bookmarked],
+    [session, ready, bookmarked, searchOpen],
   );
   const leading = useMemo(
     () => (
@@ -270,7 +307,6 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
 
   const position = state?.position ?? null;
   // Stable chrome callbacks and footer, so a position or stats update does not rebuild the bar (#1).
-  const focusHome = useCallback(() => host.current, []);
   const onSurfacePress = useCallback(() => session?.closePanelsOnPress() ?? false, [session]);
   const estimates = state?.estimates;
   const progress = position?.progress;
@@ -298,7 +334,8 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   // Saved percent and section label remain visible while a cold cache is measured.
   const readout = !state ? null : footerReadout(footerProgress, state.ordinal, position?.progress)
     ?? (state.measuring && footerProgress !== 'off' ? 'Preparing chapters…' : null);
-  const mountShift = shiftStyle(winW, sidebarOpen && sidebarModeFor(winW) === 'push', appearanceOpen);
+  const sidebarMode = sidebarModeFor(winW, searchOpen && !appearanceOpen);
+  const mountShift = shiftStyle(winW, sidebarOpen && sidebarMode === 'push', appearanceOpen);
   return (
     <ReaderChrome
       autoHideDelayMs={chromeDelay}
@@ -307,7 +344,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
       pinned={pinned}
       focusHome={focusHome}
       onSurfacePress={onSurfacePress}
-      menuOpen={appearanceOpen || sidebarOpen || txtMode !== null || gotoOpen || opening || !!failed}
+      menuOpen={appearanceOpen || sidebarOpen || txtMode !== null || gotoOpen || opening || !!failed || parts.covers}
       sidebar={sidebarToggle}
       actions={actions}
       layout={layout}
@@ -355,11 +392,12 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
       {session && state && (
         <TocSidebar
           open={sidebarOpen}
-          mode={sidebarModeFor(winW)}
+          mode={sidebarMode}
           animate={state.sidebar.animate}
           focusStamp={state.sidebar.focus}
           tab={state.sidebar.tab}
           onTabChange={session.setSidebarTab}
+          search={searchTab}
           toc={state.toc}
           spans={state.spans}
           reading={state.reading}
@@ -387,6 +425,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
         instant={state?.appearance.byKey ?? false}
         onClose={() => session?.closeAppearance()}
       />
+      {parts.element}
       {state?.end && session && (
         <EndOfBook
           book={book}

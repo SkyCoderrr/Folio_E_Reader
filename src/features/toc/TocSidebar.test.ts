@@ -161,3 +161,68 @@ it('fragments: the measured entry is current; while measuring no row is current 
   expect(rowState()).toEqual(['unread', 'read', 'unread', 'current', 'unread']);
   expect(host.querySelector('[aria-current="true"] [title="Progress in this chapter"]')?.textContent).toBe('33%');
 });
+
+// ── long contents lists ──
+const book3000 = (): { toc: TocItem[]; tocBook: TocBookInfo } => ({
+  toc: Array.from({ length: 3000 }, (_, i) => ({ label: `C${i}`, href: `s${i}` })),
+  tocBook: { resolve: (h) => Number(h.slice(1)), weights: Array(3000).fill(100), chapterKey: (s) => `s:${s}#` },
+});
+const press = (key: string) =>
+  act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })));
+
+it('a list of 3,000 chapters draws only the rows near the view, and always the current one', () => {
+  const into = vi.fn();
+  Element.prototype.scrollIntoView = into;
+  try {
+    const { toc: t, tocBook } = book3000();
+    render({ toc: t, tocBook, currentHref: null, position: { sectionIndex: 2000, progress: 0.667 } });
+    const rows = [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')];
+    expect(rows.length).toBeLessThan(100);
+    const current = host.querySelector<HTMLElement>('[aria-current="true"]')!;
+    expect(current.textContent).toMatch(/^C2000/);
+    expect(current.style.top).toBe(`${2000 * 33}px`);
+    expect(host.querySelector<HTMLElement>('[role="tree"]')!.style.height).toBe(`${3000 * 33}px`);
+    // Centred, and a screen reader hears where it is in the whole list.
+    expect(into.mock.contexts).toContain(current);
+    expect([current.getAttribute('aria-posinset'), current.getAttribute('aria-setsize')]).toEqual(['2001', '3000']);
+  } finally {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  }
+});
+
+it('the keys reach every row of a long list, and scrolling away does not lose the focus', () => {
+  const { toc: t, tocBook } = book3000();
+  const p = render({ toc: t, tocBook, currentHref: null, position: { sectionIndex: 0, progress: 0 } });
+  act(() => host.querySelector<HTMLElement>('[aria-current="true"]')!.focus());
+  press('End');
+  expect(document.activeElement?.textContent).toBe('C2999');
+  press('ArrowUp');
+  expect(document.activeElement?.textContent).toBe('C2998');
+  // The view is still at the top here (no layout): the focused row is far outside of it.
+  act(() => void host.querySelector('[role="tabpanel"]')!.dispatchEvent(new Event('scroll')));
+  expect(document.activeElement?.textContent).toBe('C2998');
+  press('Enter');
+  expect(p.onNavigate).toHaveBeenCalledWith('s2998');
+  press('Home');
+  expect(document.activeElement?.textContent).toMatch(/^C0/);
+});
+
+it('says how many siblings a row has, level by level', () => {
+  render({ currentHref: null });
+  expect([...host.querySelectorAll('[role="treeitem"]')].map((e) => [e.getAttribute('aria-posinset'), e.getAttribute('aria-setsize')]))
+    .toEqual([['1', '2'], ['1', '1'], ['2', '2']]);
+});
+
+it('the arrows go along the tabs, Search included where there is one', () => {
+  const tabs = () => [...host.querySelectorAll('[role="tab"]')].map((e) => e.textContent);
+  render();
+  expect(tabs()).toEqual(['Contents', 'Bookmarks']);
+  const p = render({ tab: 'search', search: createElement('p', null, 'results') });
+  expect(tabs()).toEqual(['Contents', 'Bookmarks', 'Search']);
+  expect(host.querySelector('[role="tabpanel"]')?.textContent).toBe('results');
+  act(() => document.getElementById('toc-tab-search')!.focus());
+  press('ArrowRight');
+  expect(p.onTabChange).toHaveBeenLastCalledWith('contents', true);
+  press('ArrowLeft');
+  expect(p.onTabChange).toHaveBeenLastCalledWith('bookmarks', true);
+});

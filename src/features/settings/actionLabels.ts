@@ -24,7 +24,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   'autoscroll.toggle': 'Start or stop auto-scroll',
   'book.close': 'Back to library',
   dismiss: 'Close panel or menu',
-  'search.open': 'Find in book',
+  'search.open': 'Search in book',
   'history.back': 'Back to previous place',
   'history.forward': 'Forward to next place',
   'position.goto': 'Go to position',

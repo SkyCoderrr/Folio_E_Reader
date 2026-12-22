@@ -5,6 +5,15 @@ import type { ScrollRenderer } from '../../engine/renderers/createRenderer';
 const TOP_PX = 64;
 const BOTTOM_PX = 56;
 
+/** The match can be read where it is: there is nothing to go to. */
+export function hitInView(renderer: ScrollRenderer, hit: SearchHit, surface: Element): boolean {
+  const rect = renderer.getLocatorRect(hit.locator);
+  if (!rect) return false;
+  if (renderer.kind !== 'continuous') return true;
+  const box = surface.getBoundingClientRect();
+  return rect.top >= box.top + TOP_PX && rect.bottom <= box.bottom - BOTTOM_PX;
+}
+
 /**
  * Brings a match into view. One that can already be read stays where it is; in scroll flow the
  * others land a quarter down the page, clear of the title bar and with the lines before them.
@@ -14,18 +23,11 @@ export async function showHit(
   hit: SearchHit,
   surface: Element,
 ): Promise<void> {
-  const rect = renderer.getLocatorRect(hit.locator);
-  const box = surface.getBoundingClientRect();
-  if (
-    rect &&
-    (renderer.kind !== 'continuous' ||
-      (rect.top >= box.top + TOP_PX && rect.bottom <= box.bottom - BOTTOM_PX))
-  )
-    return;
+  if (hitInView(renderer, hit, surface)) return;
   await renderer.goTo(hit.locator);
   if (renderer.kind !== 'continuous') return;
   // Only when it did land at the top: not at the end of the book, nor after a newer jump.
   const top = renderer.getLocatorRect(hit.locator)?.top;
-  if (top !== undefined && top < box.top + TOP_PX)
+  if (top !== undefined && top < surface.getBoundingClientRect().top + TOP_PX)
     renderer.scrollBy(-renderer.getViewportHeight() / 4);
 }

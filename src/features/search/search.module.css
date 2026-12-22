@@ -102,10 +102,13 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  /* bottom: clear the 28 px reader footer that overlays the sidebar's foot */
-  padding-block-end: calc(28px + var(--space-3));
+  /* bottom: clear the reader footer that overlays the sidebar's foot */
+  padding-block-end: calc(var(--reader-footer-h, 0px) + var(--space-3));
   /* a row brought into view clears the group heading above and the footer below */
-  scroll-padding-block: 36px 40px;
+  scroll-padding-block: 36px calc(var(--reader-footer-h, 0px) + var(--space-3));
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--chrome-text-2, var(--text-2)) 30%, transparent)
+    transparent;
 }
 .groupHead {
   position: sticky;
@@ -198,6 +201,7 @@
 }
 .empty p {
   margin: 0;
+  text-wrap: balance; /* no single word on the last line */
 }
 .empty .emptyTitle {
   margin-block-end: var(--space-1);

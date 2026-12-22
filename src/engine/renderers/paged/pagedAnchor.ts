@@ -1,9 +1,9 @@
 /**
- * Reading position in paged flow (ADR-004, ADR-005). The locator is the first visible character of
- * the view: the top of its left page (column) (PRD §9.4). A target character is shown by moving
+ * Reading position in paged flow (ADR-004, ADR-005). The locator is the first visible character or
+ * picture of the view: the top of its left page (column) (PRD §9.4). A target character is shown by moving
  * the strip so that its column is the left page.
  */
-import { caretAt, rangeAtOffset, type SectionText } from '../flow/sectionText';
+import { caretAt, mediaOf, rangeAtOffset, rangeBefore, sideOf, type SectionText } from '../flow/sectionText';
 import { columnOfBox, columnOfX, pagedKey, type PagedGeometry } from './pagedMath';
 
 const TEXT_NODE = 3;
@@ -63,10 +63,35 @@ export function columnOfTarget(target: Range | Element, g: Pick<PagedGeometry, '
 }
 
 /**
+ * What column `col` starts with. A page that shows a picture first is at that picture, as in scroll
+ * flow: its text, if it has any, is further down or on a later page, and would name another place.
+ */
+export function firstVisibleInColumn(
+  doc: Document,
+  t: SectionText,
+  col: number,
+  g: PagedGeometry,
+  lineH: number,
+  emPx: number,
+): Range {
+  const text = firstTextInColumn(doc, t, col, g, lineH, emPx);
+  const at = rangePoint(text);
+  const here = at !== null && columnOfX(at.x, g) === col;
+  const textY = here ? at.y : Infinity;
+  // Text at the very top; before the first text of the section even a small ornament counts.
+  if (textY <= 1.5 * lineH && col > 0) return text;
+  const picture = mediaOf(doc).find((el) => {
+    const p = elementPoint(el);
+    return columnOfBox({ left: p.x, right: p.right }, g) === col && (p.y < textY || (here && sideOf(text, el) < 0));
+  });
+  return picture ? rangeBefore(picture) : text;
+}
+
+/**
  * First visible character of column `col`: caret hit-test at its top (cheap, exact); bisection on
  * the column key otherwise (image, blank column top, short last page).
  */
-export function firstVisibleInColumn(
+function firstTextInColumn(
   doc: Document,
   t: SectionText,
   col: number,

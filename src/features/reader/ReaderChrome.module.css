@@ -252,7 +252,19 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
-  min-width: 220px;
+  width: max-content;
+  min-width: 248px;
+  max-width: 100%;
+  padding: var(--space-2); /* with the popup's own: text sits as far in as in the menus */
+}
+/* The controls set the width, the explanation wraps within it. */
+.layoutHint {
+  width: 0;
+  min-width: 100%;
+  margin: 0 0 var(--space-2);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
 }
 .layoutHead {
   display: flex;
