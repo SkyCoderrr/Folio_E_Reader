@@ -1,11 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { chapterDefaults, chapterPreviewDebouncer, prepareTxtPreferences } from './txtSettings';
+import { chapterPreviewDebouncer, prepareTxtPreferences } from './txtSettings';
 import { invoke } from '../../ipc/commands';
 import { useSettings } from '../../state/settingsStore';
 vi.mock('../../ipc/commands', async (original) => ({
   ...(await original<typeof import('../../ipc/commands')>()),
   invoke: vi.fn(),
 }));
+const chapterDefaults = { chapterRegex: null, headingMaxChars: null, paragraphMode: null };
 const REGEX_COPY = 'The chapter pattern is not valid.'; // #10: user copy, not the message
 afterEach(() => {
   vi.useRealTimers();
@@ -55,7 +56,7 @@ it('discards responses from an older preview and reports current errors', async 
   expect(publish).toHaveBeenLastCalledWith({ state: 'loading' });
   vi.mocked(invoke).mockRejectedValueOnce({ code: 'TXT_REGEX_INVALID', message: 'Invalid regex' });
   await vi.advanceTimersByTimeAsync(250);
-  expect(publish).toHaveBeenLastCalledWith({ state: 'error', error: REGEX_COPY });
+  expect(publish).toHaveBeenLastCalledWith({ state: 'error', error: REGEX_COPY, invalid: true, detail: null });
   preview.cancel();
 });
 
@@ -92,6 +93,16 @@ it('keeps the last valid chapter preview visible during edits and invalid regex 
   preview.edit({ ...chapterDefaults, chapterRegex: '[' });
   expect(publish).toHaveBeenLastCalledWith({ state: 'loading', ...last });
   await vi.advanceTimersByTimeAsync(250);
-  expect(publish).toHaveBeenLastCalledWith({ state: 'error', error: REGEX_COPY, ...last });
+  expect(publish).toHaveBeenLastCalledWith({ state: 'error', error: REGEX_COPY, invalid: true, detail: null, ...last });
   preview.cancel();
+});
+
+it('asks for nothing with an empty pattern', async () => {
+  vi.useFakeTimers();
+  const publish = vi.fn();
+  const preview = chapterPreviewDebouncer('book', publish);
+  preview.edit({ ...chapterDefaults, chapterRegex: ' ' });
+  await vi.advanceTimersByTimeAsync(300);
+  expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'error', invalid: true }));
+  expect(invoke).not.toHaveBeenCalled();
 });

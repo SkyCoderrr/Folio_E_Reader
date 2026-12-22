@@ -1,42 +1,41 @@
-import clsx from 'clsx';
 import type { TxtEncoding } from '@contract/types';
-import kit from '../../ui/kit.module.css';
 import { ENCODING_LABELS } from './encodingLabels';
 import styles from './txt.module.css';
 
 const ORDER = Object.keys(ENCODING_LABELS) as Exclude<TxtEncoding, 'auto'>[];
 
-export interface EncodingMenuItemsProps {
-  current: TxtEncoding;
+export interface EncodingListProps {
+  value: TxtEncoding;
+  /** The encoding "Automatic" found; null while it is unknown. */
   detected: TxtEncoding | null;
-  onPick: (enc: TxtEncoding) => void;
+  onChange: (enc: TxtEncoding) => void;
 }
 
-/** Radio-style menu rows for a "Text Encoding" submenu (library context menu, reader menu). */
-export function EncodingMenuItems({ current, detected, onPick }: EncodingMenuItemsProps) {
-  const autoLabel =
-    detected && detected !== 'auto' ? `Auto (detected: ${ENCODING_LABELS[detected]})` : 'Auto';
-  const rows: { enc: TxtEncoding; label: string }[] = [
-    { enc: 'auto', label: autoLabel },
+/** Native radios: the arrow keys move and choose, Enter submits the form around them. */
+export function EncodingList({ value, detected, onChange }: EncodingListProps) {
+  const rows: { enc: TxtEncoding; label: string; hint?: string }[] = [
+    {
+      enc: 'auto',
+      label: 'Automatic',
+      hint: detected && detected !== 'auto' ? `Detected ${ENCODING_LABELS[detected]}` : undefined,
+    },
     ...ORDER.map((enc) => ({ enc, label: ENCODING_LABELS[enc] })),
   ];
   return (
-    <>
-      {rows.map(({ enc, label }) => (
-        <button
-          key={enc}
-          type="button"
-          role="menuitemradio"
-          aria-checked={enc === current}
-          className={clsx(kit.item, styles.encItem)}
-          onClick={() => onPick(enc)}
-        >
-          <span className={styles.check} aria-hidden="true">
-            {enc === current ? '✓' : ''}
-          </span>
+    <div role="radiogroup" aria-label="Text encoding" className={styles.list}>
+      {rows.map(({ enc, label, hint }) => (
+        <label key={enc} className={styles.option}>
+          <input
+            type="radio"
+            name="txt-encoding"
+            className={styles.radio}
+            checked={enc === value}
+            onChange={() => onChange(enc)}
+          />
           {label}
-        </button>
+          {hint ? <span className={styles.hint}>{hint}</span> : null}
+        </label>
       ))}
-    </>
+    </div>
   );
 }

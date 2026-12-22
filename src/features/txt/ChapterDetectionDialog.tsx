@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import type { TxtParagraphMode, TxtPreviewSplitResult } from '@contract/types';
 import { Button, Dialog, NumberField, Segmented } from '../../ui/kit';
 import styles from './txt.module.css';
@@ -18,165 +18,194 @@ export interface ChapterPreview {
   count?: number;
   first20?: TxtPreviewSplitResult['first20'];
   error?: string;
+  /** The pattern itself is wrong (not the file, not the database). */
+  invalid?: boolean;
+  /** Where the pattern breaks. */
+  detail?: string | null;
 }
 export interface ChapterDetectionDialogProps {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  value: ChapterDetectionValue;
+  onClose: () => void;
+  /** The book's own rules; undefined while they load. */
+  value: ChapterDetectionValue | undefined;
   defaults: ChapterDetectionDefaults;
   preview: ChapterPreview;
+  /** Why the rules could not be loaded or applied. */
+  error?: string;
+  busy?: boolean;
   /** Called on every edit; the caller debounces (250 ms). */
   onPreview: (value: ChapterDetectionValue) => void;
   onApply: (value: ChapterDetectionValue) => void;
-  onResetToDefaults: () => void;
 }
 
 const MODES: { value: TxtParagraphMode; label: string }[] = [
   { value: 'auto', label: 'Auto' },
-  { value: 'line', label: 'Line' },
+  { value: 'line', label: 'Every line' },
   { value: 'blank', label: 'Blank line' },
 ];
 
-export function ChapterDetectionDialog(props: ChapterDetectionDialogProps) {
-  const { open, onOpenChange, value, defaults, preview, onPreview, onApply, onResetToDefaults } =
-    props;
-  const [regex, setRegex] = useState(value.chapterRegex ?? defaults.chapterRegex);
-  const [maxChars, setMaxChars] = useState(value.headingMaxChars ?? defaults.headingMaxChars);
-  const [mode, setMode] = useState<TxtParagraphMode>(value.paragraphMode ?? defaults.paragraphMode);
-  const [touched, setTouched] = useState(false);
-  const wasOpen = useRef(false);
-
-  // Re-seed the draft each time the dialog opens.
-  useEffect(() => {
-    if (open && !wasOpen.current) {
-      setRegex(value.chapterRegex ?? defaults.chapterRegex);
-      setMaxChars(value.headingMaxChars ?? defaults.headingMaxChars);
-      setMode(value.paragraphMode ?? defaults.paragraphMode);
-      setTouched(false);
-    }
-    wasOpen.current = open;
-  }, [open, value, defaults]);
-
+export function ChapterDetectionDialog({
+  onClose,
+  value,
+  defaults,
+  preview,
+  error,
+  busy = false,
+  onPreview,
+  onApply,
+}: ChapterDetectionDialogProps) {
+  /** What the user changed; null until then, so the book's rules show as they arrive. */
+  const [edited, setEdited] = useState<ChapterDetectionDefaults | null>(null);
+  const errorId = useId();
+  const draft: ChapterDetectionDefaults = edited ?? {
+    chapterRegex: value?.chapterRegex ?? defaults.chapterRegex,
+    headingMaxChars: value?.headingMaxChars ?? defaults.headingMaxChars,
+    paragraphMode: value?.paragraphMode ?? defaults.paragraphMode,
+  };
   // null = "use the global setting", so values equal to the default collapse to null.
-  const build = (r: string, m: number, p: TxtParagraphMode): ChapterDetectionValue => ({
-    chapterRegex: r === defaults.chapterRegex ? null : r,
-    headingMaxChars: m === defaults.headingMaxChars ? null : m,
-    paragraphMode: p === defaults.paragraphMode ? null : p,
+  const build = (d: ChapterDetectionDefaults): ChapterDetectionValue => ({
+    chapterRegex: d.chapterRegex === defaults.chapterRegex ? null : d.chapterRegex,
+    headingMaxChars: d.headingMaxChars === defaults.headingMaxChars ? null : d.headingMaxChars,
+    paragraphMode: d.paragraphMode === defaults.paragraphMode ? null : d.paragraphMode,
   });
-
-  const edit = (r: string, m: number, p: TxtParagraphMode) => {
-    setRegex(r);
-    setMaxChars(m);
-    setMode(p);
-    setTouched(true);
-    onPreview(build(r, m, p));
+  const edit = (patch: Partial<ChapterDetectionDefaults>) => {
+    const next = { ...draft, ...patch };
+    setEdited(next);
+    onPreview(build(next));
   };
 
   // Validation happens after the user acts, never on open.
-  const showError = touched && preview.state === 'error';
-  const canApply = regex.trim() !== '' && !showError && preview.state !== 'loading';
+  const invalid = edited !== null && preview.state === 'error' && !!preview.invalid;
+  // Not while the preview runs: committing a field on the way to Apply starts one, and a button that
+  // goes grey under the pointer swallows the click. Applying checks the pattern again anyway.
+  const canApply = !!value && !busy && draft.chapterRegex.trim() !== '' && !invalid;
   const atDefaults =
-    regex === defaults.chapterRegex &&
-    maxChars === defaults.headingMaxChars &&
-    mode === defaults.paragraphMode;
+    draft.chapterRegex === defaults.chapterRegex &&
+    draft.headingMaxChars === defaults.headingMaxChars &&
+    draft.paragraphMode === defaults.paragraphMode;
 
   return (
     <Dialog
-      open={open}
-      onOpenChange={onOpenChange}
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
       title="Chapter detection"
-      description="Headings are lines that match the pattern and are short enough."
+      description="A chapter starts at every line that matches the pattern and is short enough."
       actions={
         <>
           <Button
             variant="ghost"
-            disabled={atDefaults}
-            onClick={() => {
-              setRegex(defaults.chapterRegex);
-              setMaxChars(defaults.headingMaxChars);
-              setMode(defaults.paragraphMode);
-              setTouched(false);
-              onResetToDefaults();
-            }}
+            className={styles.reset}
+            disabled={!value || busy || atDefaults}
+            onClick={() => edit(defaults)}
           >
-            Reset to Default
+            Reset to default
           </Button>
-          <span className={styles.spacer} />
-          <Button onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button
-            variant="primary"
-            disabled={!canApply}
-            onClick={() => onApply(build(regex, maxChars, mode))}
-          >
-            Apply
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" disabled={!canApply} onClick={() => onApply(build(draft))}>
+            {busy ? 'Applying…' : 'Apply'}
           </Button>
         </>
       }
     >
-      <div className={styles.body}>
-        <label className={styles.field}>
-          <span>Chapter heading pattern (regex)</span>
-          <textarea
-            className={styles.regex}
-            aria-label="Chapter heading pattern"
-            aria-invalid={showError}
-            spellCheck={false}
-            rows={4}
-            value={regex}
-            onChange={(e) => edit(e.target.value, maxChars, mode)}
-          />
-        </label>
-        {showError ? (
-          <p role="alert" className={styles.error}>
-            {preview.error || 'Invalid regular expression.'}
+      <div className={styles.body} data-wide="">
+        {value ? (
+          <>
+            <label className={styles.field}>
+              <span className={styles.label}>Chapter heading pattern (regular expression)</span>
+              <textarea
+                className={styles.regex}
+                aria-label="Chapter heading pattern"
+                aria-invalid={invalid}
+                aria-describedby={invalid ? errorId : undefined}
+                spellCheck={false}
+                rows={4}
+                maxLength={1000}
+                value={draft.chapterRegex}
+                onChange={(e) => edit({ chapterRegex: e.target.value })}
+              />
+            </label>
+            {invalid ? (
+              <p role="alert" id={errorId} className={styles.error}>
+                {preview.error}
+                {preview.detail ? <span className={styles.detail}>{preview.detail}</span> : null}
+              </p>
+            ) : null}
+            <div className={styles.row}>
+              <span>Longest heading, in characters</span>
+              <NumberField
+                aria-label="Longest heading, in characters"
+                value={draft.headingMaxChars}
+                min={4}
+                max={100}
+                step={1}
+                onCommit={(v) => {
+                  if (v !== null && v !== draft.headingMaxChars) edit({ headingMaxChars: v });
+                }}
+              />
+            </div>
+            <div className={styles.row}>
+              <span>Start a new paragraph at</span>
+              <Segmented
+                label="Start a new paragraph at"
+                value={draft.paragraphMode}
+                options={MODES}
+                onChange={(paragraphMode) => edit({ paragraphMode })}
+              />
+            </div>
+            <Preview preview={preview} />
+          </>
+        ) : error ? null : (
+          <p role="status" className={styles.loading}>
+            Loading…
           </p>
-        ) : null}
-
-        <div className={styles.twoCol}>
-          <div className={styles.field}>
-            <span>Heading max characters</span>
-            <NumberField
-              aria-label="Heading max characters"
-              value={maxChars}
-              min={4}
-              max={100}
-              step={1}
-              onCommit={(v) => {
-                if (v !== null && v !== maxChars) edit(regex, v, mode);
-              }}
-            />
-          </div>
-          <div className={styles.field}>
-            <span>Paragraphs</span>
-            <Segmented
-              label="Paragraph mode"
-              value={mode}
-              options={MODES}
-              onChange={(p) => edit(regex, maxChars, p)}
-            />
-          </div>
-        </div>
-
-        <div className={styles.previewHead} aria-live="polite">
-          {preview.state === 'loading'
-            ? 'Detecting…'
-            : preview.count !== undefined
-              ? `${preview.count ?? 0} ${preview.count === 1 ? 'chapter' : 'chapters'}`
-              : 'Preview'}
-        </div>
-        <ol className={styles.previewList} aria-label="Detected chapters">
-          {preview.first20?.length ? (
-            preview.first20.map((h, i) => <li key={i}>{h}</li>)
-          ) : preview.count !== undefined ? (
-            <li className={styles.muted}>
-              No headings found — the book is split into fixed-size parts.
-            </li>
-          ) : null}
-        </ol>
-        {(preview.count ?? 0) > (preview.first20?.length ?? 0) ? (
-          <div className={styles.muted}>Showing the first {preview.first20?.length}.</div>
+        )}
+        {error ? (
+          <p role="alert" className={styles.error}>
+            {error}
+          </p>
         ) : null}
       </div>
     </Dialog>
+  );
+}
+
+/** What the rules find. The last result stays, dimmed, while the next one is worked out. */
+function Preview({ preview }: { preview: ChapterPreview }) {
+  const { state, count, first20 = [] } = preview;
+  const failed = state === 'error' && !preview.invalid;
+  return (
+    <section
+      className={styles.preview}
+      aria-label="Chapters found"
+      data-stale={state !== 'ok' || undefined}
+    >
+      <div className={styles.previewHead} aria-live="polite">
+        {failed ? (
+          <span className={styles.error}>{preview.error}</span>
+        ) : count === undefined ? (
+          state === 'error' ? 'No preview' : 'Finding chapters…'
+        ) : count === 0 ? (
+          'No chapters found'
+        ) : (
+          <>
+            {`${count.toLocaleString('en-US')} ${count === 1 ? 'chapter' : 'chapters'} found`}
+            {count > first20.length ? (
+              <span className={styles.hint}>{`First ${first20.length} shown`}</span>
+            ) : null}
+          </>
+        )}
+      </div>
+      {count === 0 ? (
+        <p className={styles.none}>The book will be split into parts of equal length.</p>
+      ) : (
+        // A scroll container has to be reachable by keyboard.
+        <ol className={styles.previewList} aria-label="Detected chapters" tabIndex={first20.length ? 0 : -1}>
+          {first20.map((h, i) => (
+            <li key={i}>{h}</li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
