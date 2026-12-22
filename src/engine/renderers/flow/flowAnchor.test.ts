@@ -141,4 +141,15 @@ describe('where a target is placed', () => {
     const saved = { ...locatorOf(view, a, [1], undefined, false), cfi: 'x' };
     expect(locatorAttempts(saved, [1], bridgeTo)[0]!()![1](frame, to)!.y).toBe(1840);
   });
+  it('what is left of a picture at the top is not: the text below it is, or the next picture', () => {
+    const { d, text, frame } = layout(html, tops);
+    const at = (scrollTop: number) => captureAnchor({
+      layout: { count: 1, indexAt: () => 0, contentTop: () => 0, contentHeight: () => 2000 },
+      scroller: { scrollTop },
+      frameAt: () => frame,
+    } as unknown as FlowSlots, { lineHeightPx: 35 } as CompiledStyle).range!;
+    expect(at(1480).startContainer).toBe(text.nodes[2]); // 60 px of the second picture, then text
+    expect(mediaAt(at(800))).toBe(d.getElementById('i2')); // 40 px of the first, then the second
+    expect(mediaAt(at(1100))).toBe(d.getElementById('i2')); // most of the second
+  });
 });

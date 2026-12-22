@@ -251,6 +251,9 @@ export class SectionFrame {
     this.#off = [];
     this.#text = null;
     this.doc = null;
+    // The reader has clicked in this text: the keyboard stays with the reading surface.
+    if (document.activeElement === this.iframe)
+      this.iframe.closest<HTMLElement>('[data-reading-surface]')?.focus({ preventScroll: true });
     this.iframe.remove();
   }
 }

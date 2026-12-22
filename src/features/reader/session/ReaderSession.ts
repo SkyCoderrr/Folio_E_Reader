@@ -517,6 +517,7 @@ export class ReaderSession {
     this.#set({ ready: true, effectivePages: renderer.getEffectivePagesPerView() });
     this.#visibility();
     this.#scheduleMarks();
+    this.#focusIfNobodyHas();
     // Settings that changed while mounting are applied by the queued transitions they scheduled.
   }
 
@@ -977,6 +978,12 @@ export class ReaderSession {
 
   /** Hands the keyboard back to the text. */
   focusText = (): void => this.#host.focus({ preventScroll: true });
+
+  /** The text is there: the keyboard belongs to it, unless a control, a panel or a dialog has it. */
+  #focusIfNobodyHas(): void {
+    const focused = document.activeElement;
+    if ((!focused || focused === document.body) && !this.#suspended && !overlays.covering()) this.focusText();
+  }
 
   toggleAppearance = (byKey: boolean): void => {
     if (this.#state.appearance.open) return this.closeAppearance(byKey);

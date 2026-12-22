@@ -1923,6 +1923,33 @@ it('a jump offers the way back; Alt+Left and Alt+Right retrace it', async () => 
   await key('ArrowRight', { altKey: true });
   expect(mocks.goTo).toHaveBeenLastCalledWith(expect.objectContaining({ charOffset: 9000, progress: 1 }));
 });
+it('in paged flow the way back stands in the margin; without a margin it goes by itself, but not from under the pointer or the focus', async () => {
+  const group = () => container.querySelector<HTMLElement>('[aria-label="Return to where you were"]');
+  const jump = async () => {
+    await relocate({ sectionIndex: 0, charOffset: 12, globalCharOffset: 12, progress: 0.12 });
+    await relocate({ charOffset: 9000, globalCharOffset: 9000, progress: 0.9 }, 'goto');
+  };
+  disk.reader.flow = 'paged';
+  vi.useFakeTimers();
+  try {
+    await open();
+    await jump();
+    const wait = () => act(async () => vi.advanceTimersByTimeAsync(6500));
+    await wait();
+    expect(group()?.dataset.compact).toBe('true');
+    expect(group()?.closest('[class*=dock]')).toBeNull();
+    await act(async () => useSettings.getState().patchStyle({ layout: { marginY: 0 } }));
+    await act(async () => group()!.querySelector('button')!.focus());
+    await wait();
+    expect(group()).not.toBeNull();
+    await act(async () => container.querySelector<HTMLElement>('.reader-mount')!.focus());
+    await wait();
+    expect(group()).toBeNull();
+    expect([...container.querySelectorAll('button')].some((b) => b.textContent === 'Back to 12%')).toBe(true); // More
+  } finally {
+    vi.useRealTimers();
+  }
+});
 it('a link inside the book is a jump too, and closing the book right after it keeps the way back', async () => {
   await open();
   await relocate({ sectionIndex: 0, charOffset: 12, globalCharOffset: 12, progress: 0.12 });
@@ -2511,4 +2538,48 @@ it('the context menu of the text marks the page and opens Contents and Appearanc
   expect(tabNow()).toBe('Contents');
   await choose('Appearance');
   expect(overlays.snapshot().some((o) => o.id === 'reader.appearance')).toBe(true);
+});
+
+// ── The keyboard belongs to the text (DESIGN.md: focus is never on the page body) ──
+
+const surface = () => container.querySelector<HTMLElement>('.reader-mount')!;
+it('the text has the focus once the book is open, and again after a layout switch from inside it', async () => {
+  // The renderer's frame, which takes the focus along when it goes.
+  mocks.mount.mockImplementation(async (host) => {
+    const frame = document.createElement('iframe');
+    (host as HTMLElement).append(frame);
+    mocks.destroy.mockImplementationOnce(() => frame.remove());
+  });
+  await open();
+  expect(document.activeElement).toBe(surface());
+  await act(async () => surface().querySelector('iframe')!.focus());
+  await key('KeyM');
+  expect(mocks.mount).toHaveBeenCalledTimes(2);
+  expect(document.activeElement).toBe(surface());
+});
+
+it('a control that has the focus keeps it when the text arrives', async () => {
+  let arrive = () => undefined as void;
+  mocks.mount.mockImplementationOnce(() => new Promise<void>((done) => (arrive = done)));
+  await open();
+  const sidebar = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Sidebar toggle')!;
+  sidebar.focus();
+  await act(async () => arrive());
+  expect(document.activeElement).toBe(sidebar);
+});
+
+it('what the bar leaves out in a narrow window is in the More menu', async () => {
+  const { ReaderChrome } = await import('./ReaderChrome');
+  await open();
+  const { actions, commands } = vi.mocked(ReaderChrome as unknown as (props: never) => unknown).mock.calls.at(-1)![0] as unknown as {
+    actions: React.ReactNode;
+    commands: { label?: string }[];
+  };
+  const bar = document.createElement('div');
+  const barRoot = createRoot(bar);
+  await act(async () => barRoot.render(actions));
+  const hidden = [...bar.querySelectorAll('[data-in-more]')].map((b) => b.getAttribute('aria-label'));
+  await act(async () => barRoot.unmount());
+  expect(hidden).toEqual(['Search in book', 'Appearance']);
+  expect(commands.map((c) => c.label)).toEqual(expect.arrayContaining(hidden));
 });

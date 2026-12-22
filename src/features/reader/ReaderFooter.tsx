@@ -40,7 +40,7 @@ export function ReaderFooter({
         onLeave={() => focusHome()?.focus({ preventScroll: true })}
       />
       <div className={styles.row}>
-        <span className={styles.chapter} title={chapter ?? undefined}>
+        <span className={styles.chapter} data-slot="chapter" title={chapter ?? undefined}>
           {chapter}
         </span>
         <span className={styles.timeLeft} data-slot="time-left">

@@ -25,3 +25,14 @@ it('a chapter whose own style cannot be read is still shown', async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+it('text that goes away while it has the focus leaves it with the reading surface', () => {
+  document.body.innerHTML = '<div data-reading-surface tabindex="-1"></div>';
+  const surface = document.body.firstElementChild!;
+  const frame = new SectionFrame(0, {} as FrameHooks);
+  surface.append(frame.iframe);
+  frame.iframe.focus();
+  expect(document.activeElement).toBe(frame.iframe);
+  frame.destroy();
+  expect(document.activeElement).toBe(surface);
+});
