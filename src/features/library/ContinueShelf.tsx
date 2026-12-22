@@ -24,7 +24,7 @@ export function ContinueShelf({
   onOpen(id: string): void;
   onMenu(id: string, x: number, y: number, from: HTMLElement): void;
 }) {
-  const columns = Math.min(6, Math.max(1, Math.floor((width + GAP) / (MIN_CARD + GAP))));
+  const columns = Math.min(8, Math.max(1, Math.floor((width + GAP) / (MIN_CARD + GAP))));
   const recent = continueReading(books, columns);
   if (!recent.length) return null;
   return (
