@@ -72,28 +72,30 @@ export function AppearanceGroup() {
   return (
     <Group title="Appearance">
       <Preview />
-      <div className={styles.themes} data-editing={editing || undefined} {...THEMES_ROOT}>
-        {editing ? null : <Themes />}
-        <ThemeBar />
-      </div>
-      {editing ? (
-        <div className={styles.colours}>
-          <ColourRows />
+      <div className={styles.look} {...THEMES_ROOT}>
+        <div className={styles.themes} data-editing={editing || undefined}>
+          {editing ? null : <Themes />}
+          <ThemeBar />
         </div>
-      ) : null}
-      <StyleRow title="Text size" path="font.size">
-        <TextSize bare />
-      </StyleRow>
-      <FontRow title="Latin font" path="font.latin" />
-      <FontRow title="Chinese, Japanese and Korean font" path="font.cjk" cjk />
-      <StyleRow title="Line height" path="text.lineHeight">
-        <LineHeight bare />
-      </StyleRow>
-      <p className={styles.rowHint}>
-        For {editing ? 'spacing and margins' : 'spacing, margins and single colours'}, open a book
-        and choose Appearance{key ? ` (${key})` : ''}.
-        {editing ? ' The edit stays open until you save or cancel it.' : null}
-      </p>
+        {editing ? (
+          <div className={styles.colours}>
+            <ColourRows />
+          </div>
+        ) : null}
+        <StyleRow title="Text size" path="font.size">
+          <TextSize bare />
+        </StyleRow>
+        <FontRow title="Latin font" path="font.latin" />
+        <FontRow title="Chinese, Japanese and Korean font" path="font.cjk" cjk />
+        <StyleRow title="Line height" path="text.lineHeight">
+          <LineHeight bare />
+        </StyleRow>
+        <p className={styles.rowHint}>
+          For {editing ? 'spacing and margins' : 'spacing, margins and single colours'}, open a book
+          and choose Appearance{key ? ` (${key})` : ''}.
+          {editing ? ' The edit stays open until you save or cancel it.' : null}
+        </p>
+      </div>
     </Group>
   );
 }

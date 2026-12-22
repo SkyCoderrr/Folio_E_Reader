@@ -169,18 +169,17 @@ export function ColorRow({ label, path }: { label: string; path: string }) {
 const READABLE = 4.5;
 
 /** Quietly beside the colours: the choice stays the reader's own. */
-function ContrastNote() {
-  const ratio = useSettings((s) => {
-    const { text, background } = s.effectiveStyle.colors;
-    return contrast(text, background);
-  });
+function ContrastNote({ of, problem }: { of: 'text' | 'accent'; problem: string }) {
+  const ratio = useSettings(({ effectiveStyle: { colors } }) =>
+    contrast(colors[of], colors.background),
+  );
   return (
     <div role="status">
       {ratio < READABLE ? (
         <p className={styles.note}>
           <Info size={14} strokeWidth={1.5} aria-hidden />
           {/* Rounded down: never "4.5:1" for a ratio that falls short of it. */}
-          Hard to read on this background. The contrast is{' '}
+          {problem} The contrast is{' '}
           {(Math.floor(ratio * 10) / 10).toLocaleString()}:1; aim for {READABLE.toLocaleString()}:1
           or more.
         </p>
@@ -196,9 +195,12 @@ export function ColourRows() {
       <ColorRow label="Background" path="colors.background" />
       <div>
         <ColorRow label="Text" path="colors.text" />
-        <ContrastNote />
+        <ContrastNote of="text" problem="Hard to read on this background." />
       </div>
-      <ColorRow label="Links and accent" path="colors.accent" />
+      <div>
+        <ColorRow label="Links and accent" path="colors.accent" />
+        <ContrastNote of="accent" problem="Links are hard to see on this background." />
+      </div>
       <SelectionRows />
     </>
   );

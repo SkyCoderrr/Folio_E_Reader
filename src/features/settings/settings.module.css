@@ -172,6 +172,10 @@
   flex: 1;
   min-width: 0;
 }
+/* Only a mark for the code (THEMES_ROOT): the rows are laid out by the group. */
+.look {
+  display: contents;
+}
 .themes {
   display: flex;
   flex-direction: column;

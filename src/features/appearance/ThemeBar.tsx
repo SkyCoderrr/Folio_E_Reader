@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { Button } from '../../ui/kit';
+import { Button, type ButtonProps } from '../../ui/Button';
 import { IconButton } from '../../ui/IconButton';
 import { errorCopy } from '../../ipc/errorCopy';
 import { useSettings, type ThemeEdit } from '../../state/settingsStore';
 import { ThemeNameDialog } from './Themes';
 import {
   cancelThemeEdit,
+  focusInvalidColour,
   focusTheme,
   nameProblem,
   resetTheme,
@@ -19,6 +20,16 @@ import {
 import kit from '../../ui/kit.module.css';
 import styles from './appearance.module.css';
 
+/**
+ * The buttons of the bar change places when pressed: the second click of a double-click was meant
+ * for the button that was there before.
+ */
+function BarButton({ onPress, ...rest }: Omit<ButtonProps, 'onClick'> & { onPress: () => void }) {
+  return (
+    <Button className={styles.smallButton} onClick={(e) => e.detail > 1 || onPress()} {...rest} />
+  );
+}
+
 /** The name of the theme being edited, and the two ways to end the edit. */
 function EditBar({ edit, bar }: { edit: ThemeEdit; bar: RefObject<HTMLDivElement | null> }) {
   const presets = useSettings((s) => s.presetsList);
@@ -28,6 +39,7 @@ function EditBar({ edit, bar }: { edit: ThemeEdit; bar: RefObject<HTMLDivElement
   const setName = useSettings.getState().setEditName;
   const save = () => {
     let wrong = nameProblem(edit.name, presets, edit.id);
+    if (!wrong && focusInvalidColour(bar.current)) return;
     try {
       if (!wrong) saveThemeEdit();
     } catch (e) {
@@ -71,18 +83,17 @@ function EditBar({ edit, bar }: { edit: ThemeEdit; bar: RefObject<HTMLDivElement
         />
       </div>
       <div className={styles.barActions}>
-        <Button variant="primary" className={styles.smallButton} onClick={save}>
+        <BarButton variant="primary" onPress={save}>
           Save changes
-        </Button>
-        <Button
-          className={styles.smallButton}
-          onClick={() => {
+        </BarButton>
+        <BarButton
+          onPress={() => {
             cancelThemeEdit();
             focusTheme(bar.current, edit.id, true);
           }}
         >
           Cancel
-        </Button>
+        </BarButton>
       </div>
       {problem ? (
         <p id={`${id}-problem`} role="alert" className={kit.fieldError}>
@@ -138,30 +149,37 @@ export function ThemeBar() {
           </div>
           <div className={styles.barActions}>
             {own && modified ? (
-              <Button
+              <BarButton
                 key="save"
                 variant="primary"
-                className={styles.smallButton}
-                onClick={() => {
+
+                onPress={() => {
+                  if (focusInvalidColour(bar.current)) return;
                   saveThemeChanges();
                   focusTheme(bar.current);
                 }}
               >
                 Save changes
-              </Button>
+              </BarButton>
             ) : null}
             {own && !modified ? (
-              <Button
+              <BarButton
                 key="edit"
-                className={styles.smallButton}
-                onClick={() => startThemeEdit(active)}
+
+                onPress={() => startThemeEdit(active)}
               >
                 Edit theme…
-              </Button>
+              </BarButton>
             ) : null}
-            <Button key="new" className={styles.smallButton} onClick={() => setNaming(true)}>
+            <BarButton
+              key="new"
+
+              onPress={() => {
+                if (!focusInvalidColour(bar.current)) setNaming(true);
+              }}
+            >
               {own ? 'Save as new…' : 'Save as theme…'}
-            </Button>
+            </BarButton>
             {modified ? (
               <IconButton
                 key="reset"

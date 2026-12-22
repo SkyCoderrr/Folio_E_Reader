@@ -109,6 +109,8 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   const flowSetting = useSettings((s) => s.settings.reader.flow);
   const pagesSetting = useSettings((s) => s.settings.reader.pagesPerView);
   const colors = useSettings((s) => s.effectiveStyle.colors);
+  /** The name of the saved theme being edited: the edit goes on while the panel is closed. */
+  const editing = useSettings((s) => s.edit && s.presetsList.find((p) => p.id === s.edit?.id)?.name);
   const theme = useMemo(
     () => ({ background: colors.background, text: colors.text, accent: colors.accent }),
     [colors.background, colors.text, colors.accent],
@@ -289,12 +291,17 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
             className={bookmarked ? chromeStyles.bookmarked : undefined}
           />
         </IconButton>
-        <IconButton label="Appearance" action="appearance.toggle" onClick={() => session?.toggleAppearance(false)}>
+        <IconButton
+          label={editing ? `Appearance: editing “${editing}”` : 'Appearance'}
+          action="appearance.toggle"
+          data-in-use={editing ? '' : undefined}
+          onClick={() => session?.toggleAppearance(false)}
+        >
           <ALargeSmall size={20} strokeWidth={1.5} aria-hidden />
         </IconButton>
       </>
     ),
-    [session, ready, bookmarked, searchOpen],
+    [session, ready, bookmarked, searchOpen, editing],
   );
   const leading = useMemo(
     () => (

@@ -36,13 +36,42 @@ export function suggestedName(from: Preset, presets: readonly Preset[]): string 
   return name(n);
 }
 
+const MESSAGE = 'theme-switch';
+/** Counts the steps, so that a message that had to wait does not cover a later one. */
+let step = 0;
+
 /** Every theme message takes the place of the one before: only the last step can be undone. */
-function say(text: string, discarded?: Discarded | null, action = 'Undo') {
+function say(text: string, discarded?: Discarded | null, label = 'Undo') {
+  step++;
+  const onClick = (e: { preventDefault(): void }) => {
+    const { edit } = api();
+    const name = edit && byId(edit.id).name;
+    const interrupted = discarded?.undo();
+    if (!interrupted) return;
+    e.preventDefault(); // the message stays and says something new
+    say(`You are no longer editing “${name}”.`, interrupted);
+  };
   toast(text, {
-    id: 'theme-switch',
+    id: MESSAGE,
     duration: 6000,
-    action: discarded ? { label: action, onClick: discarded.undo } : undefined,
+    action: discarded ? { label, onClick } : undefined,
   });
+}
+
+/** Says that a theme is saved once it is; a write that fails has its own notice (settingsNotice). */
+function sayWhenSaved(id: string, ...message: Parameters<typeof say>) {
+  const { updatedAt } = byId(id);
+  const mine = ++step;
+  void api()
+    .flush()
+    .then(
+      () => {
+        const saved = api().settings.presets.find((p) => p.id === id);
+        // An older one is back when the content was refused.
+        if (mine === step && saved && saved.updatedAt >= updatedAt) say(...message);
+      },
+      () => undefined,
+    );
 }
 
 /** Marks what holds the themes and their controls (the panel, the group in Settings). */
@@ -60,6 +89,18 @@ export function focusTheme(from: Element | null, id = api().settings.activePrese
     const buttons = theme?.querySelectorAll('button');
     (menu ? buttons?.[1] : buttons?.[0])?.focus();
   });
+}
+
+/**
+ * A colour typed wrong is not part of what would be saved: the cursor goes back to it, beside its
+ * message. Returns whether there was one.
+ */
+export function focusInvalidColour(from: Element | null): boolean {
+  const field = from
+    ?.closest('[data-themes-root]')
+    ?.querySelector<HTMLElement>('[data-field] [aria-invalid="true"]');
+  field?.focus();
+  return !!field;
 }
 
 export function selectTheme(preset: Preset) {
@@ -90,10 +131,15 @@ export function startThemeEdit(preset: Preset) {
   const other = settings.activePresetId !== preset.id && api().isModified();
   const before = byId(settings.activePresetId);
   api().startEdit(preset.id);
+  // They are kept for as long as the app runs: what is stored holds one set of unsaved changes.
   if (other)
     say(
-      `Editing “${preset.name}”. Your unsaved changes to ${quoted(before)} come back if you cancel.`,
+      `Editing “${preset.name}”. Your unsaved changes to ${quoted(before)} come back if you cancel before closing Folio.`,
     );
+  else {
+    step++;
+    toast.dismiss(MESSAGE); // its Undo would end the edit
+  }
 }
 
 /** Throws when the name cannot be used. */
@@ -102,9 +148,10 @@ export function saveThemeEdit() {
   if (!edit) return;
   const lost = api().saveEdit();
   const saved = `Saved “${byId(edit.id).name}”.`;
-  if (!lost) return say(saved);
+  if (!lost) return sayWhenSaved(edit.id, saved);
   const before = byId(edit.before.activePresetId);
-  say(
+  sayWhenSaved(
+    edit.id,
     `${saved} Your unsaved changes to ${quoted(before)} were discarded.`,
     lost,
     `Back to ${shortName(before)}`,
@@ -122,7 +169,8 @@ export function cancelThemeEdit() {
 /** The changes made to a saved theme without choosing Edit. */
 export function saveThemeChanges() {
   api().updatePreset();
-  say(`Saved “${byId(api().settings.activePresetId).name}”.`);
+  const { id, name } = byId(api().settings.activePresetId);
+  sayWhenSaved(id, `Saved “${name}”.`);
 }
 
 export function resetTheme() {

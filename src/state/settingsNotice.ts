@@ -25,6 +25,11 @@ export function notifySettingsError(error: unknown): void {
   console.warn('Settings were not saved', error);
   toast.error(settingsErrorCopy(error), NOTICE);
 }
+/**
+ * A new change clears the error before its own write is tried. The notice waits that long to go: one
+ * shown again while it is on its way out would vanish with it.
+ */
+const GONE_AFTER_MS = 500;
 export const dismissSettingsError = () => void toast.dismiss(NOTICE.id);
 
 /**
@@ -35,10 +40,16 @@ export const dismissSettingsError = () => void toast.dismiss(NOTICE.id);
 export function useSettingsNotice(enabled: boolean): void {
   useEffect(() => {
     if (!enabled) return;
-    return useSettings.subscribe(({ error, loaded }, before) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const stop = useSettings.subscribe(({ error, loaded }, before) => {
       if (!loaded || error === before.error) return;
-      if (!error) dismissSettingsError();
+      clearTimeout(timer);
+      if (!error) timer = setTimeout(dismissSettingsError, GONE_AFTER_MS);
       else if (!before.error || isRefusal(error)) notifySettingsError(error);
     });
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
   }, [enabled]);
 }

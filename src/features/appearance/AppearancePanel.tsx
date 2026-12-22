@@ -138,6 +138,7 @@ export function AppearancePanel({ open, instant = false, onClose }: Props) {
       className={styles.panel}
       data-open={open}
       data-instant={instant}
+      data-tab-first={open || undefined}
       aria-label="Appearance"
       aria-hidden={!open}
       inert={!open}

@@ -19,8 +19,11 @@ export { useFonts } from './useFonts';
 /** What a theme change threw away. */
 export interface Discarded {
   coloursOnly: boolean;
-  /** Puts it back with its theme; edits made since then stay on top. */
-  undo(): void;
+  /**
+   * Puts it back with its theme; edits made since then stay on top. If another theme is being edited
+   * by then, that edit ends and its changes stay out of this theme: they are returned.
+   */
+  undo(): Discarded | null;
 }
 type Look = Pick<Settings, 'activePresetId' | 'styleOverrides'>;
 /**
@@ -129,6 +132,8 @@ export function createSettingsStore() {
   let loading: Promise<void> | undefined;
   let inFlightBase: Settings | undefined;
   let acknowledged = structuredClone(defaults) as Settings;
+  /** The last save of a theme, until the backend has it; `resume` makes it unsaved changes again. */
+  let saving: { id: string; updatedAt: number; resume(): void } | undefined;
   return create<SettingsState>((set, get) => {
     /** The state for new settings. An edit is over once its theme is not the active one. */
     const show = (settings: Settings) => {
@@ -142,6 +147,7 @@ export function createSettingsStore() {
      * again. Without this one bad value would be sent with, and block, every later change.
      */
     const rollBack = (error: unknown, sent: SettingsPatch, paths: string[]) => {
+      inFlightBase = undefined; // nothing of it was stored
       let next = diff(acknowledged, get().settings);
       const rejected = { ...get().rejected };
       const drop = (path: string) => {
@@ -154,6 +160,7 @@ export function createSettingsStore() {
         delete (keys.length ? (atPath(next, keys.join('.')) as Record<string, unknown>) : next)[last];
         return true;
       };
+      const { edit, settings: shown } = get();
       const dropped = paths.map(drop).some(Boolean);
       if (!dropped && !paths.some((path) => touches(sent, path)))
         Object.keys(sent).forEach(drop); // no usable path: the whole write goes
@@ -163,6 +170,14 @@ export function createSettingsStore() {
       settings.styleOverrides = prune((settings.styleOverrides ?? {}) as Record<string, unknown>);
       set({ ...show(settings), error, rejected });
       if (Object.keys(pending).length) schedule();
+      // A theme that was not saved after all: what was made of it is not lost with the refusal.
+      const save = saving;
+      const kept = settings.presets.find((p) => p.id === save?.id);
+      if (!save || !kept || kept.updatedAt >= save.updatedAt) return;
+      saving = undefined;
+      if (edit || shown.activePresetId !== save.id) return; // gone on to something else
+      save.resume();
+      set({ error, rejected });
     };
     const schedule = (delay = 300) => {
       clearTimeout(timer);
@@ -188,6 +203,8 @@ export function createSettingsStore() {
               library: { ...settings.library, folder: acknowledged.library.folder },
             };
           acknowledged = settings;
+          const written = settings.presets.find((p) => p.id === saving?.id);
+          if (saving && written && written.updatedAt >= saving.updatedAt) saving = undefined;
           retryMs = RETRY_FIRST_MS;
           // Edits made during IPC remain visible and will be sent next.
           const optimistic = complete(mergePatch(settings, pending));
@@ -249,10 +266,17 @@ export function createSettingsStore() {
       return {
         coloursOnly: coloursOnly(lost),
         undo: () => {
-          if (!get().presetsList.some((p) => p.id === activePresetId)) return;
+          if (!get().presetsList.some((p) => p.id === activePresetId)) return null;
+          const { edit: other } = get();
+          if (other && other.id !== activePresetId) {
+            const interrupted = discarding({});
+            showLook({ activePresetId, styleOverrides: lost });
+            return interrupted;
+          }
           const style = mergePatch(lost, get().settings.styleOverrides);
           change({ activePresetId });
           get().patchStyle(style);
+          return null;
         },
       };
     };
@@ -268,10 +292,14 @@ export function createSettingsStore() {
       return {
         coloursOnly: coloursOnly(now.styleOverrides),
         undo: () => {
-          if (!get().settings.presets.some((p) => p.id === edit.id)) return;
-          const before = get().edit?.id === edit.id ? edit.before : look();
+          if (!get().settings.presets.some((p) => p.id === edit.id)) return null;
+          const { edit: other } = get();
+          const interrupted = other && discarding({});
+          // Cancel leads to what lay before the edits, never to one that was interrupted.
+          const before = other?.id === edit.id ? edit.before : (other?.before ?? look());
           showLook(now);
           set({ edit: { ...edit, before } });
+          return interrupted;
         },
       };
     };
@@ -294,11 +322,17 @@ export function createSettingsStore() {
     /** The look on screen becomes the active saved theme's own. */
     const writePreset = (id: string, name: string) => {
       const style = structuredClone(get().effectiveStyle);
+      const updatedAt = Math.max(Date.now(), custom(id).updatedAt + 1);
+      const { edit } = get();
+      const now = look();
+      const resume = () => {
+        showLook(now);
+        set({ edit });
+      };
+      saving = { id, updatedAt, resume };
       change({
         presets: get().settings.presets.map((p) =>
-          p.id === id
-            ? { ...p, name, style, updatedAt: Math.max(Date.now(), p.updatedAt + 1) }
-            : p,
+          p.id === id ? { ...p, name, style, updatedAt } : p,
         ),
         styleOverrides: null,
       });

@@ -225,7 +225,8 @@ export const ReaderChrome = memo(function ReaderChrome({
 
   // Hidden chrome is not focusable, so Tab could never reach it. Show it before the browser looks for
   // the next control (synchronously: the search follows the key event); focusWithin keeps it from there.
-  // From the text itself Tab goes to the toolbar first, and on from there through the links in the text.
+  // From the text itself Tab goes to the toolbar first, and on from there through the links in the text;
+  // an open panel that is there to be used (`data-tab-first`) comes before both.
   const visibleRef = useRef(visible);
   useEffect(() => {
     visibleRef.current = visible;
@@ -242,7 +243,8 @@ export const ReaderChrome = memo(function ReaderChrome({
       }
       const a = document.activeElement;
       if (e.shiftKey || (a !== document.body && a !== focusHome?.())) return;
-      const first = topRef.current?.querySelector<HTMLElement>('button:not(:disabled)');
+      const start = readingRef.current?.querySelector('[data-tab-first]') ?? topRef.current;
+      const first = start?.querySelector<HTMLElement>('button:not(:disabled)');
       if (!first) return;
       e.preventDefault();
       first.focus();
