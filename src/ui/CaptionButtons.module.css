@@ -18,7 +18,8 @@
   transition: background-color var(--dur-hover) ease;
 }
 
-.group[data-inactive] .btn {
+/* :where: Close, under the pointer in a window that is not active, keeps the colour of its red fill. */
+:where(.group[data-inactive]) .btn {
   color: var(--text-3);
 }
 

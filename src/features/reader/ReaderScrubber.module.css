@@ -35,7 +35,7 @@
   bottom: 0;
   width: 2px;
   margin-left: -1px;
-  background: var(--surface-2);
+  background: var(--footer-bg);
 }
 .thumb {
   position: absolute;
@@ -45,7 +45,7 @@
   margin: -5.5px 0 0 -6px;
   border-radius: 50%;
   background: var(--accent);
-  box-shadow: 0 0 0 2px var(--surface-2);
+  box-shadow: 0 0 0 2px var(--footer-bg);
   transform: scale(0.75);
   transition: transform var(--dur-hover) var(--ease-out);
 }

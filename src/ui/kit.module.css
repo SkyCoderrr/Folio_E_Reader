@@ -16,11 +16,8 @@
     background-color var(--dur-hover) ease,
     transform var(--dur-press) var(--ease-out);
 }
-.btn:active:not(:disabled) {
+.btn:active:not(:disabled, [aria-disabled='true']) {
   transform: scale(var(--press-scale));
-}
-.btn:disabled {
-  opacity: 0.4;
 }
 .primary {
   background: var(--accent);
@@ -40,16 +37,24 @@
   color: var(--on-danger);
 }
 @media (hover: hover) and (pointer: fine) {
-  .primary:hover:not(:disabled) {
+  .primary:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--accent-hover);
   }
-  .secondary:hover:not(:disabled),
-  .ghost:hover:not(:disabled) {
+  .secondary:hover:not(:disabled, [aria-disabled='true']),
+  .ghost:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--active-tint);
   }
-  .danger:hover:not(:disabled) {
+  .danger:hover:not(:disabled, [aria-disabled='true']) {
     background: var(--danger-hover);
   }
+}
+/* Quiet, not faded: opacity would take the label below what can be read. */
+.btn:is(:disabled, [aria-disabled='true']) {
+  color: var(--text-3);
+}
+:is(.primary, .danger):is(:disabled, [aria-disabled='true']) {
+  border-color: var(--border);
+  background: var(--surface-2);
 }
 
 /* Fields */
@@ -68,7 +73,7 @@
   width: 100%;
   min-width: 0;
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--quiet-mark);
   border-radius: var(--radius-md);
   background: var(--surface-0);
   color: var(--text-1);
@@ -129,7 +134,7 @@
   width: 100%;
   height: 4px;
   border-radius: 2px;
-  background: var(--surface-2);
+  background: var(--track);
 }
 .indicator {
   height: 100%;
@@ -186,7 +191,7 @@
   border: 0;
   border-radius: 12px;
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--border-strong);
+  box-shadow: inset 0 0 0 1px var(--quiet-mark);
   transition: background-color var(--dur-hover) ease;
 }
 .switch[data-checked] {
@@ -244,11 +249,11 @@
   color: var(--text-1);
 }
 .segmented[data-disabled] > .seg {
-  opacity: 0.45;
+  color: var(--text-3);
 }
 /* It cannot be changed, but which one applies must still be readable. */
 .segmented[data-disabled] > .seg[data-pressed] {
-  opacity: 1;
+  background: var(--active-tint);
   color: var(--text-2);
 }
 @media (hover: hover) and (pointer: fine) {
@@ -264,9 +269,9 @@
 .popup {
   min-width: 160px;
   padding: var(--space-2);
-  border: 1px solid var(--border);
+  border: 1px solid var(--float-border);
   border-radius: var(--radius-lg);
-  background: var(--surface-1);
+  background: var(--surface-float);
   color: var(--text-1);
   box-shadow: var(--popover-shadow);
   font-size: var(--fs-body);
@@ -292,6 +297,9 @@
 .menuPopup {
   max-height: var(--available-height);
   overflow-y: auto;
+}
+.menuPopup:focus-visible {
+  outline-offset: calc(var(--focus-ring) * -1);
 }
 .item {
   display: flex;
@@ -337,7 +345,7 @@
   min-width: 160px;
   height: var(--control-h);
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--quiet-mark);
   border-radius: var(--radius-md);
   background: var(--surface-0);
   color: var(--text-1);
@@ -365,9 +373,9 @@
   max-height: calc(100vh - var(--space-6));
   overflow-y: auto;
   padding: var(--space-5);
-  border: 1px solid var(--border);
+  border: 1px solid var(--float-border);
   border-radius: var(--radius-xl);
-  background: var(--surface-1);
+  background: var(--surface-float);
   color: var(--text-1);
   box-shadow: var(--popover-shadow);
   transform: translate(-50%, -50%) scale(1);
@@ -455,7 +463,7 @@
   background: none;
   overflow: hidden;
   border-radius: var(--radius-md);
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--quiet-mark);
 }
 
 .swatch::-webkit-color-swatch-wrapper {

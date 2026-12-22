@@ -19,6 +19,11 @@ button,
 input {
   font: inherit;
 }
+/* The browser's own blue would be the one colour that ignores the theme. (Book pages have theirs.) */
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
 ::placeholder {
   color: var(--text-3);
   opacity: 1;

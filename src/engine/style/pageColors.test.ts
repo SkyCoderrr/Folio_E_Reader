@@ -1,4 +1,5 @@
 /** What Folio draws on the book page itself: search marks, and the notice for a missing chapter. */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { placeholderCss } from '../renderers/paged/placeholderFrame';
 import { searchMarks } from '../search/highlight';
@@ -57,10 +58,19 @@ describe('the notice for a chapter that cannot be displayed', () => {
     for (const { style } of BUILTIN_PRESETS) expect(compileStyle(style).notice.text).toBe(style.colors.text.toLowerCase());
   });
 
+  it('puts nothing behind the label of its button: there may be no contrast to spare', () => {
+    // #767676 with white text: 4.54:1, so any tint would take it below what can be read.
+    for (const file of ['flow/failedNotice.ts', 'paged/placeholderFrame.ts']) {
+      const source = readFileSync(new URL(`../renderers/${file}`, import.meta.url), 'utf8');
+      expect(source.match(/button[^{}]*\{[^}]*(?:background(?:-color)?: (?!transparent)|opacity)[^}]*\}/g), file).toBeNull();
+      expect(source, file).toMatch(/button\S*:hover \{ border-color/);
+    }
+  });
+
   it('reaches the page that stands in for the chapter', () => {
     const style = notice({ background: '#FFFFFF', text: '#FFFF00', accent: '#FFFF00' });
     expect(placeholderCss(style)).toContain(`color: ${style.notice.text} !important`);
-    expect(placeholderCss(style)).toContain(`color: ${style.notice.quiet} !important`);
+    expect(placeholderCss(style)).toContain(`:is(#er-help, button:disabled) { color: ${style.notice.quiet} !important; }`);
   });
 });
 

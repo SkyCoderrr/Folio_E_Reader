@@ -58,7 +58,7 @@
   align-items: center;
   height: var(--reader-footer-h);
   padding: 0 var(--space-4) var(--space-1);
-  background: var(--surface-2);
+  background: var(--footer-bg);
   color: var(--text-3);
   box-shadow: 0 -1px 0 var(--border-strong);
   font: var(--fw-regular) var(--fs-caption) / var(--lh-caption) var(--font-ui);

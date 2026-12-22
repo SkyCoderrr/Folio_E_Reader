@@ -12,8 +12,12 @@
   --surface-0: #111214;
   --surface-1: #18191c;
   --surface-2: #222326;
+  --surface-float: #18191c; /* menus, popovers, dialogs: --surface-1, lighter on a nearly black page */
+  --footer-bg: #222326; /* the reader's footer: as the title bar in a light theme */
   --border: rgb(255 255 255 / 0.08);
   --border-strong: rgb(255 255 255 / 0.14);
+  --float-border: rgb(255 255 255 / 0.08);
+  --quiet-mark: #67686a; /* outlines of fields and switches, disabled icons: 3:1 and no more */
   --text-1: #eceae6;
   --text-2: #a3a09a;
   --text-3: #918f8a; /* readable on surfaces and hovered rows; on a highlighted row use --text-2 */

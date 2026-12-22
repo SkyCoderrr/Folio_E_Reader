@@ -247,6 +247,23 @@ it('deletes the active preset with fallback and undo preserving intervening pres
   expect(state().settings.presets.map((p) => p.name)).toEqual(['Mine', 'Other']);
   expect(state().settings.activePresetId).not.toBe(id);
 });
+it('a deleted theme gives way to the built-in theme that looks most like it', () => {
+  for (const [background, text, next] of [
+    ['#FFFFFF', '#222222', 'light'],
+    ['#FFF4DC', '#40301E', 'sepia'],
+    ['#FFFFFF', '#FFFF00', 'light'],
+    ['#0A1A3A', '#E8D9A0', 'dark'],
+    ['#000000', '#7C7C78', 'night'],
+    ['#767676', '#FFFFFF', 'dark'],
+  ] as const) {
+    state().patchStyle({ colors: { background, text } });
+    const id = state().saveAsPreset(`${background} ${text}`);
+    const undo = state().deletePreset(id);
+    expect(state().settings.activePresetId, `${background} ${text}`).toBe(`builtin.${next}`);
+    undo();
+    expect(state().settings.activePresetId).toBe(id);
+  }
+});
 it('undo restores an active deleted preset and overrides without a preset switch', () => {
   const id = state().saveAsPreset('Mine');
   state().patchStyle({ font: { size: 26 } });

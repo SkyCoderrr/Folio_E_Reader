@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { ReadingStyle, Settings, SettingsPatch, Preset } from '@contract/types';
 import defaults from '../../contract/settings.defaults.json';
+import { closestBuiltin } from '../engine/style/readingStyle';
 import { invoke } from '../ipc/commands';
 import {
   activePreset,
@@ -337,9 +338,11 @@ export function createSettingsStore() {
         const before = get().settings;
         const index = before.presets.findIndex((p) => p.id === id);
         const active = before.activePresetId === id;
+        // The window has the colours of the theme: it must not go from white to black over this.
+        const next = closestBuiltin(preset.style.colors).id;
         change({
           presets: before.presets.filter((p) => p.id !== id),
-          ...(active ? { activePresetId: 'builtin.dark', styleOverrides: null } : {}),
+          ...(active ? { activePresetId: next, styleOverrides: null } : {}),
         });
         let undone = false;
         return () => {
@@ -349,7 +352,7 @@ export function createSettingsStore() {
           presets.splice(Math.min(index, presets.length), 0, preset);
           change({
             presets,
-            ...(active && get().settings.activePresetId === 'builtin.dark'
+            ...(active && get().settings.activePresetId === next
               ? { activePresetId: id, styleOverrides: before.styleOverrides }
               : {}),
           });

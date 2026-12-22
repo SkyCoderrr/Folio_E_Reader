@@ -1,4 +1,5 @@
 import type { BuiltinPresetId, Preset, ReadingStyle } from '@contract/types';
+import { parseHex, type Rgb } from './color';
 
 // Keep the settings wire model as the single source of truth.
 export type {
@@ -51,3 +52,16 @@ export const BUILTIN_PRESETS: readonly BuiltinPreset[] = [
   preset('builtin.light', 'Light', '#FAF9F6', '#1E1E1C', '#7A4A0C'),
   preset('builtin.night', 'Night (low contrast)', '#0D0D0E', '#8C867C', '#A07C48'),
 ];
+
+/** The built-in theme that looks most like these colours: what takes the place of a deleted theme. */
+export function closestBuiltin({ background, text }: Pick<ReadingStyle['colors'], 'background' | 'text'>): BuiltinPreset {
+  const page = parseHex(background);
+  const ink = parseHex(text);
+  if (!page || !ink) return BUILTIN_PRESETS[0]!;
+  const off = (a: Rgb, hex: string) => parseHex(hex)!.reduce((sum, v, i) => sum + (v - a[i]!) ** 2, 0);
+  // The page fills the window, so it counts for far more; the text tells Dark from Night.
+  return BUILTIN_PRESETS.map((p) => ({
+    p,
+    d: 12 * off(page, p.style.colors.background) + off(ink, p.style.colors.text),
+  })).reduce((a, b) => (b.d < a.d ? b : a)).p;
+}

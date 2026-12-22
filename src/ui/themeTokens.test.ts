@@ -30,26 +30,33 @@ function composite(t: ThemeTokens, layers: string): Rgb {
 
 const over = (surfaces: string, ...tints: string[]) =>
   surfaces.split(' ').flatMap((s) => tints.map((t) => (t ? `surface-${s} ${t}-tint` : `surface-${s}`)));
-const SURFACES = over('0 1 2', '');
+const SURFACES = over('0 1 2 float', '');
 
 /** Every foreground the stylesheets use, and what it lies on there. */
 const PAIRS: [fg: string, min: number, on: string[]][] = [
   // Body text: fields, buttons, menus, panels, notices, selected and hovered rows.
-  ['text-1', TEXT_CONTRAST, [...over('0 1 2', '', 'hover', 'active', 'accent', 'danger'), 'surface-1 accent-tint active-tint', 'surface-1 hover-tint accent-tint']],
+  ['text-1', TEXT_CONTRAST, [
+    ...over('0 1 2 float', '', 'hover', 'active', 'accent', 'danger'),
+    // A picked option under the pointer; a tag in a row under the pointer.
+    ...['surface-1', 'surface-float'].flatMap((s) => ['accent-tint active-tint', 'hover-tint accent-tint', 'hover-tint active-tint'].map((t) => `${s} ${t}`)),
+    'footer-bg active-tint',
+  ]],
   // Labels, hints; the shortcut of a highlighted menu item; authors in a selected or hovered row.
-  ['text-2', TEXT_CONTRAST, [...SURFACES, ...over('0 1', 'hover', 'active', 'accent')]],
-  ['text-3', TEXT_CONTRAST, [...SURFACES, ...over('0 1', 'hover')]],
-  ['toc-read', TEXT_CONTRAST, [...SURFACES, ...over('0 1', 'hover')]],
+  ['text-2', TEXT_CONTRAST, [...SURFACES, ...over('0 1 float', 'hover', 'active', 'accent')]],
+  ['text-3', TEXT_CONTRAST, [...SURFACES, ...over('0 1 float', 'hover')]],
+  ['toc-read', TEXT_CONTRAST, [...over('0 1 2', ''), ...over('0 1', 'hover')]],
   // Current chapter, picked option (also highlighted), toast action, "Finish" in the footer.
-  ['accent-text', TEXT_CONTRAST, [...over('0 1 2', '', 'hover', 'active'), ...over('0 1', 'accent')]],
+  ['accent-text', TEXT_CONTRAST, [...over('0 1 2 float', '', 'hover', 'active'), ...over('0 1 float', 'accent')]],
   // Errors; Delete in a menu, highlighted or not.
-  ['danger-text', TEXT_CONTRAST, [...SURFACES, ...over('0 1', 'hover'), 'surface-1 danger-tint']],
+  ['danger-text', TEXT_CONTRAST, [...SURFACES, ...over('0 1 float', 'hover'), 'surface-1 danger-tint', 'surface-float danger-tint']],
   ['accent-ink', TEXT_CONTRAST, ['accent', 'accent-hover']],
   ['on-danger', TEXT_CONTRAST, ['danger', 'danger-hover']],
   ['on-caption-close', TEXT_CONTRAST, ['caption-close', 'caption-close-pressed']],
   // Focus rings, switches, slider and progress fills, the dot of the current chapter.
-  ['accent', MARK_CONTRAST, [...over('0 1 2', '', 'hover', 'active'), 'track']],
+  ['accent', MARK_CONTRAST, [...over('0 1 2 float', '', 'hover', 'active'), 'track']],
   ['danger', MARK_CONTRAST, SURFACES],
+  // Outlines of fields and of a switch that is off, disabled icons.
+  ['quiet-mark', MARK_CONTRAST, over('0 1 float', '')],
   ['caption-close', MARK_CONTRAST, ['surface-0']],
   ['page-text', TEXT_CONTRAST, ['page-bg']],
   ['page-text-2', TEXT_CONTRAST, ['page-bg']],
@@ -130,6 +137,44 @@ describe('the interface looks like its theme', () => {
       expect(t['--page-text']).toBe(colors.text.toLowerCase());
       expect(t['--accent']).toBe(colors.accent.toLowerCase());
     }
+  });
+  it('lifts its menus off a page that is too dark for their shadow, and only then', () => {
+    const float = (bg: string, text: string) => {
+      const t = themeTokens(bg, text, '#d9a55b')!;
+      return { t, ratio: contrast(composite(t, 'surface-float'), composite(t, 'page-bg')) };
+    };
+    for (const [bg, text] of [['#0d0d0e', '#8c867c'], ['#000000', '#ffffff'], ['#000010', '#cccccc']] as const) {
+      const { t, ratio } = float(bg, text);
+      expect(ratio, bg).toBeGreaterThanOrEqual(1.12);
+      expect(ratio, bg).toBeLessThan(1.2);
+      expect(t['--float-border'], bg).toBe(t['--border-strong']);
+    }
+    for (const id of ['dark', 'sepia', 'light']) expect(builtIn(id)['--surface-float'], id).toBe(builtIn(id)['--surface-1']);
+  });
+  it('shows the empty part of a slider, and keeps both bars of a light theme on one tone', () => {
+    for (const id of ['dark', 'sepia', 'light', 'night']) {
+      const t = builtIn(id);
+      for (const s of ['surface-0', 'surface-1', 'surface-float', 'footer-bg'])
+        expect(contrast(composite(t, 'track'), composite(t, s)), `${id} ${s}`).toBeGreaterThan(1.4);
+    }
+    for (const id of ['sepia', 'light']) expect(builtIn(id)['--footer-bg'], id).toBe(builtIn(id)['--surface-0']);
+  });
+  it('is not much brighter than a page of low contrast', () => {
+    const glow = (id: string) => {
+      const t = builtIn(id);
+      const on = (k: string) => contrast(composite(t, k), composite(t, 'page-bg'));
+      return on('text-1') / on('page-text');
+    };
+    expect(glow('night')).toBeLessThan(1.7);
+    expect(glow('dark')).toBeLessThan(1.7);
+  });
+  it('tints the rows of a coloured theme in its own hue, and those of a grey one in white', () => {
+    const cast = ([r, , b]: Rgb) => b - r;
+    for (const [bg, text] of [['#0a1a3a', '#e8d9a0'], ['#0b2545', '#e0e6f0']] as const) {
+      const t = themeTokens(bg, text, '#d9a55b')!;
+      expect(cast(composite(t, 'surface-1 active-tint')), bg).toBeGreaterThanOrEqual(cast(composite(t, 'surface-1')));
+    }
+    expect(builtIn('dark')['--active-tint']).toBe('rgb(255 255 255 / 0.1)');
   });
   it('orders its text from strong to quiet', () => {
     for (const { name, style: { colors } } of BUILTIN_PRESETS) {

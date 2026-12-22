@@ -41,6 +41,11 @@
   border-radius: 0 999px 999px 0;
   color: var(--text-2);
 }
+/* Inside the pill: around it lies the page. */
+.back:focus-visible,
+.dismiss:focus-visible {
+  outline-offset: calc(var(--focus-ring) * -1);
+}
 @media (hover: hover) and (pointer: fine) {
   .back:hover,
   .dismiss:hover {

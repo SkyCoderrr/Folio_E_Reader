@@ -30,9 +30,9 @@ const PAGE = `<!DOCTYPE html>
   height: 32px; margin-top: 20px !important; padding: 0 16px; font-size: 14px; line-height: 20px; font-weight: 400;
   border: 1px solid color-mix(in srgb, currentColor 30%, transparent) !important; border-radius: 6px;
 }
-#er-missing button:disabled { opacity: 0.6; }
-#er-missing button:enabled:hover { background-color: color-mix(in srgb, currentColor 8%, transparent) !important; }
-#er-missing button:enabled:active { background-color: color-mix(in srgb, currentColor 14%, transparent) !important; }
+/* No fill: the label may have no contrast to spare on this page. Ids as in placeholderCss. */
+#er-missing#er-missing#er-missing button:enabled:hover { border-color: color-mix(in srgb, currentColor 65%, transparent) !important; }
+#er-missing#er-missing#er-missing button:enabled:active { border-color: currentColor !important; }
 #er-missing button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 </style></head><body><div id="er-missing">
 <p id="er-title">This chapter could not be displayed</p>
@@ -46,7 +46,7 @@ const PAGE = `<!DOCTYPE html>
  */
 export const placeholderCss = ({ css, notice }: CompiledStyle): string => `${css}
 ${'#er-missing'.repeat(3)} :is(p, button) { color: ${notice.text} !important; }
-${'#er-missing'.repeat(3)} #er-help { color: ${notice.quiet} !important; }
+${'#er-missing'.repeat(3)} :is(#er-help, button:disabled) { color: ${notice.quiet} !important; }
 `;
 
 export class PlaceholderFrame extends SectionFrame {

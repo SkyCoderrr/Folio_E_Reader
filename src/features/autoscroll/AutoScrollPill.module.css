@@ -43,7 +43,7 @@
   transition: background-color var(--dur-hover) ease;
 }
 .button:focus-visible {
-  outline-offset: 0;
+  outline-offset: calc(var(--focus-ring) * -1);
 }
 @media (hover: hover) and (pointer: fine) {
   .button:hover {
