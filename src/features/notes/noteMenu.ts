@@ -22,12 +22,7 @@ export function noteMenu(
   };
   return {
     markItems: ({ sectionIndex }: ReaderContext, { start, end }: Passage): MenuEntry[] => {
-      const same = notes
-        .getState()
-        .rows.find(
-          ({ anchor: a }) =>
-            a.sectionIndex === sectionIndex && a.startChar === start && a.endChar === end,
-        );
+      const same = notes.markOf(sectionIndex, start, end);
       if (same) return entriesFor(same.id);
       return [
         { label: 'Highlight', shortcut: keys.highlight, onSelect: () => void notes.highlight() },

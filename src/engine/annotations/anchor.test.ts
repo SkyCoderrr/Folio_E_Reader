@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { BookSource } from '../book/BookSource';
 import { buildSectionText } from '../renderers/flow/sectionText';
-import { contextOf, findPlaces, holds, readText, squash, thePlace, wanted, type Found } from './anchor';
+import { contextOf, findPlaces, holds, readText, squash, thePlace, wanted } from './anchor';
 
 const page = (html: string) => new DOMParser().parseFromString(`<html><body>${html}</body></html>`, 'text/html');
 const book = (...sections: string[]): BookSource => ({
@@ -35,9 +35,9 @@ function note(html: string, quote: string, nth = 0) {
 }
 const candidates = async (source: BookSource, ...wants: ReturnType<typeof wanted>[]) =>
   (await findPlaces(source, wants, new AbortController().signal)).found;
-/** Where nothing is known of the place in the book it was at. */
+/** Where nothing is known of where it was. */
 const find = async (...args: Parameters<typeof candidates>) =>
-  (await candidates(...args)).map((places) => thePlace(places, () => 0));
+  (await candidates(...args)).map((places) => thePlace(places));
 /** The text a found place covers. */
 const at = (source: string[], place: { sectionIndex: number; startChar: number; endChar: number } | null) =>
   place && squash(raw(source[place.sectionIndex]!).slice(place.startChar, place.endChar));
@@ -125,13 +125,13 @@ describe('finding a passage again', () => {
   it('leaves it alone where two places look the same', async () => {
     expect(await find(book(A, A), note(A, '他笑了。').want)).toEqual([null]);
   });
-  it('takes the copy that is where the passage was in the book', async () => {
+  it('takes the only copy that it can be', async () => {
     const [places] = await candidates(book(A, A), note(A, '他笑了。').want);
-    const was = (progress: number) =>
-      thePlace(places!, (at: Found) => Math.abs(at.sectionIndex / 2 - progress))?.sectionIndex;
-    expect(was(0.02)).toBe(0);
-    expect(was(0.49)).toBe(1);
-    expect(was(0.3)).toBeUndefined();
+    const where = (...can: number[]) => thePlace(places!, (at) => can.includes(at.sectionIndex))?.sectionIndex;
+    expect(where(0)).toBe(0);
+    expect(where(1)).toBe(1);
+    expect(where(0, 1)).toBeUndefined();
+    expect(where()).toBeUndefined();
   });
   it('does not prefer a copy only because nothing comes after it', async () => {
     const song = '月落乌啼霜满天，江枫渔火对愁眠。姑苏城外寒山寺，';
@@ -141,7 +141,7 @@ describe('finding a passage again', () => {
     const now = [`${line}<h2>插入的标题</h2>${rest}`, line];
     expect(await find(book(...now), want)).toEqual([null]);
     const [places] = await candidates(book(...now), want);
-    expect(thePlace(places!, (at) => at.sectionIndex)?.sectionIndex).toBe(0);
+    expect(thePlace(places!, (at) => at.sectionIndex === 0)?.sectionIndex).toBe(0);
   });
   it('leaves it alone where only the words are the same', async () => {
     expect(await find(book(B), note(A, '他笑了。').want)).toEqual([null]);

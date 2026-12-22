@@ -19,6 +19,8 @@ import { epubSource } from '../../engine/book/epubSource';
 import * as epubMeasurements from '../../engine/book/epubMeasurements';
 import { overlays } from '../../state/overlayStore';
 import { noteEditor } from '../notes/noteEditor';
+import { noteStore } from '../notes/noteStore';
+import { visitNote } from '../notes/noteVisit';
 import { noteRow } from '../notes/testRows';
 import { closedHistories } from './session/jumpHistory';
 import { unsavedPlaces } from '../../engine/locator';
@@ -143,6 +145,7 @@ vi.mock('@tauri-apps/api/core', () => ({ convertFileSrc: (path: string) => `asse
 vi.mock('../../ipc/commands', async (original) => ({
   ...(await original<typeof import('../../ipc/commands')>()),
   invoke: mocks.invoke,
+  annotationsList: (bookId: string | null) => mocks.invoke('annotations_list', { bookId }),
 }));
 vi.mock('../../ipc/events', () => ({
   listen: async (name: string, cb: () => void) => {
@@ -2650,6 +2653,164 @@ it('before this page: nothing after the page is listed once the reader is back f
   await relocate({ sectionIndex: 0, charOffset: 1, progress: 0.01 });
   expect(status()).toMatch(/^1 of 1/);
   expect(scope()).not.toContain('Before this page');
+});
+
+const press = async (target: EventTarget, extra: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent('keydown', { key: 'F3', code: 'F3', bubbles: true, cancelable: true, ...extra });
+  await act(async () => void target.dispatchEvent(event));
+  return event.defaultPrevented;
+};
+const mount = () => container.querySelector<HTMLElement>('.reader-mount')!;
+
+describe('F3', () => {
+  it('goes through the matches from the text and from the bar, also when the search was closed', async () => {
+    bookWithText();
+    await open();
+    await relocate({ sectionIndex: 0, charOffset: 0, progress: 0 });
+    await key('KeyF', { ctrlKey: true });
+    await typeQuery('fox');
+    const wentTo = (sectionIndex: number, charOffset: number) =>
+      expect(mocks.goTo).toHaveBeenLastCalledWith(expect.objectContaining({ sectionIndex, charOffset }));
+    expect(await press(mount())).toBe(true);
+    wentTo(0, 2);
+    expect(await press(button('Sidebar toggle'))).toBe(true);
+    wentTo(1, 4);
+    await inField('Escape');
+    expect(sidebar().getAttribute('data-open')).toBe('false');
+    await press(mount());
+    wentTo(1, 16);
+    await press(mount(), { shiftKey: true });
+    wentTo(1, 4);
+    expect(mocks.goTo).toHaveBeenCalledTimes(4);
+    expect(sidebar().getAttribute('data-open')).toBe('false');
+  });
+  it('steps once in the panel', async () => {
+    bookWithText();
+    await open();
+    await relocate({ sectionIndex: 0, charOffset: 0, progress: 0 });
+    await key('KeyF', { ctrlKey: true });
+    await typeQuery('fox');
+    await press(field()!);
+    expect(mocks.goTo).toHaveBeenCalledOnce();
+  });
+  it('marks the match it goes to while the search is closed, until Escape', async () => {
+    window.innerWidth = 1280; // the panel is beside the text: closing it takes its marks away
+    bookWithText();
+    await open();
+    const doc = await loadSection(bodies[1]!);
+    const highlights = new Map<string, unknown>();
+    Object.assign(doc.defaultView!, { CSS: { highlights }, Highlight: class {} });
+    mocks.rect.mockReturnValue({ left: 100, right: 120, top: 200, bottom: 220, marginLeft: 50 });
+    const marks = () => [...highlights.keys()].filter((k) => k.startsWith('folio-search'));
+    await key('KeyF', { ctrlKey: true });
+    await typeQuery('one');
+    await inField('Escape');
+    expect(marks()).toEqual([]);
+    await press(mount());
+    expect(marks()).toEqual(['folio-search-current']);
+    await key('Escape');
+    expect(marks()).toEqual([]);
+  });
+  it('leaves the match marked when Contents opens and closes', async () => {
+    window.innerWidth = 1280;
+    bookWithText();
+    await open();
+    const doc = await loadSection(bodies[1]!);
+    const highlights = new Map<string, unknown>();
+    Object.assign(doc.defaultView!, { CSS: { highlights }, Highlight: class {} });
+    mocks.rect.mockReturnValue({ left: 100, right: 120, top: 200, bottom: 220, marginLeft: 50 });
+    const marks = () => [...highlights.keys()].filter((k) => k.startsWith('folio-search'));
+    await key('KeyF', { ctrlKey: true });
+    await typeQuery('one');
+    await inField('Escape');
+    await press(mount());
+    for (const isOpen of ['true', 'false']) {
+      await key('KeyT');
+      expect(sidebar().getAttribute('data-open')).toBe(isOpen);
+      expect(marks()).toEqual(['folio-search-current']);
+    }
+    // From the search itself another tab takes the marks away.
+    await key('KeyF', { ctrlKey: true });
+    await key('KeyB', { ctrlKey: true });
+    expect(marks()).toEqual([]);
+  });
+  it('takes away what was selected before: the match is what is meant now', async () => {
+    bookWithText();
+    await open();
+    await relocate({ sectionIndex: 0, charOffset: 0, progress: 0 });
+    const doc = await loadSection(bodies[0]!);
+    await key('KeyF', { ctrlKey: true });
+    await typeQuery('fox');
+    await inField('Escape');
+    doc.getSelection()!.selectAllChildren(doc.body);
+    await press(mount());
+    expect(mocks.goTo).toHaveBeenCalledOnce();
+    expect(doc.getSelection()!.isCollapsed).toBe(true);
+  });
+  it('does nothing without matches, under a menu or dialog, with Ctrl, or where it has another job', async () => {
+    bookWithText();
+    await open();
+    expect(await press(mount())).toBe(false);
+    await key('KeyF', { ctrlKey: true });
+    await typeQuery('wolf');
+    expect(await press(mount())).toBe(false);
+    await typeQuery('fox');
+    expect(await press(mount(), { ctrlKey: true })).toBe(false);
+    await act(async () => overlays.open({ id: 'menu', kind: 'modal' }));
+    expect(await press(mount())).toBe(false);
+    await act(async () => overlays.close('menu'));
+    await act(async () => useSettings.getState().patch({ keybindings: { 'bookmark.toggle': ['F3'] } }));
+    expect(await press(mount())).toBe(true); // a bookmark
+    expect(mocks.goTo).not.toHaveBeenCalled();
+  });
+});
+
+describe('a book that is opened for a highlight', () => {
+  const row = noteRow('7', { bookId: openExample.result.book.id });
+  /** The list of the highlights takes its time. */
+  const openForNote = async () => {
+    let answer!: () => void;
+    const listed = new Promise<void>((done) => (answer = done));
+    const other = mocks.invoke.getMockImplementation()!;
+    mocks.invoke.mockImplementation(async (command: string, args: object) => {
+      if (command !== 'annotations_list') return other(command, args);
+      await listed;
+      return { annotations: [row], books: [] };
+    });
+    bookWithText();
+    visitNote(row.bookId, row.id);
+    await open();
+    return () => act(async () => (answer(), void (await new Promise((done) => setTimeout(done, 50)))));
+  };
+  afterEach(() => noteStore.reset());
+  it('goes there once its place is known', async () => {
+    const answer = await openForNote();
+    expect(mocks.goTo).not.toHaveBeenCalled();
+    await answer();
+    expect(mocks.goTo).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ sectionIndex: row.anchor.sectionIndex, charOffset: row.anchor.startChar }),
+    );
+  });
+  it.each([
+    ['has gone to a chapter', () => key('End', { ctrlKey: true })],
+    ['reads on', () => key('PageDown')],
+    [
+      'has gone to a match on this page',
+      async () => {
+        await key('KeyF', { ctrlKey: true });
+        await typeQuery('fox');
+        mocks.rect.mockReturnValue({ left: 100, right: 120, top: 200, bottom: 220, marginLeft: 50 });
+        await inField('Enter');
+      },
+    ],
+  ])('stays where the reader is who %s meanwhile', async (_, go) => {
+    const answer = await openForNote();
+    await go();
+    mocks.rect.mockReturnValue(null);
+    mocks.goTo.mockClear();
+    await answer();
+    expect(mocks.goTo).not.toHaveBeenCalled();
+  });
 });
 
 // ── notes, links and the context menu in the book ──

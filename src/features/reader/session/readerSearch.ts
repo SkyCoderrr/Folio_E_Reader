@@ -5,8 +5,9 @@
  * same search back. Both scopes share the query and the text that was read for it.
  *
  *  - 'all': the Search tab is open. Every match is marked, the current one more strongly.
- *  - 'current': a sidebar that lay over the text was closed after a match was opened. Only that
- *    match stays marked, until Escape or until the reader has read past it.
+ *  - 'current': a sidebar that lay over the text was closed after a match was opened, or F3 went to
+ *    one while the search was closed. Only that match is marked, until Escape or until the reader has
+ *    read past it.
  *  - 'none': the search was closed.
  */
 import type { BookSource } from '../../../engine/book/BookSource';
@@ -113,14 +114,6 @@ export class ReaderSearch {
     this.#paintAs(this.#controller?.getState().active ? 'current' : 'none');
   }
 
-  /** To the next match (1) or the one before (-1), while the search can be seen. False when it cannot. */
-  step(dir: 1 | -1): boolean {
-    const search = this.#controller;
-    if (this.#shown === 'none' || !search || search.getState().status === 'idle') return false;
-    search.step(dir);
-    return true;
-  }
-
   /** The reader goes on by themselves: a step that still waits for its match must not move them. */
   cancelStep(): void {
     this.#controller?.cancelStep();
@@ -206,7 +199,11 @@ export class ReaderSearch {
   #ensure(): BookSearch | null {
     const source = this.#source;
     if (this.#controller || !source) return this.#controller;
-    const { open, position, sectionChars, progressAt } = this.#hooks;
+    const { position, sectionChars, progressAt } = this.#hooks;
+    const open = (hit: SearchHit) => {
+      if (this.#shown === 'none') this.#paintAs('current');
+      this.#hooks.open(hit);
+    };
     const searcher = (this.#searcher ??= new BookSearcher(source, { sectionChars }));
     const scope = this.#scope;
     let controller: BookSearch | undefined = this.#made[scope];

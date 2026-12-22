@@ -506,22 +506,29 @@ export class ReaderSession {
     void this.#visitNote();
   }
 
-  /** The book was opened for one of its highlights: a jump, so Back leads to where the reader was. */
+  /**
+   * The book was opened for one of its highlights: a jump, so Back leads to where the reader was.
+   * Whoever reads on or goes elsewhere before its place is known stays there.
+   */
   async #visitNote(): Promise<void> {
     const id = takeNoteVisit(this.book.id);
     if (!id) return;
-    this.#goToNote(id, await this.notes.whenPlaced(id));
+    const visit = ++this.#noteVisit;
+    const at = await this.notes.whenPlaced(id);
+    if (visit === this.#noteVisit) this.#goToNote(id, at);
   }
   #goToNote(id: string, at: Locator | null): void {
     if (this.#disposed) return;
-    if (at) this.#goToPlace(at);
-    else
-      toast(
-        this.notes.getState().unread.has(id)
-          ? 'Part of the book could not be read, so this passage has not been found yet.'
+    if (at) return this.#goToPlace(at);
+    const { unread, unsure } = this.notes.getState();
+    toast(
+      unread.has(id)
+        ? 'Part of the book could not be read, so this passage has not been found yet.'
+        : unsure.has(id)
+          ? 'The words of this passage are also in other places, and which one you marked is no longer certain. You can read it in the Notes tab.'
           : 'This passage can’t be found in the text as it is now. Its note is in the Notes tab.',
-        { id: 'place' },
-      );
+      { id: 'place' },
+    );
   }
 
   /** Refine progress in place: the bridge reads the new weights without remounting or navigating. */
@@ -924,16 +931,25 @@ export class ReaderSession {
 
   #hitOnPage = (hit: SearchHit): boolean => !!this.#renderer?.getLocatorRect(hit.locator);
   /** The search goes to a match, unless it can be read where it is. */
-  #goToHit = (hit: Pick<SearchHit, 'locator'>): void => this.#goToText(hit, true);
+  #goToHit = (hit: Pick<SearchHit, 'locator'>): void => {
+    if (this.#ready) this.notes.deselect(); // a highlight or a note is meant for the match now
+    this.#goToText(hit, true);
+  };
   #goToText(hit: Pick<SearchHit, 'locator'>, stepping: boolean): void {
     const renderer = this.#renderer;
     if (!this.#ready || !renderer) return;
     this.#stopMotion();
+    this.#noteVisit++; // also when there is nothing to go to: this is what the reader wants to see
     if (hitInView(renderer, hit, this.#host)) return;
     this.#history.begin(renderer.getLocator(), stepping);
     // A match is marked itself; a passage gets the tick, wherever in the view it lands.
     this.#travel(showHit(renderer, hit, this.#host), false, stepping, hit.locator);
   }
+  /** Enter in the search field, F3 anywhere: the next (1) or previous (-1) match. */
+  stepSearch = (dir: 1 | -1): void => {
+    this.#noteVisit++; // the match may still have to be found
+    this.#state.search?.step(dir);
+  };
   /** A row of the results: a panel that lies over the text makes way for the match. */
   openHit = (hit: SearchHit): void => {
     this.#state.search?.open(hit);
@@ -1224,8 +1240,10 @@ export class ReaderSession {
     // A search is for a single use too: it never opens by itself with the next book.
     if (!sidebar.open || sidebar.tab !== 'search') this.#rememberSidebar(sidebar.open);
     const searched = before.open && before.tab === 'search';
-    if (searched && !sidebar.open && this.#sidebarFloats('search')) this.#search.keepCurrent();
-    else this.#search.show(sidebar.open && sidebar.tab === 'search');
+    if (sidebar.open && sidebar.tab === 'search') this.#search.show(true);
+    // The other tabs leave the match alone that F3 marked while the search was closed.
+    else if (searched && !sidebar.open && this.#sidebarFloats('search')) this.#search.keepCurrent();
+    else if (searched) this.#search.show(false);
   }
 
   #openSidebar(tab: SidebarTab, byKey: boolean): void {
@@ -1374,16 +1392,6 @@ export class ReaderSession {
     if (owner === 'entry' || owner === 'navigation' || (owner === 'activator' && isActivationKey(e)))
       return ['panel'];
     return this.#auto && this.#auto.state !== 'off' ? ['reader.autoscroll', 'reader'] : ['reader'];
-  };
-
-  /**
-   * F3 and Shift+F3 go on through the matches wherever the focus is: a click on one leaves it in the
-   * text. Not an action of its own, but like any other key it is free for the reader to give away.
-   */
-  #stepSearch = (e: KeyboardEvent): void => {
-    if (e.key !== 'F3' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
-    if (this.#suspended || overlays.covering() || !this.#search.step(e.shiftKey ? -1 : 1)) return;
-    e.preventDefault();
   };
 
   /**
@@ -1612,8 +1620,6 @@ export class ReaderSession {
         },
       }),
     );
-    window.addEventListener('keydown', this.#stepSearch);
-    this.#stops.push(() => window.removeEventListener('keydown', this.#stepSearch));
 
     const on = <T extends EventTarget>(target: T, type: string, fn: EventListener, opts?: AddEventListenerOptions | boolean) => {
       target.addEventListener(type, fn, opts);
@@ -1655,6 +1661,14 @@ export class ReaderSession {
     on(host, 'reader-manual-input', manual);
     on(host, 'pointerdown', manual);
     on(host, 'touchstart', manual);
+    // F3 has no action of its own: in the field and here it only repeats Enter. What the reader has
+    // given the key to do comes first (the router), and so does whatever covers the text.
+    on(window, 'keydown', ((e: KeyboardEvent) => {
+      if (e.key !== 'F3' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (!this.#ready || this.#suspended || overlays.covering() || !this.#state.search?.getState().count) return;
+      e.preventDefault();
+      this.stepSearch(e.shiftKey ? -1 : 1);
+    }) as EventListener);
     on(window, 'keydown', ((e: KeyboardEvent) => {
       // Pressing a focused button is that button's business (the auto-scroll controls are buttons).
       if (isActivationKey(e) && keyOwner(e.target) === 'activator') return;

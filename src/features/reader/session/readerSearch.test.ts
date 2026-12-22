@@ -211,18 +211,3 @@ it('before this page: made again when the tab opens or the reader goes elsewhere
   await done();
   expect(count()).toBe(3);
 });
-it('steps from anywhere while the search is open or its match is marked, and not after that', async () => {
-  search.loaded(mount(0, '<p>a fox and a fox</p>').event);
-  expect(search.step(1)).toBe(false);
-  search.show(true);
-  expect(search.step(1)).toBe(false); // nothing is asked for
-  await find('fox');
-  expect(search.step(1)).toBe(true);
-  search.show(false);
-  search.keepCurrent();
-  expect(search.step(1)).toBe(true);
-  expect(controller!.getState().activeIndex).toBe(1);
-  search.dismissMark(() => true);
-  expect(search.step(1)).toBe(false);
-  expect(controller!.getState().activeIndex).toBe(1);
-});

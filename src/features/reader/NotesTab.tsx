@@ -14,6 +14,7 @@ import type { ReaderSession } from './session/ReaderSession';
 function groupsOf(
   rows: readonly Annotation[],
   lost: ReadonlySet<string>,
+  unsure: ReadonlySet<string>,
   unread: ReadonlySet<string>,
 ): NoteGroup[] {
   const groups: (NoteGroup & { rows: Annotation[] })[] = [];
@@ -32,7 +33,16 @@ function groupsOf(
       hint: 'Part of the book could not be read, and these passages may be in it. Folio will look again. Choose one to look now.',
       rows: waiting,
     });
-  const away = rows.filter((r) => lost.has(r.id));
+  const doubtful = rows.filter((r) => lost.has(r.id) && unsure.has(r.id));
+  if (doubtful.length)
+    groups.push({
+      key: 'unsure',
+      title: 'No certain place in the text now',
+      hint: 'The same words are also in other places, and it is not certain which of them you marked. They return to their places when the chapters are divided as before.',
+      lost: true,
+      rows: doubtful,
+    });
+  const away = rows.filter((r) => lost.has(r.id) && !unsure.has(r.id));
   if (away.length)
     groups.push({
       key: 'lost',
@@ -46,7 +56,7 @@ function groupsOf(
 
 /** The sidebar's Notes tab. */
 export function NotesTab({ session }: { session: ReaderSession }) {
-  const { status, rows, lost, unread, filter, opened } = useSyncExternalStore(
+  const { status, rows, lost, unsure, unread, filter, opened } = useSyncExternalStore(
     session.notes.subscribe,
     session.notes.getState,
   );
@@ -54,7 +64,10 @@ export function NotesTab({ session }: { session: ReaderSession }) {
   const panel = useRef<HTMLElement>(null);
   const highlightKey = useShortcut('annotation.highlight');
   const found = useMemo(() => filterNotes(rows, filter), [rows, filter]);
-  const groups = useMemo(() => groupsOf(found, lost, unread), [found, lost, unread]);
+  const groups = useMemo(
+    () => groupsOf(found, lost, unsure, unread),
+    [found, lost, unsure, unread],
+  );
   const { setFilter } = session.notes;
 
   if (status === 'error')

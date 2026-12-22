@@ -94,6 +94,34 @@ describe('highlights as text', () => {
     expect(exported('Born in\n1812. He wrote')).toBe('Born in  \n1812. He wrote\n');
     expect(exported('- one\nmore of it')).toBe('- one  \nmore of it\n');
   });
+  it('leaves indented code as it was typed', () => {
+    const exported = (note: string) =>
+      notesMarkdown([{ book, rows: [noteRow('1', { note })] }]).split('Amber\n\n')[1];
+    for (const own of [
+      '    alpha\n    beta',
+      '\talpha\n\tbeta',
+      'Look:\n\n    if x:\n        y\n\n    z\n\nAnd so on',
+      '- one\n\n      in the item\n      too', // four more than the text of the item
+      // Under a line that is a block of its own no empty line is needed.
+      '# head\n    alpha\n  -',
+      '***\n    alpha\n    beta',
+      '~~~\n```\na\n~~~\n    alpha\n    beta',
+    ])
+      expect(exported(`\n \n${own}\n`)).toBe(`${own}\n`);
+    for (const [own, code] of [
+      ['Title\n===\n    alpha\n    beta', '    alpha\n    beta'],
+      ['- # head\n      alpha\n      beta', '      alpha\n      beta'],
+    ])
+      expect(exported(own!)).toContain(`\n${code}\n`);
+    // Under a line of text it is no code, nor as a paragraph of a list item.
+    expect(exported('A line\n    set in\nthe end')).toBe('A line  \n    set in  \nthe end\n');
+    expect(exported('1. one\n   - two\n\n     a\n     b')).toBe(
+      '1. one\n   - two\n\n     a  \n     b\n',
+    );
+    expect(
+      notesPlain([{ book, rows: [noteRow('1', { note: '\n    alpha\n    beta\n' })] }]),
+    ).toContain(')\n    alpha\n    beta\n');
+  });
   it('puts several books one level lower, under one title', () => {
     const text = notesMarkdown([
       { book, rows: rows.slice(0, 1) },
