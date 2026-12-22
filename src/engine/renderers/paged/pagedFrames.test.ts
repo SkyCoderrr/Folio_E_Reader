@@ -6,6 +6,7 @@ import { compileStyle } from '../../style/compileStyle';
 import { DEFAULT_READING_STYLE } from '../../style/readingStyle';
 import { SectionFrame } from '../flow/sectionFrame';
 import { PagedFrames } from './pagedFrames';
+import { placeholderCss } from './placeholderFrame';
 
 const book = { sections: [] } as unknown as BookSource;
 const hooks = { frame: { onKey: () => {}, onWheel: () => {}, onLink: () => {} }, onSectionReady() {}, onReflow() {}, onReplace() {}, listen: () => () => {}, onRetry() {} };
@@ -70,6 +71,32 @@ describe('a section that fails to load (renderer-paged-1)', () => {
     expect(f.isPlaceholder(0)).toBe(false);
     expect(real!.text()!.total).toBe(4);
     expect(host.querySelectorAll('iframe')).toHaveLength(1);
+    f.destroy();
+  });
+
+  it('has the readable notice colours from the start and after a change of theme', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('URL', { createObjectURL: () => 'blob:placeholder', revokeObjectURL: () => {} });
+    const applied = vi.spyOn(SectionFrame.prototype, 'applyCss');
+    // Applies the style as the real one does, to a document jsdom cannot load.
+    vi.spyOn(SectionFrame.prototype, 'load').mockImplementation(async function (this: SectionFrame, url, _width, baseCss, styleCss) {
+      this.doc = document.implementation.createHTMLDocument(url);
+      this.applyCss(baseCss, styleCss);
+      return this.doc;
+    });
+    const unreadable = (background: string, text: string) =>
+      compileStyle({ ...DEFAULT_READING_STYLE, colors: { ...DEFAULT_READING_STYLE.colors, background, text } });
+    const first = unreadable('#FFFFFF', '#FFFF00');
+    const host = document.createElement('div');
+    const load = vi.fn<() => Promise<string>>().mockRejectedValue(new Error('missing'));
+    const f = new PagedFrames(host, { sections: [{ id: 's', size: 1, load, unload() {} }] } as unknown as BookSource, first, 48, () => 1, hooks);
+    await f.ensureMounted(0);
+    expect(f.isPlaceholder(0)).toBe(true);
+    expect(applied.mock.lastCall![1]).toBe(placeholderCss(first)); // the last style is the one that shows
+    const second = unreadable('#808080', '#7A7A7A');
+    f.applyStyle(second, 48);
+    expect(applied.mock.lastCall![1]).toBe(placeholderCss(second));
     f.destroy();
   });
 
