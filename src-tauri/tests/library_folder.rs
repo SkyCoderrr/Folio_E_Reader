@@ -500,3 +500,25 @@ fn a_first_folder_on_an_unplugged_drive_is_remembered_across_a_second_move() {
     assert_eq!(fs::read(third.join(&name)).unwrap(), b"book");
     assert!(!away.join(&name).exists() && !record.exists());
 }
+#[test]
+fn importing_a_book_that_waits_in_an_old_folder_restores_it_at_once() {
+    let (temp, db, mut settings) = fixture();
+    let old = real_book(&db, "book").file_path;
+    let books = temp.path().join("books");
+    change(&db, &mut settings, books.to_str(), false).unwrap();
+    fs::write(
+        db.profile.root.join("folder-move.json"),
+        serde_json::json!({"from":[Path::new(&old).parent()],"to":books}).to_string(),
+    )
+    .unwrap();
+    let again = real_book(&db, "book");
+    assert!(!again.file_missing);
+    assert_eq!(fs::read(&again.file_path).unwrap(), b"book");
+    library_folder::resume(
+        &db,
+        &Default::default(),
+        &std::sync::atomic::AtomicBool::new(false),
+    )
+    .unwrap();
+    assert!(!Path::new(&old).exists() && Path::new(&again.file_path).exists());
+}

@@ -180,13 +180,15 @@ fn process<R: Read>(
     match db.get(&id) {
         Ok(book) => {
             let destination = Path::new(&book.file_path);
+            // A book still waiting in an old folder is not missing, but this copy is quicker.
+            let absent = book.file_missing || !destination.exists();
             // A copy that cannot be read right now may still be fine; leave it alone.
-            let damaged = !book.file_missing
+            let damaged = !absent
                 && !holds_book(destination, &id).unwrap_or_else(|e| {
                     log::warn!("cannot check {}: {e}", destination.display());
                     true
                 });
-            if book.file_missing || damaged {
+            if absent || damaged {
                 make_room(db, destination)?;
                 journal.claim(db, destination, Some(&id), true)?;
                 check_closing(closing)?;
