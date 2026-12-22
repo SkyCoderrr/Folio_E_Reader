@@ -1,5 +1,6 @@
 export { Button } from './Button';
 export { Slider } from './Slider';
+export { ResetDot } from './ResetDot';
 export { NumberField } from './NumberField';
 export { Switch } from './Switch';
 export { Select } from './Select';

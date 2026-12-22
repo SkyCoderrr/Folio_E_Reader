@@ -3,7 +3,7 @@ import { ACTION_IDS } from '@contract/types';
 import { DEFAULT_KEYMAP, actionScope } from '../../engine/input/keymap';
 import {
   chordFromEvent,
-  findConflict,
+  findConflicts,
   formatChord,
   isReserved,
   normalizeChord,
@@ -45,6 +45,8 @@ it('applies the boss-key rule', () => {
   expect(validateBossChord('F5')).toEqual({ ok: false, reason: 'needsModifier' });
   expect(validateBossChord('Alt+F4')).toEqual({ ok: false, reason: 'reserved' });
   expect(validateBossChord('Ctrl+Alt+B').ok).toBe(true);
+  expect(validateBossChord('Shift+A')).toEqual({ ok: false, reason: 'typesText' });
+  expect(validateBossChord('Shift+F5').ok).toBe(true);
   expect(validateBossChord('Pause').ok).toBe(true);
   expect(validateBossChord('ScrollLock').ok).toBe(true);
   expect(validateBossChord('F13').ok).toBe(true);
@@ -60,11 +62,16 @@ it('finds no conflict between the default chords, across every contract action',
   }));
   for (const row of rows) {
     expect(row.chords, row.actionId).not.toHaveLength(0);
-    for (const chord of row.chords) expect(findConflict(rows, row.actionId, chord)).toBeNull();
+    for (const chord of row.chords) expect(findConflicts(rows, row.actionId, chord)).toEqual([]);
   }
   // Ctrl+F is Find in book in the reader and Search in the library.
   expect(DEFAULT_KEYMAP['search.open']).toEqual(DEFAULT_KEYMAP['library.search']);
-  expect(findConflict(rows, 'toc.toggle', 'Ctrl+F')?.actionId).toBe('search.open');
+  expect(findConflicts(rows, 'toc.toggle', 'Ctrl+F').map((r) => r.actionId)).toEqual(['search.open']);
+  // An app-wide action works in both places, so it meets both.
+  expect(findConflicts(rows, 'settings.open', 'Ctrl+F').map((r) => r.actionId).sort()).toEqual([
+    'library.search',
+    'search.open',
+  ]);
 });
 
 it('detects conflicts only inside one scope', () => {
@@ -73,7 +80,7 @@ it('detects conflicts only inside one scope', () => {
     { actionId: 'toc.toggle', scope: 'reader', chords: ['T'] },
     { actionId: 'autoscroll.pause', scope: 'reader.autoscroll', chords: ['Space'] },
   ];
-  expect(findConflict(rows, 'toc.toggle', 'Space')?.actionId).toBe('page.next');
-  expect(findConflict(rows, 'autoscroll.pause', 'Space')).toBeNull();
-  expect(findConflict(rows, 'toc.toggle', 'T')).toBeNull();
+  expect(findConflicts(rows, 'toc.toggle', 'Space').map((r) => r.actionId)).toEqual(['page.next']);
+  expect(findConflicts(rows, 'autoscroll.pause', 'Space')).toEqual([]);
+  expect(findConflicts(rows, 'toc.toggle', 'T')).toEqual([]);
 });

@@ -71,7 +71,11 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
-  max-width: 680px;
+  max-width: 720px;
+  margin-inline: auto;
+}
+.paneBody {
+  display: contents;
 }
 .paneTitle {
   margin: 0 0 calc(var(--space-2) * -1);
@@ -130,17 +134,25 @@
   justify-content: space-between;
   gap: var(--space-5);
   min-height: 40px;
+  /* Too narrow for both: the control goes under its text (never beside one-word lines). */
+  flex-wrap: wrap;
+  row-gap: var(--space-2);
 }
 .rowText {
   display: flex;
+  flex: 1 1 160px;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 .rowTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   color: var(--text-1);
 }
 .rowHint {
+  margin: 0;
   color: var(--text-3);
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
@@ -149,24 +161,31 @@
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  flex: none;
+  max-width: 100%;
 }
-.kbdHint {
-  display: inline-grid;
-  place-items: center;
-  min-width: 24px;
-  height: 24px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-  color: var(--text-2);
-  font: var(--fw-regular) var(--fs-caption) / 1 var(--font-ui);
+/* Sliders and font pickers line up in one column; fields fit "10,000". */
+.rowControl[data-wide] {
+  --num-w: 88px;
+  flex: 0 1 300px;
 }
-.numRow {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+.rowControl[data-wide] > * {
+  flex: 1;
+  min-width: 0;
+}
+.preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-lg);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.preview[data-stacked='true'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.preview > p {
+  margin: 0;
+  overflow: hidden;
 }
 .mono {
   font-family: var(--font-mono, ui-monospace, Consolas, monospace);
@@ -189,6 +208,9 @@
 .textarea:focus-visible {
   outline: var(--focus-ring) solid var(--accent);
   outline-offset: var(--focus-offset);
+}
+.textarea[aria-invalid='true'] {
+  border-color: var(--danger);
 }
 .error {
   color: var(--danger);
@@ -213,7 +235,7 @@
 }
 .keyRow {
   display: grid;
-  grid-template-columns: minmax(0, 232px) minmax(0, 1fr) 96px;
+  grid-template-columns: minmax(0, 232px) minmax(0, 1fr) auto;
   align-items: center;
   column-gap: var(--space-4);
   min-height: 44px;
@@ -263,30 +285,9 @@
 .recordBtn:focus-visible {
   color: var(--text-1);
 }
-.escHint {
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  white-space: nowrap;
-}
 .unassigned {
   color: var(--text-3);
   font-size: var(--fs-caption);
-}
-.resetDot {
-  position: relative;
-  flex: none;
-  width: 8px;
-  height: 8px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: var(--accent);
-  cursor: default;
-}
-.resetDot::after {
-  content: '';
-  position: absolute;
-  inset: -8px;
 }
 .chips {
   display: flex;
@@ -327,6 +328,7 @@
   transition: opacity var(--dur-hover) ease;
 }
 .keyRow:hover .chipX,
+.keyRow:focus-within .chipX,
 .chipX:focus-visible {
   opacity: 1;
 }
@@ -364,4 +366,50 @@
 }
 .groupHead + .keyTable > .scopeTitle {
   margin-top: 0;
+}
+
+@media (max-width: 899.98px) {
+  .pane {
+    padding-inline: var(--space-5);
+  }
+  .rowControl[data-wide] {
+    flex-basis: 260px;
+  }
+}
+/* Narrow windows (SettingsPage NARROW): the pane list becomes a wrapping strip above the pane. */
+@media (max-width: 719.98px) {
+  .body {
+    flex-direction: column;
+  }
+  .nav {
+    flex-direction: row;
+    flex-wrap: wrap;
+    width: auto;
+    padding: var(--space-2) var(--space-3);
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .navItem {
+    height: 28px;
+    padding: 0 10px;
+    font-size: var(--fs-caption);
+  }
+  .pane {
+    padding: var(--space-5) var(--space-4);
+  }
+  .paneInner {
+    gap: var(--space-5);
+  }
+  .rowControl[data-wide] {
+    flex: 1 1 260px;
+  }
+  .keyRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--space-1);
+    padding-block: var(--space-2);
+  }
+  .keyRow > .chips {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
 }

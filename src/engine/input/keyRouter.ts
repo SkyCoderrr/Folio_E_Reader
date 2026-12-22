@@ -3,11 +3,45 @@ import { subscribeReadingPause } from './pauseBus';
 import { isForwardedEvent } from '../renderers/FlowRenderer';
 import { effectiveKeymap, eventChord, inScope, SCOPE_PRIORITY, type Scope } from './keymap';
 
+/** Inputs that take no typing: a slider, a colour well, a tick box. */
+const UNTYPED = ['range', 'color', 'checkbox', 'radio', 'button', 'submit', 'reset', 'file'];
 export function isEditing(target: EventTarget | null): boolean {
   const el = target as Element | null;
   return !!el?.closest?.(
-    'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]',
+    `input${UNTYPED.map((type) => `:not([type="${type}"])`).join('')}, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]`,
   );
+}
+/** Ctrl chords that edit or move inside text: undo, clipboard, select all, word and line moves. */
+const EDITING_CODE =
+  /^(Key[ACVXYZ]|Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown|Backspace|Delete|Insert|Enter|NumpadEnter|Space)$/;
+/** Keys a slider or tick box uses itself. */
+const CONTROL_CODE = /^(Arrow(Up|Down|Left|Right)|Home|End|PageUp|PageDown|Space|Enter|NumpadEnter)$/;
+/**
+ * Whether a key pressed in a field can still be a shortcut. A field owns what types or edits in it
+ * and nothing else: Escape, function keys and the other Ctrl/Alt chords stay the app's, so touching
+ * a slider or a number field never switches the shortcuts off. (A field that uses Escape itself,
+ * to drop a draft, cancels the event first.) Ctrl+Alt is AltGr on many layouts, so it types.
+ */
+function fieldYields(e: KeyboardEvent): boolean {
+  const target = e.target as Element | null;
+  const typing = isEditing(target);
+  if (!typing && !target?.closest?.('input')) return true;
+  const plain = !e.ctrlKey && !e.altKey;
+  if (!typing) return !(plain && CONTROL_CODE.test(e.code));
+  if (e.code === 'Escape' || /^F\d+$/.test(e.code)) return true;
+  if (plain || (e.ctrlKey && e.altKey) || e.getModifierState?.('AltGraph')) return false;
+  if (e.altKey) return !/^(Backspace|Numpad\d)$/.test(e.code);
+  return !EDITING_CODE.test(e.code);
+}
+/**
+ * A field saves what was typed when focus leaves it. Leave and return, so that a shortcut used from
+ * the field acts on the value typed there and never loses it (closing the book, one size larger).
+ */
+function commitDraft(e: KeyboardEvent): void {
+  const field = (e.target as Element | null)?.closest?.<HTMLElement>('input, textarea');
+  if (!field || !isEditing(field) || field.ownerDocument.activeElement !== field) return;
+  field.blur();
+  field.focus({ preventScroll: true });
 }
 /** Value controls: they take typing or arrows and keep focus after a pointer press. */
 const ENTRY =
@@ -76,7 +110,7 @@ export function installKeyRouter(target: Window, options: RouterOptions): () => 
     )
       return;
     // Forwarded clones are deliberately untrusted and originate from the renderer mount.
-    if (!isForwardedEvent(e) && isEditing(e.target)) return;
+    if (!isForwardedEvent(e) && !fieldYields(e)) return;
     const chord = eventChord(e);
     const map = effectiveKeymap(
       typeof options.bindings === 'function' ? options.bindings() : options.bindings,
@@ -85,6 +119,7 @@ export function installKeyRouter(target: Window, options: RouterOptions): () => 
     for (const scope of SCOPE_PRIORITY.filter((s) => active.includes(s))) {
       for (const [action, chords] of Object.entries(map) as [ActionId, string[]][]) {
         if (!inScope(action, scope) || !chords.includes(chord)) continue;
+        if (action !== 'dismiss') commitDraft(e);
         if (options.handle(action, 'down', e)) {
           held.set(e.code, action);
           e.preventDefault();

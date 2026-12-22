@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { SETTINGS_PANES } from '@contract/types';
 import type {
   ActionId,
@@ -49,23 +49,48 @@ export interface SettingsPageProps {
   onRebind: (actionId: ActionId, chords: string[]) => void;
   onResetBinding: (actionId: ActionId) => void;
   onResetAllBindings: () => void;
+  /** The TXT chapter pattern the backend refused, shown where it is edited. */
+  refusedRegex?: string;
   /** App-level alerts (boss key unavailable, save errors), shown above the pane content. */
   alerts?: ReactNode;
+}
+
+/** Matches the media query in settings.module.css: the pane list becomes a strip above the pane. */
+const NARROW = '(max-width: 719.98px)';
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(() => window.matchMedia?.(NARROW).matches ?? false);
+  useEffect(() => {
+    const query = window.matchMedia?.(NARROW);
+    const update = () => setNarrow(query.matches);
+    query?.addEventListener('change', update);
+    return () => query?.removeEventListener('change', update);
+  }, []);
+  return narrow;
 }
 
 export function SettingsPage(p: SettingsPageProps) {
   const { settings, pane } = p;
 
   const onNavKey = (e: KeyboardEvent) => {
-    const step = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
-    if (!step) return;
-    e.preventDefault();
+    const count = SETTINGS_PANES.length;
     const i = SETTINGS_PANES.indexOf(pane);
-    const next = SETTINGS_PANES[(i + step + SETTINGS_PANES.length) % SETTINGS_PANES.length]!;
+    const to: Record<string, number | undefined> = {
+      ArrowDown: i + 1,
+      ArrowRight: i + 1,
+      ArrowUp: i - 1,
+      ArrowLeft: i - 1,
+      Home: 0,
+      End: count - 1,
+    };
+    const target = to[e.key];
+    if (target === undefined || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    const next = SETTINGS_PANES[(target + count) % count]!;
     p.onPaneChange(next);
     requestAnimationFrame(() => document.getElementById(`settings-tab-${next}`)?.focus());
   };
 
+  const narrow = useNarrow();
   const common = { settings, onPatch: p.onPatch };
   return (
     <div className={styles.page}>
@@ -81,7 +106,7 @@ export function SettingsPage(p: SettingsPageProps) {
         <nav
           className={styles.nav}
           role="tablist"
-          aria-orientation="vertical"
+          aria-orientation={narrow ? 'horizontal' : 'vertical'}
           aria-label="Settings"
           onKeyDown={onNavKey}
         >
@@ -101,7 +126,9 @@ export function SettingsPage(p: SettingsPageProps) {
             </button>
           ))}
         </nav>
+        {/* Keyed: every pane opens at its top. */}
         <main
+          key={pane}
           className={styles.pane}
           id="settings-panel"
           role="tabpanel"
@@ -138,7 +165,7 @@ export function SettingsPage(p: SettingsPageProps) {
                 onResetLibraryFolder={p.onResetLibraryFolder}
               />
             )}
-            {pane === 'txtCjk' && <TxtPane {...common} />}
+            {pane === 'txtCjk' && <TxtPane {...common} refusedRegex={p.refusedRegex} />}
             {pane === 'stats' && <StatsPane {...common} />}
             {pane === 'about' && (
               <AboutPane appVersion={p.appVersion} contractVersion={p.contractVersion} />

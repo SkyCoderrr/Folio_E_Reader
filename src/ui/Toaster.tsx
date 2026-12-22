@@ -6,7 +6,10 @@ export function Toaster() {
   return (
     <Sonner
       theme="dark"
-      position="bottom-right"
+      position="bottom-center" // clear of the side panels and their controls
+      toastOptions={{
+        actionButtonStyle: { background: 'transparent', color: 'var(--accent)', fontWeight: 600 },
+      }}
       style={
         {
           '--normal-bg': 'var(--surface-2)',
