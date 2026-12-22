@@ -179,6 +179,10 @@ export interface WindowSetCaptionRectsArgs {
   /** null = the title bar is not visible (reader chrome hidden), so no caption hit-testing. */
   rects: CaptionRects | null;
 }
+export interface WindowSetBackgroundArgs {
+  /** #RRGGBB, no alpha. */
+  color: string;
+}
 export interface WindowSetFullscreenArgs {
   fullscreen: boolean;
 }
@@ -844,6 +848,7 @@ export interface Commands {
   window_start_resize: { args: WindowStartResizeArgs; result: null };
   window_set_caption_rects: { args: WindowSetCaptionRectsArgs; result: null };
   window_show_system_menu: { args: EmptyArgs; result: null };
+  window_set_background: { args: WindowSetBackgroundArgs; result: null };
   open_external_url: { args: OpenExternalUrlArgs; result: null };
   app_take_open_files: { args: EmptyArgs; result: AbsPath[] };
   // M1

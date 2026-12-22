@@ -209,7 +209,7 @@ const idx = [...cmdMd.matchAll(/^\| `(\w+)` \| (M\d) \| ([^|]+) \|/gm)].map((m) 
 check(eq(idx.map((x) => x[0]), tsCmds.map((x) => x[0])), 'commands.md index != TS Commands');
 const early = idx.filter(([, m]) => ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M7', 'M8'].includes(m)).map(([n]) => n);
 check(eq([...early].sort(), Object.keys(examples).sort()), `examples != M0-M8: ${early.filter((n) => !examples[n])} | ${Object.keys(examples).filter((n) => !early.includes(n))}`);
-check(tsCmds.length === 44 && early.length === 44, `counts ${tsCmds.length} ${early.length}`);
+check(tsCmds.length === 45 && early.length === 45, `counts ${tsCmds.length} ${early.length}`);
 for (const [n] of tsCmds) {
   check(cmdMd.includes('### `' + n + '`'), `no section ${n}`);
   check(readme.includes('`' + n + '`'), `README map misses ${n}`);
@@ -256,7 +256,7 @@ for (const [g, v] of Object.entries(patched.styleOverrides)) if (Object.keys(v).
 check(eq(patched, examples.settings_patch.result), 'settings_patch example result != merge(settings_get, patch)');
 check(eq(examples.settings_set.args.settings, examples.settings_set.result), 'settings_set result != args');
 
-for (const name of ['txt_prepare', 'txt_preview_split', 'txt_prefs_set', 'bookmarks_list', 'bookmark_add', 'bookmark_remove', 'stats_session_save', 'stats_query', 'book_set_total_chars', 'window_show_system_menu', 'open_external_url', 'app_take_open_files', 'book_set_finished']) {
+for (const name of ['txt_prepare', 'txt_preview_split', 'txt_prefs_set', 'bookmarks_list', 'bookmark_add', 'bookmark_remove', 'stats_session_save', 'stats_query', 'book_set_total_chars', 'window_show_system_menu', 'window_set_background', 'open_external_url', 'app_take_open_files', 'book_set_finished']) {
   const row = cmdMd.split('\n').find((line) => line.startsWith('| `' + name + '` |'));
   check(row?.includes('| stable |'), 'new command is not stable: ' + name);
   check(cmdMd.split('\n').some((line) => line.startsWith('### `' + name + '`') && line.endsWith('stable')), 'section is not stable: ' + name);

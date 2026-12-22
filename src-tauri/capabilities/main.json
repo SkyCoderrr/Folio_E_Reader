@@ -12,6 +12,7 @@
     "allow-chapter-mark-read",
     "allow-book-set-section-chars",
     "allow-window-show-system-menu",
+    "allow-window-set-background",
     "allow-open-external-url",
     "allow-app-take-open-files",
     "allow-book-set-finished"

@@ -315,6 +315,7 @@ fn txt_bookmark_and_0_10_examples() {
     example!("bookmark_add", BookmarkAddArgs, Bookmark);
     example!("bookmark_remove", BookmarkRemoveArgs, ());
     example!("window_show_system_menu", EmptyArgs, ());
+    example!("window_set_background", WindowSetBackgroundArgs, ());
     example!("open_external_url", OpenExternalUrlArgs, ());
     example!("app_take_open_files", EmptyArgs, Vec<AbsPath>);
     example!("book_set_finished", BookSetFinishedArgs, BookRecord);

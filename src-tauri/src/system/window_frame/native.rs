@@ -1,6 +1,7 @@
 //! All functions touching Frame run on the window thread. No Chromium HWND discovery.
 use super::{
     FrameGate,
+    background::{Background, Rgb},
     geometry::{self, PhysicalRect},
 };
 use crate::contract::{
@@ -55,8 +56,6 @@ const ACTIVATION_ID: usize = 0x4552_0007;
 const RELAYOUT: u32 = WM_APP + 0x306;
 const ACTIVATED: u32 = WM_APP + 0x308;
 const SYSTEM_MENU: u32 = WM_APP + 0x307;
-// COLORREF is 0x00BBGGRR. Keep the native margins equal to the dark shell (#111214).
-const FRAME_COLOR: COLORREF = COLORREF(0x0014_1211);
 const BUTTONS: [CaptionButton; 3] = [
     CaptionButton::Minimize,
     CaptionButton::Maximize,
@@ -113,7 +112,7 @@ fn configure_dwm(hwnd: HWND) {
     }
 }
 
-fn fill_nonclient(hwnd: HWND, dc: HDC) -> Result<(), AppError> {
+fn fill_nonclient(hwnd: HWND, dc: HDC, color: Rgb) -> Result<(), AppError> {
     unsafe {
         let mut outer = RECT::default();
         let mut client = RECT::default();
@@ -144,7 +143,7 @@ fn fill_nonclient(hwnd: HWND, dc: HDC) -> Result<(), AppError> {
             },
         )
         .map_err(error)?;
-        let brush = CreateSolidBrush(FRAME_COLOR);
+        let brush = CreateSolidBrush(color.colorref());
         if brush.is_invalid() {
             return Err(error(windows::core::Error::from_thread()));
         }
@@ -171,16 +170,64 @@ fn fill_nonclient(hwnd: HWND, dc: HDC) -> Result<(), AppError> {
     }
 }
 
-fn paint_nonclient(hwnd: HWND) -> Result<(), AppError> {
+fn paint_nonclient(hwnd: HWND, color: Rgb) -> Result<(), AppError> {
     unsafe {
         let dc = GetWindowDC(Some(hwnd));
         if dc.is_invalid() {
             return Err(error(windows::core::Error::from_thread()));
         }
-        let result = fill_nonclient(hwnd, dc);
+        let result = fill_nonclient(hwnd, dc, color);
         ReleaseDC(Some(hwnd), dc);
         result
     }
+}
+
+/// The part of the client area that the webview does not cover (yet), as while resizing.
+fn fill_client(hwnd: HWND, dc: HDC, color: Rgb) -> bool {
+    unsafe {
+        let mut client = RECT::default();
+        if GetClientRect(hwnd, &mut client).is_err() {
+            return false;
+        }
+        let brush = CreateSolidBrush(color.colorref());
+        if brush.is_invalid() {
+            return false;
+        }
+        let filled = FillRect(dc, &client, brush) != 0;
+        let _ = DeleteObject(brush.into());
+        filled
+    }
+}
+
+/// Repaints the margins at once and changes nothing else about the window. Tauri's setter for the
+/// window is not used: Tao invalidates the whole client area in it, and its window does not clip
+/// its children, so the colour could flash over the page. activation_proc erases with ours instead.
+pub fn set_background(window: &WebviewWindow, color: Rgb) -> Result<(), AppError> {
+    let owned = window.clone();
+    window
+        .run_on_main_thread(move || {
+            if !owned.state::<Background>().replace(color) {
+                return;
+            }
+            let webview: &tauri::Webview = owned.as_ref();
+            if let Err(e) = webview.set_background_color(Some(color.into())) {
+                log::warn!("Webview background: {e}");
+            }
+            let Ok(hwnd) = owned.hwnd() else { return };
+            let hwnd = HWND(hwnd.0);
+            // A hidden or minimized window gets WM_NCPAINT when it is shown again.
+            let shown = unsafe { IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool() };
+            if shown
+                && frame(hwnd).is_some()
+                && let Err(e) = paint_nonclient(hwnd, color)
+            {
+                log::warn!("Native frame colour: {e}");
+            }
+        })
+        .map_err(|e| {
+            AppError::new(ErrorCode::WindowOpFailed, e.to_string())
+                .with_details(serde_json::json!({"op":"window_set_background"}))
+        })
 }
 
 /// with_webview dispatches to the UI thread, where subclassing is legal.
@@ -270,7 +317,7 @@ unsafe fn install_ui(
             state.children.borrow_mut().push(child);
         }
         configure_dwm(hwnd);
-        paint_nonclient(hwnd)?;
+        paint_nonclient(hwnd, state.background())?;
         state.layout()?;
         Ok(())
     }
@@ -566,7 +613,8 @@ fn primary_button_down() -> bool {
     }
 }
 
-/// Publishes the window state after each activation change, with either title bar. The focus events
+/// Publishes the window state after each activation change, with either title bar, and erases the
+/// client area in the current background. The focus events
 /// Tauri makes from WebView2 can come before Windows has switched the foreground window.
 pub fn watch_activation(window: &WebviewWindow) -> Result<(), AppError> {
     let owned = window.clone();
@@ -601,6 +649,16 @@ unsafe extern "system" fn activation_proc(
                     crate::system::window::publish(&window);
                 }
                 return LRESULT(0);
+            }
+            WM_ERASEBKGND => {
+                let color = WATCHED
+                    .with_borrow(Clone::clone)
+                    .map(|window| window.state::<Background>().get());
+                if let Some(color) = color
+                    && fill_client(hwnd, HDC(wparam.0 as *mut _), color)
+                {
+                    return LRESULT(1);
+                }
             }
             WM_NCDESTROY => {
                 WATCHED.set(None);
@@ -705,6 +763,9 @@ fn track_system_menu(hwnd: HWND) -> Result<(), AppError> {
 }
 
 impl Frame {
+    fn background(&self) -> Rgb {
+        self.window.state::<Background>().get()
+    }
     fn scale(&self) -> Result<f64, AppError> {
         geometry::scale_for_dpi(unsafe { GetDpiForWindow(self.hwnd) }).map_err(error)
     }
@@ -1190,7 +1251,7 @@ unsafe extern "system" fn parent_proc(
             // Own their painting without invoking the system caption/button painter.
             // Maximized/fullscreen have no margins: their HWND and client agree.
             WM_NCPAINT => {
-                if let Err(e) = paint_nonclient(hwnd) {
+                if let Err(e) = paint_nonclient(hwnd, frame.background()) {
                     log::warn!("Native frame paint: {e}");
                 }
                 return LRESULT(0);
@@ -1250,6 +1311,7 @@ unsafe extern "system" fn parent_proc(
 
 #[cfg(test)]
 mod tests {
+    use super::super::background::SHELL;
     use super::*;
     use windows::Win32::{
         Graphics::Gdi::{
@@ -1264,6 +1326,12 @@ mod tests {
         fn PrintWindow(hwnd: HWND, dc: HDC, flags: u32) -> BOOL;
     }
 
+    thread_local! {
+        static PROBE_COLOR: Cell<Option<Rgb>> = const { Cell::new(None) };
+    }
+    fn light() -> Rgb {
+        Rgb::parse("#F6EEDC").unwrap()
+    }
     unsafe extern "system" fn probe_proc(
         hwnd: HWND,
         msg: u32,
@@ -1285,8 +1353,8 @@ mod tests {
                     return LRESULT(0);
                 }
                 WM_NCPAINT => {
-                    if GetWindowLongPtrW(hwnd, GWLP_USERDATA) != 0 {
-                        let _ = paint_nonclient(hwnd);
+                    if let Some(color) = PROBE_COLOR.get() {
+                        let _ = paint_nonclient(hwnd, color);
                     }
                     return LRESULT(0);
                 }
@@ -1469,6 +1537,70 @@ mod tests {
         }
     }
 
+    /// The two painters on a bitmap, so that the result does not depend on a compositor.
+    #[test]
+    fn margins_and_client_take_the_given_colour_and_a_new_one_covers_it() {
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+                w!("STATIC"),
+                w!("EReader background colour"),
+                WS_THICKFRAME | WS_SYSMENU,
+                80,
+                80,
+                400,
+                300,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let window_dc = GetWindowDC(Some(hwnd));
+            let dc = CreateCompatibleDC(Some(window_dc));
+            let bitmap = CreateCompatibleBitmap(window_dc, 400, 300);
+            let old = SelectObject(dc, bitmap.into());
+            let result = std::panic::catch_unwind(|| {
+                let edges = || {
+                    [
+                        (0, 150),
+                        (399, 150),
+                        (200, 0),
+                        (200, 299),
+                        (0, 0),
+                        (399, 299),
+                    ]
+                };
+                let untouched = GetPixel(dc, 200, 150);
+                for color in [SHELL, light(), SHELL] {
+                    fill_nonclient(hwnd, dc, color).unwrap();
+                    for (x, y) in edges() {
+                        assert_eq!(GetPixel(dc, x, y), color.colorref(), "{color:?} {x},{y}");
+                    }
+                    assert_eq!(GetPixel(dc, 200, 150), untouched);
+                }
+                assert!(fill_client(hwnd, dc, light()));
+                let mut client = RECT::default();
+                GetClientRect(hwnd, &mut client).unwrap();
+                assert!(client.right > 0 && client.right < 400);
+                assert_eq!(GetPixel(dc, 0, 0), light().colorref());
+                assert_eq!(
+                    GetPixel(dc, client.right - 1, client.bottom - 1),
+                    light().colorref()
+                );
+                assert_eq!(GetPixel(dc, 399, 150), SHELL.colorref());
+            });
+            SelectObject(dc, old);
+            let _ = DeleteObject(bitmap.into());
+            let _ = DeleteDC(dc);
+            ReleaseDC(Some(hwnd), window_dc);
+            DestroyWindow(hwnd).unwrap();
+            if let Err(panic) = result {
+                std::panic::resume_unwind(panic);
+            }
+        }
+    }
+
     fn flush_probe(hwnd: HWND) {
         unsafe {
             use windows::Win32::Graphics::Gdi::RDW_UPDATENOW;
@@ -1579,18 +1711,21 @@ mod tests {
                 flush_probe(hwnd);
                 assert!(PrintWindow(hwnd, dc, 2).as_bool());
                 let before = GetPixel(dc, 0, 150);
-                SetWindowLongPtrW(hwnd, GWLP_USERDATA, 1);
-                flush_probe(hwnd);
-                assert!(PrintWindow(hwnd, dc, 2).as_bool());
-                assert_eq!(GetPixel(dc, 0, 150), FRAME_COLOR);
-                assert_eq!(GetPixel(dc, 399, 150), FRAME_COLOR);
-                assert_eq!(GetPixel(dc, 200, 0), FRAME_COLOR);
-                assert_eq!(GetPixel(dc, 200, 299), FRAME_COLOR);
-                assert_eq!(GetPixel(dc, 200, 150), client_color);
-                assert_ne!(
-                    before, FRAME_COLOR,
-                    "the unpainted NC probe should reproduce the edge defect"
-                );
+                for color in [SHELL, light()] {
+                    PROBE_COLOR.set(Some(color));
+                    flush_probe(hwnd);
+                    assert!(PrintWindow(hwnd, dc, 2).as_bool());
+                    assert_eq!(GetPixel(dc, 0, 150), color.colorref());
+                    assert_eq!(GetPixel(dc, 399, 150), color.colorref());
+                    assert_eq!(GetPixel(dc, 200, 0), color.colorref());
+                    assert_eq!(GetPixel(dc, 200, 299), color.colorref());
+                    assert_eq!(GetPixel(dc, 200, 150), client_color);
+                    assert_ne!(
+                        before,
+                        color.colorref(),
+                        "the unpainted NC probe should reproduce the edge defect"
+                    );
+                }
             });
             SelectObject(dc, old);
             let _ = DeleteObject(bitmap.into());

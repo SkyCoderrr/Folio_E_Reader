@@ -1,11 +1,13 @@
 //! Production native frame (ADR-003). HWNDs and COM objects stay on the UI thread.
 //! Windows visual/DPI/Snap acceptance is separate from compile/geometry checks.
+pub mod background;
 pub mod geometry;
 #[cfg(windows)]
 mod native;
 #[cfg(windows)]
 pub use native::{
-    install, set_caption_rects, set_fullscreen, show_system_menu, start_drag, watch_activation,
+    install, set_background, set_caption_rects, set_fullscreen, show_system_menu, start_drag,
+    watch_activation,
 };
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -13,6 +15,19 @@ use tauri::{Manager, WebviewWindow};
 
 #[cfg(not(windows))]
 pub fn watch_activation(_window: &WebviewWindow) -> Result<(), crate::contract::AppError> {
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn set_background(
+    window: &WebviewWindow,
+    color: background::Rgb,
+) -> Result<(), crate::contract::AppError> {
+    if window.state::<background::Background>().replace(color) {
+        window
+            .set_background_color(Some(color.into()))
+            .map_err(crate::storage::io_error)?;
+    }
     Ok(())
 }
 
@@ -41,6 +56,10 @@ pub fn page_load(window: &WebviewWindow, event: tauri::webview::PageLoadEvent) {
             gate.loaded.store(false, Ordering::Release);
             gate.invalidate();
             disable(window);
+            // The new page starts in the library and takes the shell colour for granted.
+            if let Err(e) = set_background(window, background::SHELL) {
+                log::warn!("Background of a new page: {e}");
+            }
         }
         tauri::webview::PageLoadEvent::Finished => {
             gate.loaded.store(true, Ordering::Release);

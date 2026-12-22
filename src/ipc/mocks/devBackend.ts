@@ -212,6 +212,8 @@ export function installDevBackend() {
     // The browser has no native overlay, so the buttons use their own click handlers.
     window_set_caption_rects: () => fail('NOT_IMPLEMENTED', 'No native frame in the browser'),
     window_show_system_menu: () => null,
+    window_set_background: ({ color }) =>
+      /^#[0-9a-f]{6}$/i.test(String(color)) ? null : fail('INVALID_ARGUMENT', 'Expected #RRGGBB'),
     open_external_url: () => null, // recorded in __folioDev.calls
     app_take_open_files: () => [],
     window_set_fullscreen: ({ fullscreen }) => (setWindow({ fullscreen: !!fullscreen }), null),

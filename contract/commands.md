@@ -18,6 +18,7 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `window_start_resize` | M0 | provisional | M0.6 | WIN-07 |
 | `window_set_caption_rects` | M0 | provisional | M0.6 | WIN-07 |
 | `window_show_system_menu` | M0 | stable | 0.10.0 | WIN-07 |
+| `window_set_background` | M0 | stable | 0.10.0 | Reading themes |
 | `open_external_url` | M0 | stable | 0.10.0 | Links in books |
 | `app_take_open_files` | M0 | stable | 0.10.0 | Open from Explorer |
 | `window_set_fullscreen` | M1 | stable | M1.6 | KB-06 |
@@ -53,7 +54,7 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `stats_query` | M8 | stable | M8.1a | ST-03…05 |
 | `book_set_total_chars` | M8 | stable | M8.1b | ST-01, ST-05 |
 
-Count: M0 11 · M1 3 · M2 4 · M3 9 · M4 3 · M5 5 · M7 5 · M8 4 = **44**.
+Count: M0 12 · M1 3 · M2 4 · M3 9 · M4 3 · M5 5 · M7 5 · M8 4 = **45**.
 
 ## General rules
 
@@ -82,7 +83,7 @@ No command returns file contents. Commands return **absolute paths**, and the we
 
 - **Profile** is resolved first (file-layout.md) and logged. `isTestProfile` ⇔ `E_READER_PROFILE_DIR` is set.
 - **Startup order:** resolve profile → logging → single-instance check (key per file-layout.md; a second instance with the same profile un-hides and focuses the first one, emitting `boss://shown { source: "secondInstance" }` if it was hidden, hands over the `.epub`/`.txt` paths of its command line (`app_take_open_files`), then exits) → load settings using the Rust M0.1 loader (defaults/repairs/migrations) → inspect DB version read-only, then open/migrate when supported (from M3; failure disables DB commands but keeps shell/settings usable) → create the window programmatically → register the boss key if `bossKey.enabled` (from M7) → tray (from M7) → show the window.
-- **Main window:** label `main`; default 1280 × 800; minimum 480 × 400 (LM-07); `decorations: false` when the title bar is `custom` (`true` when `native`); native shadow and rounded corners; background `#111214` from creation (no white flash); resizable; `dragDropEnabled: true`; zoom hotkeys disabled. Size, position, maximized state and monitor are restored from `window-state.json`; if the monitor is gone, the window is centred on the primary monitor (WIN-05). Hidden, minimized and fullscreen states are not restored at launch. Disable config-driven auto-creation.
+- **Main window:** label `main`; default 1280 × 800; minimum 480 × 400 (LM-07); `decorations: false` when the title bar is `custom` (`true` when `native`); native shadow and rounded corners; background `#111214` from creation (no white flash), later `window_set_background`; resizable; `dragDropEnabled: true`; zoom hotkeys disabled. Size, position, maximized state and monitor are restored from `window-state.json`; if the monitor is gone, the window is centred on the primary monitor (WIN-05). Hidden, minimized and fullscreen states are not restored at launch. Disable config-driven auto-creation.
 - **Browser accelerator keys disabled in release builds** (WebView2 `AreBrowserAcceleratorKeysEnabled = false`: no F5/Ctrl+R reload, Ctrl+P print, Ctrl+F find, Ctrl+Shift+I devtools), using stable `with_webview` on the main thread and `ICoreWebView2Settings3::put_AreBrowserAcceleratorKeysEnabled(false)`. Pin compatible Tauri/WebView2 COM bindings. Local `keybindings` still require DOM cancellation and IME handling; editing/navigation accelerators may remain and OS-reserved shortcuts are excluded. Debug builds keep devtools; WebView zoom is fixed at 1.
 - **WebView2 user-data folder** = `<profile>\webview\` via absolute `WebviewWindowBuilder::data_directory(profileDir.join("webview"))`. Pin logging to `TargetKind::Folder { path: profileDir.join("logs"), ... }` and window-state to `<profile>/window-state.json`. The guarantee covers app-controlled persistence/UDF; shared runtime/Windows maintenance is outside it.
 - **No network:** no `http` or `fs` plugin; CSP as in PRD §10.5. `open_external_url` only asks Windows to open the user's own browser or mail client; Rust and the webview still make no request.
@@ -208,6 +209,16 @@ Example (`examples/window_set_caption_rects.json`):
 Example (`examples/window_show_system_menu.json`):
 ```json
 { "args": {}, "result": null }
+```
+
+### `window_set_background` · M0 · stable
+- **Args:** `{ color: string }`, exactly `#RRGGBB` (either case, no alpha). **Returns:** `null`. **Errors:** `INVALID_ARGUMENT` (field `color`), `WINDOW_OP_FAILED`.
+- **Side effects:** the native parts of the window take this colour: the margins of the custom frame (repainted at once), the client area the webview does not cover yet while resizing, and the webview before a page paints. Nothing else about the window changes: no focus change, activation, move or repaint of the page, and no event. Works in every window state; a hidden or minimized window shows the colour when it comes back. The current colour again is a no-op. Not stored: every start, and every load of the page, begins with the dark shell `#111214`.
+- **UI:** `--surface-0` whenever it changes with the reading theme, and the shell's again when the book closes; one call at a time, the latest colour last. A failure is ignored.
+
+Example (`examples/window_set_background.json`):
+```json
+{ "args": { "color": "#F6EEDC" }, "result": null }
 ```
 
 ### `open_external_url` · M0 · stable
