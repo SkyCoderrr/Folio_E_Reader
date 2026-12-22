@@ -48,6 +48,15 @@ it('paints each colour, and a line under what has a note', () => {
   expect(m.doc.getElementById('er-notes')!.textContent).toContain(marks.blue.line);
   expect(m.doc.body.innerHTML).toBe('<p>one two <b>three</b> four</p>');
 });
+it('writes the text of each colour as that colour needs it', () => {
+  const m = mount('<p>one two three</p>');
+  const grey = noteMarks({ background: '#ffffff', text: '#ffff00' });
+  paintNotes(m.doc, m.text, [span('1', 0, 3), span('2', 4, 7, 'rose')], grey);
+  const css = m.doc.getElementById('er-notes')!.textContent;
+  for (const c of ['amber', 'rose'] as const)
+    expect(css).toContain(`background-color: ${grey[c].fill}; color: ${grey[c].ink};`);
+  expect(grey.amber.ink).not.toBe(grey.rose.ink);
+});
 it('stays below the marks of a search, and leaves them alone', () => {
   const m = mount('<p>one two three</p>');
   const colors = { current: 'red', others: 'red', underline: 'red', ink: 'red', othersInk: 'red' };

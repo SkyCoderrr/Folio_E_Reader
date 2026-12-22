@@ -237,6 +237,19 @@ describe('stylesheets', () => {
       css.split('\n').filter((l) => literal.test(l) && !/white-space|url\(/.test(l)).map((l) => `${f}: ${l.trim()}`));
     expect(bad).toEqual([]);
   });
+  it('write nothing in the quietest text colour on the tint of a selected row', () => {
+    // --text-3 is made for plain and hovered surfaces (PAIRS above). In "Go to" the row that leads
+    // nowhere is quiet, and selected: it has to step up.
+    const css = stylesheets.find(([f]) => f === 'features/reader/goto/goto.module.css')![1];
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, body]) => [selector!, body!] as const);
+    const of = (part: string) => rules.filter(([selector]) => selector.includes(part)).map(([, body]) => body).join();
+    expect(of(`.row[aria-selected='true'][aria-disabled='true']`)).toMatch(/color: var\(--text-2\)/);
+    const both = stylesheets.flatMap(([f, sheet]) =>
+      [...sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+        .filter(([, , body]) => /background[^;]*--active-tint/.test(body!) && /(?:^|[\s;])color:\s*var\(--text-3\)/.test(body!))
+        .map(([, selector]) => `${f}: ${selector!.trim()}`));
+    expect(both).toEqual([]);
+  });
   it('name only variables that exist', () => {
     const own = new Set(stylesheets.flatMap(([, css]) => [...css.matchAll(/(--[\w-]+)\s*:/g)].map((m) => m[1]!)));
     // Set by a component or by Base UI on the element itself.

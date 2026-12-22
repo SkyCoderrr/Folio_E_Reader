@@ -50,6 +50,26 @@ describe('writing highlights and notes', () => {
     ]);
     expect(ipc.annotationUpdate.mock.calls[1]![0]).toBe(first);
   });
+  it('moves many at once: one piece of news, and the ones that could not be written', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const heard = vi.fn();
+    noteStore.subscribe(heard);
+    const anchor = { ...noteRow('1').anchor, sectionIndex: 7 };
+    ipc.annotationUpdate
+      .mockRejectedValueOnce({ code: 'DB_ERROR', message: '' })
+      .mockResolvedValueOnce(noteRow('2', { anchor }));
+    const moves = ['1', '2'].map((id) => ({ id, anchor }));
+    expect([...(await noteStore.moveAll(moves, () => true))]).toEqual(['1']);
+    expect(heard).toHaveBeenCalledExactlyOnceWith([{ kind: 'put', row: noteRow('2', { anchor }) }]);
+    await noteStore.moveAll(moves, () => false);
+    expect(ipc.annotationUpdate).toHaveBeenCalledTimes(2);
+    expect(heard).toHaveBeenCalledOnce();
+    // What comes after it is told at once again.
+    ipc.annotationUpdate.mockResolvedValueOnce(noteRow('1', { color: 'blue' }));
+    await noteStore.update('1', { color: 'blue' });
+    expect(heard).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
   it('puts a colour on the newer row when another change came first', async () => {
     const newer = noteRow('1', {
       anchor: { ...noteRow('1').anchor, startChar: 99 },

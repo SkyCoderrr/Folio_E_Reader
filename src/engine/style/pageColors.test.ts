@@ -56,11 +56,15 @@ describe('search marks', () => {
     }
   });
 
-  it('underline the current match at 3:1, and follow the accent', () => {
-    expect(THEMES.filter((t) => contrast(rgb(searchMarks(t).underline), rgb(t.background)) < 3).map(name)).toEqual([]);
-    const [dark, sepia] = BUILTIN_PRESETS.map((p) => p.style.colors);
+  it('underline the current match at 3:1 on the page and on its own tint, and follow the accent', () => {
+    const faint = THEMES.filter((t) => {
+      const { underline, current } = searchMarks(t);
+      return [t.background, current].some((on) => contrast(rgb(underline), rgb(on)) < 3);
+    });
+    expect(faint.map(name)).toEqual([]);
+    const [dark, , light] = BUILTIN_PRESETS.map((p) => p.style.colors);
     expect(searchMarks(dark!).underline).toBe(dark!.accent.toLowerCase());
-    expect(searchMarks(sepia!).underline).toBe(sepia!.accent.toLowerCase());
+    expect(searchMarks(light!).underline).toBe(light!.accent.toLowerCase());
   });
 });
 

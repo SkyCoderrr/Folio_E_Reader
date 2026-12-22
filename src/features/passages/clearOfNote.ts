@@ -32,7 +32,7 @@ export function useNoteCard(): { id: number | null; box: Box | null } {
   const id = useSyncExternalStore(noteEditor.subscribe, () => noteEditor.get()?.id ?? null);
   const [box, setBox] = useState<Box | null>(null);
   useLayoutEffect(() => {
-    const el = document.querySelector('[data-note-card]');
+    const el = id === null ? null : document.querySelector('[data-note-card]');
     if (!el) return;
     const measure = () => {
       const { left, top, right, bottom } = el.getBoundingClientRect();

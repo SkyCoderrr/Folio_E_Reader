@@ -91,7 +91,7 @@ export default function MainApp() {
         quitting.current = false;
         toast.error('Your note could not be saved. Copy it, or close Folio again to quit without it.', {
           id: DRAFT_TOAST,
-          duration: Infinity,
+          duration: 10_000,
           // It may belong to a book that is not open, and then nothing else shows it.
           action: noteEditor.get()?.text.trim()
             ? { label: 'Copy note', onClick: () => void copyDraft() }

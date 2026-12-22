@@ -293,6 +293,11 @@ it('saves the note that is being written before it quits, and stays once when th
   expect(update).toHaveBeenCalledWith('1', { note: 'Typed' });
   expect(quits()).toBe(before);
   expect(document.body.textContent).toContain('close Folio again to quit without it');
+  // Its book may not be open: the message itself has the words.
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  await act(async () => button('Copy note').click());
+  expect(writeText).toHaveBeenCalledWith('Typed');
   await close();
   expect(quits()).toBe(before + 1);
   noteEditor.discard();

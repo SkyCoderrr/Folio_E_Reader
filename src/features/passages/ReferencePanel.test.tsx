@@ -1,10 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReaderSession } from '../reader/session/ReaderSession';
 import { ReferenceShelf, textLocator } from './reference';
 import { ReferenceButton } from './ReferenceButton';
+import { noteEditor } from '../notes/noteEditor';
+import { noteRow } from '../notes/testRows';
+import { clearOf } from './clearOfNote';
 import { openingScroll } from './openingScroll';
 import { ReferencePanel } from './ReferencePanel';
 import { useSettings } from '../../state/settingsStore';
@@ -121,6 +124,44 @@ it('waits behind a tab where there is no room, and folds away after going there'
   act(() => button('Go to passage')!.click());
   expect(goToPassage).toHaveBeenCalledOnce();
   expect(aside().textContent).toBe('Reference');
+});
+
+describe('over the text while a note is written', () => {
+  const note = (top: number, bottom: number) => {
+    const card = document.body.appendChild(document.createElement('section'));
+    card.dataset.noteCard = '';
+    card.getBoundingClientRect = () => ({ left: 12, top, right: 372, bottom }) as DOMRect;
+    return noteEditor.open({ row: noteRow('1') });
+  };
+  beforeEach(() => {
+    window.innerWidth = 480;
+    window.innerHeight = 640;
+  });
+  afterEach(() => act(() => noteEditor.discard()));
+
+  it('goes where there is more room, above or below it', async () => {
+    await note(200, 330);
+    show(480);
+    keep();
+    act(() => button('Reference')!.click());
+    expect(aside().style.top).toBe('338px');
+    expect(aside().style.maxHeight).toContain('238px');
+    expect(aside().dataset.raised).toBeUndefined();
+    act(() => noteEditor.discard());
+    expect(aside().style.top).toBe('');
+    const beside = { left: 400, right: 760 };
+    expect(clearOf({ left: 12, top: 300, right: 372, bottom: 560 }, beside, 640)).toBeNull();
+    expect(clearOf({ left: 12, top: 300, right: 412, bottom: 560 }, beside, 640)).toEqual({ top: 60, maxHeight: 232 });
+  });
+  it('lies over it when there is none, and under one that is opened later', async () => {
+    await note(100, 560);
+    show(480);
+    keep();
+    act(() => button('Reference')!.click());
+    expect(aside().dataset.raised).toBe('true');
+    await act(() => noteEditor.open({ row: noteRow('2') }));
+    expect(aside().dataset.raised).toBeUndefined();
+  });
 });
 
 it('never lies on the text by itself: without a margin the title bar has the button', () => {

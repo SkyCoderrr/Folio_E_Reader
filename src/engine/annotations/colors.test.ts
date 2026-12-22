@@ -59,6 +59,29 @@ describe('highlight colours', () => {
       for (const color of ANNOTATION_COLORS)
         expect(contrast(rgb(text), rgb(noteMarks({ background, text })[color].fill)), `${text} on ${background}, ${color}`).toBeGreaterThanOrEqual(4.5);
   });
+  it.each(['#000000', '#030303', '#000010'])('can be seen on the black page %s, and told apart', (background) => {
+    for (const text of ['#ffffff', '#c0c0c0', '#b0b0b0', '#a0a0a0']) {
+      const marks = noteMarks({ background, text });
+      for (const color of ANNOTATION_COLORS) {
+        const { fill, ink } = marks[color];
+        expect(contrast(rgb(fill), rgb(background)), `${color} for ${text}`).toBeGreaterThanOrEqual(1.25);
+        expect(contrast(rgb(text), rgb(fill)), `${color} for ${text}`).toBeGreaterThanOrEqual(4.5);
+        expect(ink).toBe(text);
+      }
+      for (const eye of Object.keys(EYES))
+        ANNOTATION_COLORS.forEach((a, i) =>
+          ANNOTATION_COLORS.slice(i + 1).forEach((b) =>
+            expect(apart(marks[a].fill, marks[b].fill, eye), `${a} and ${b}, ${eye}`).toBeGreaterThan(0.02)));
+    }
+  });
+  it('have readable text on them, whatever the colours, and the chosen one where that will do', () => {
+    const [grey, solarized, yellow] = [['#ffffff', '#767676'], ['#fdf6e3', '#657b83'], ['#ffffff', '#ffff00']] as const;
+    for (const [background, text] of [grey, solarized, yellow, ['#707070', '#808080'], ['#000000', '#404040'], ['#ff0000', '#ff0000']] as const)
+      for (const { fill, ink } of Object.values(noteMarks({ background, text })))
+        expect(contrast(rgb(ink), rgb(fill)), `${ink} on ${fill}, ${text} on ${background}`).toBeGreaterThanOrEqual(4.5);
+    for (const { background, text } of themes)
+      for (const { ink } of Object.values(noteMarks({ background, text }))) expect(ink).toBe(text.toLowerCase());
+  });
   it('never fail, whatever the colours', () => {
     for (const background of ['#000000', '#ffffff', '#ff0000', '#ffff00', '#808080'])
       for (const text of ['#000000', '#ffffff', '#ffff00', '#808080'])
