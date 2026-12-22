@@ -43,6 +43,7 @@ import {
 } from '../../toc/tocModel';
 import { ChapterMemory, type ChapterReadApi } from '../../toc/chapterMemory';
 import { sectionChapterLabels } from '../ReaderFooter.labels';
+import { isCjk, screenChars } from './screens';
 import { TransitionQueue } from './transitionQueue';
 
 export type Estimates = ReturnType<typeof readingEstimates>;
@@ -471,11 +472,15 @@ export class ReaderSession {
   #relocated(locator: Locator, jump: boolean): void {
     if (this.#disposed || !this.#host.isConnected) return;
     this.#lastLocator = locator;
-    const style = compileStyle(useSettings.getState().effectiveStyle);
-    const viewport = this.#renderer?.getViewportHeight() ?? 0;
-    const screenChars =
-      Math.max(1, viewport / style.lineHeightPx) * Math.max(1, (this.#host.clientWidth || 800) / style.fontSizePx);
-    this.#tracker.relocate(locator, screenChars, this.#jump || jump || !this.#ready || this.#state.measuring);
+    const screen = screenChars({
+      ...compileStyle(useSettings.getState().effectiveStyle),
+      widthPx: this.#host.clientWidth || 800,
+      heightPx: this.#renderer?.getViewportHeight() ?? 0,
+      pages: this.#state.effectivePages,
+      cjk: isCjk(this.#source?.metadata.language, locator.snippet),
+    });
+    // Up to a screen and a half counts as reading on (an estimate: page turns must not fall outside).
+    this.#tracker.relocate(locator, screen * 1.5, this.#jump || jump || !this.#ready || this.#state.measuring);
     this.#jump = false;
     this.#scheduleMarks();
     this.#setPosition(locator);

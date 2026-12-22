@@ -62,6 +62,8 @@ type Listeners = { [K in RendererEventName]: Set<(e: RendererEventMap[K]) => voi
 
 /** Above this speed (viewports per second) the mount radius grows from 1 to 2. */
 const FAST_VIEWPORTS_PER_SEC = 3;
+/** Longest stretch of unbroken scrolling without a `relocate`. */
+const MAX_UNREPORTED_MS = 1000;
 const EXTERNAL = /^(?!blob:)[a-z][a-z0-9+.-]*:/i;
 
 export class FlowRenderer implements Renderer {
@@ -76,6 +78,8 @@ export class FlowRenderer implements Renderer {
   #raf = 0;
   #resizeRaf = 0;
   #settle = 0;
+  /** When the movement not reported yet began; 0 = at rest. */
+  #movingSince = 0;
   #resizeEnd = 0;
   #nav = 0;
   #position = new ScrollPosition();
@@ -361,8 +365,12 @@ export class FlowRenderer implements Renderer {
 
   #onScroll = (): void => {
     this.#scheduleUpdate();
+    const now = performance.now();
+    this.#movingSince ||= now;
+    // Auto-scroll never rests: without a limit the position, its save and the stats stand still.
+    const wait = Math.min(this.#opts.settleMs, Math.max(0, this.#movingSince + MAX_UNREPORTED_MS - now));
     window.clearTimeout(this.#settle);
-    this.#settle = window.setTimeout(() => this.#onSettle(), this.#opts.settleMs);
+    this.#settle = window.setTimeout(() => this.#onSettle(), wait);
   };
 
   #scheduleUpdate(): void {
@@ -398,6 +406,7 @@ export class FlowRenderer implements Renderer {
   }
 
   #onSettle(): void {
+    this.#movingSince = 0;
     const slots = this.#slots;
     const style = this.#style;
     if (!slots || !style) return;

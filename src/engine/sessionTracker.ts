@@ -93,7 +93,11 @@ export class SessionTracker {
     this.idleMs = idleMs;
     if (!enabled) this.split();
   }
-  relocate(locator: Locator, screenChars: number, jump = false) {
+  /**
+   * The reader moved to `locator`. `turnChars` is the most characters reading on can pass at once
+   * (a screen of this script and layout, with a margin); a longer way is a jump, not reading.
+   */
+  relocate(locator: Locator, turnChars: number, jump = false) {
     this.tick();
     const old = this.position;
     const delta =
@@ -102,7 +106,7 @@ export class SessionTracker {
         : old?.sectionIndex === locator.sectionIndex
           ? locator.charOffset - old.charOffset
           : 0;
-    if (!jump && this.session && delta > 0 && delta <= screenChars) {
+    if (!jump && this.session && delta > 0 && delta <= turnChars) {
       this.session.charsRead += delta;
       const sample = this.samples.at(-1);
       if (sample) {
