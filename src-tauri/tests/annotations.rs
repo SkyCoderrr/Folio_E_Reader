@@ -442,7 +442,7 @@ fn populated(path: &std::path::Path, version: usize) -> Connection {
     .unwrap();
     c
 }
-fn rows(c: &Connection) -> Vec<(String, Vec<Vec<Sql>>)> {
+fn rows(c: &Connection) -> Tables {
     [
         "books",
         "book_prefs",
@@ -465,6 +465,21 @@ fn rows(c: &Connection) -> Vec<(String, Vec<Vec<Sql>>)> {
     })
     .into()
 }
+type Tables = Vec<(String, Vec<Vec<Sql>>)>;
+/// From version 3 the update also records which book files Folio made (own_files.rs). That record is
+/// all it may add to a book: it has to be there, and without it the rows are the old ones.
+fn without_own_files(mut tables: Tables) -> Tables {
+    for book in &mut tables[0].1 {
+        let Some(Sql::Text(meta)) = book.last_mut() else {
+            panic!("meta_json comes last in books")
+        };
+        let mut json: serde_json::Value = serde_json::from_str(meta).unwrap();
+        let own = json.as_object_mut().unwrap().remove("ownFiles");
+        assert!(own.is_some_and(|own| own.is_array()));
+        *meta = json.to_string();
+    }
+    tables
+}
 #[test]
 fn updating_a_library_in_use_keeps_every_row_and_adds_an_empty_table() {
     for version in [3, 4] {
@@ -475,8 +490,12 @@ fn updating_a_library_in_use_keeps_every_row_and_adds_an_empty_table() {
         drop(old);
         let db = Database::open(p.clone(), p.root.join("library"));
         db.available().unwrap();
+        let kept = |c: &Connection| match version {
+            3 => without_own_files(rows(c)),
+            _ => rows(c),
+        };
         db.with(|c| {
-            assert_eq!(rows(c), before, "from v{version}");
+            assert_eq!(kept(c), before, "from v{version}");
             let problems: i64 = c
                 .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |r| {
                     r.get(0)
@@ -495,7 +514,7 @@ fn updating_a_library_in_use_keeps_every_row_and_adds_an_empty_table() {
         let db = Database::open(p.clone(), p.root.join("library"));
         assert_eq!(all(&db), [added]);
         db.with(|c| {
-            assert_eq!(rows(c), before);
+            assert_eq!(kept(c), before);
             Ok(())
         })
         .unwrap();
