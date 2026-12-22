@@ -81,6 +81,7 @@
  * Touch: the page only learns of a press once the finger is up, too late to start the native move
  * loop, so WebView2 itself must treat the bar as a caption. Not with a mouse: a drag region sends
  * the page no pointer events, and the reader needs them to keep its bar shown under the pointer.
+ * The attribute (useTouchTitleBar) is for laptops with both; keep the two blocks the same.
  */
 @media (pointer: coarse) {
   .bar {
@@ -92,6 +93,15 @@
     -webkit-app-region: no-drag;
     app-region: no-drag;
   }
+}
+:global(:root[data-touch]) .bar {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+:global(:root[data-touch]) .bar :is(button, a, input, select, textarea, [role='button'], [data-no-drag]),
+:global(:root[data-touch] :is([role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'])) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
 }
 
 .kbd {

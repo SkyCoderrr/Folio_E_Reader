@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { toast } from 'sonner';
 import type { TxtBookPrefs } from '@contract/types';
 import { invoke } from '../../ipc/commands';
+import { Dialog } from '../../ui/kit';
 import { ChapterDetectionDialog, type ChapterDetectionDialogProps } from './ChapterDetectionDialog';
 import { TxtSettingsDialogs } from './TxtSettingsDialogs';
 
@@ -260,4 +261,63 @@ it('gives the focus to the text or the list when it closes', async () => {
   await act(async () => root.render(null));
   await settle();
   expect(document.activeElement).toBe(list);
+});
+
+it.each(['encoding', 'chapters'] as const)(
+  '%s: the keyboard starts on the first field, however fast the preferences come',
+  async (mode) => {
+    const field = () => (mode === 'encoding' ? radios().find((r) => r.checked) : ta());
+    const list = document.createElement('div');
+    list.tabIndex = 0;
+    document.body.append(list);
+    for (const wait of [0, 1, 10, 'late'] as const) {
+      let arrive = () => {};
+      list.focus();
+      vi.mocked(invoke).mockImplementation((async (cmd: string) => {
+        if (cmd !== 'txt_prefs_set') return { count: 1, first20: ['One'] };
+        if (wait === 'late') await new Promise<void>((r) => (arrive = r));
+        else if (wait) await new Promise((r) => setTimeout(r, wait));
+        return saved;
+      }) as never);
+      await dialog(mode, {});
+      if (wait === 'late') {
+        await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
+        // Still loading: on the dialog, not on Cancel.
+        expect(document.activeElement).toBe(document.querySelector('[role=dialog]'));
+        arrive();
+      }
+      await act(async () => void (await new Promise((r) => setTimeout(r, 120))));
+      expect(document.activeElement, `after ${wait}`).toBe(field());
+      await act(async () => root.render(null));
+    }
+  },
+);
+
+it('a field that comes just as the dialog takes the focus gets it', async () => {
+  let there = false; // asked once before the content is there; the focus follows a frame later
+  const initialFocus = () => {
+    const field = there ? document.querySelector<HTMLElement>('input') : null;
+    there = true;
+    return field;
+  };
+  await act(async () =>
+    root.render(
+      <Dialog open title="T" initialFocus={initialFocus} actions={<button>Cancel</button>}>
+        <input />
+      </Dialog>,
+    ),
+  );
+  await settle();
+  expect(document.activeElement).toBe(document.querySelector('input'));
+});
+
+it('leaves the focus alone when the user has moved on before the preferences come', async () => {
+  let answer!: (prefs: TxtBookPrefs) => void;
+  vi.mocked(invoke).mockImplementation((() => new Promise((r) => (answer = r as never))) as never);
+  await dialog('encoding', {});
+  await settle();
+  btn('Cancel').focus();
+  await act(async () => answer(saved));
+  await settle();
+  expect(document.activeElement).toBe(btn('Cancel'));
 });

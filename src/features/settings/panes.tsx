@@ -494,14 +494,14 @@ export function TxtPane({
         />
       </Group>
       <Group title="Paragraphs">
-        <Row title="Paragraph breaks" hint="Auto picks lines or blank lines from the text.">
+        <Row title="Start a new paragraph at" hint="Auto picks lines or blank lines from the text.">
           <Select
-            label="Paragraph breaks"
+            label="Start a new paragraph at"
             value={s.txt.paragraphMode}
             options={[
               { value: 'auto', label: 'Auto' },
               { value: 'line', label: 'Every line' },
-              { value: 'blank', label: 'Blank lines' },
+              { value: 'blank', label: 'Blank line' },
             ]}
             onChange={(v) => onPatch({ txt: { paragraphMode: v } })}
           />

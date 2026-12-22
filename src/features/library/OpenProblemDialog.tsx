@@ -7,7 +7,7 @@ import { Button, Dialog, DialogClose } from '../../ui/kit';
 export function OpenProblemDialog({
   book,
   error,
-  libraryOffline = false,
+  libraryOffline,
   onClose,
   onRetry,
   onAddAgain,
@@ -15,7 +15,7 @@ export function OpenProblemDialog({
 }: {
   book: BookRecord;
   error: unknown;
-  libraryOffline?: boolean;
+  libraryOffline: boolean;
   onClose(): void;
   onRetry(): void;
   onAddAgain(): void;

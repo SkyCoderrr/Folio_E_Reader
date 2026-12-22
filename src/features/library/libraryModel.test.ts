@@ -1,3 +1,4 @@
+import { formatDay } from '../stats/format';
 import { describe, expect, it } from 'vitest';
 import type { BookRecord } from '@contract/types';
 import { readFileSync } from 'node:fs';
@@ -173,7 +174,9 @@ it('formats file sizes', () => {
 });
 
 describe('formatLastRead / coverColor', () => {
-  const now = 10 * 86_400_000;
+  // Local time: days change at the reader's midnight.
+  const now = new Date(2026, 11, 22, 14, 0).getTime();
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 0).getTime();
   it('is relative up to 7 days', () => {
     expect(formatLastRead(null, now)).toBe('Never');
     expect(formatLastRead(now - 30_000, now)).toBe('Just now');
@@ -182,6 +185,23 @@ describe('formatLastRead / coverColor', () => {
     expect(formatLastRead(now - 86_400_000, now)).toBe('Yesterday');
     expect(formatLastRead(now - 4 * 86_400_000, now)).toBe('4 days ago');
     expect(formatLastRead(now - 9 * 86_400_000, now)).not.toMatch(/ago/);
+  });
+  it('counts calendar days, as the statistics do', () => {
+    const ts = [at(21, 23), at(21, 1), at(20, 23), at(20, 1), at(15, 23), at(14, 23)];
+    expect(ts.slice(0, 5).map((t) => formatLastRead(t, now))).toEqual([
+      'Yesterday',
+      'Yesterday',
+      '2 days ago',
+      '2 days ago',
+      '7 days ago',
+    ]);
+    expect(formatLastRead(ts[5]!, now)).toContain('14');
+    for (const t of ts)
+      expect(formatLastRead(t, now) === 'Yesterday').toBe(
+        formatDay(new Date(t).toISOString(), 'en', new Date(now)) === 'Yesterday',
+      );
+    // Just past midnight.
+    expect(formatLastRead(at(21, 23), at(22, 0))).toBe('Yesterday');
   });
   it('cover colour is stable per id', () => {
     expect(coverColor('x')).toBe(coverColor('x'));

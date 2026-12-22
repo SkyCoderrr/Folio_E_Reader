@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { ACTION_IDS } from '@contract/types';
 import type { AppInfo, BossKeyStatus } from '@contract/types';
-import { invoke } from '../ipc/commands';
-import { bossKeyFailureCopy } from '../ipc/errorCopy';
+import { invoke, isAppError } from '../ipc/commands';
+import { bossKeyFailureCopy, errorCopy } from '../ipc/errorCopy';
 import { useSettings, flushSettings } from '../state/settingsStore';
 import {
   CHAPTER_REGEX,
@@ -11,11 +11,13 @@ import {
   settingsErrorCopy,
 } from '../state/settingsNotice';
 import { toast } from 'sonner';
+import { moveSummary } from '../state/importSummary';
 import { useLibrary, errorMessage } from '../state/libraryStore';
 import { DEFAULT_KEYMAP, actionScope } from '../engine/input/keymap';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { actionLabel } from '../features/settings/actionLabels';
 import { Button, Dialog } from '../ui/kit';
+import styles from './SettingsScreen.module.css';
 
 /**
  * Remembers what had focus when Settings opened (called while the first render runs: once it is on
@@ -32,6 +34,12 @@ function rememberFocus(): () => void {
         ?.focus({ preventScroll: true });
   };
 }
+
+/** The usual words for this code are about the folder in use, which is fine. */
+const folderProblem = (e: unknown) =>
+  isAppError(e) && e.code === 'LIBRARY_FOLDER_INVALID'
+    ? 'Folio cannot use this folder. Choose another one; your books have not been moved.'
+    : errorCopy(e);
 
 export function SettingsScreen({
   onBack,
@@ -68,7 +76,8 @@ export function SettingsScreen({
     dismissSettingsError(); // shown here from now on, or no longer true
   }, [error]);
   const [message, setMessage] = useState('');
-  const [folder, setFolder] = useState<{ path: string | null } | null>(null);
+  /** The folder that was chosen, and why it could not be used. */
+  const [folder, setFolder] = useState<{ path: string | null; problem?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [libraryDir, setLibraryDir] = useState<string | null>(null);
   const boss = async (
@@ -90,20 +99,31 @@ export function SettingsScreen({
   };
   const changeFolder = async (moveFiles: boolean) => {
     if (!folder || busy) return;
+    const { path } = folder;
     setBusy(true);
     setMessage('');
+    setFolder({ path });
     try {
       await flushSettings();
-      const result = await invoke('library_set_folder', { path: folder.path, moveFiles });
+      const result = await invoke('library_set_folder', { path, moveFiles });
       setLibraryDir(result.libraryDir);
       setFolder(null);
-      if (result.failed.length) setMessage(result.failed.map((f) => errorMessage(f)).join('; '));
-      await useLibrary.getState().refresh();
+      if (result.failed.length)
+        setMessage(moveSummary(result, useLibrary.getState().books));
     } catch (e) {
-      setMessage(errorMessage(e));
+      // In the dialog: the page behind it is dimmed, and out of reach.
+      setFolder({ path, problem: folderProblem(e) });
+      return;
     } finally {
       setBusy(false);
     }
+    await useLibrary
+      .getState()
+      .refresh()
+      .catch((e: unknown) => setMessage(errorMessage(e)));
+  };
+  const closeFolder = () => {
+    if (!busy) setFolder(null);
   };
   const refusedRegex = rejected[CHAPTER_REGEX] as string | undefined;
   const books = useLibrary((s) => s.books.length);
@@ -184,24 +204,31 @@ export function SettingsScreen({
       <Dialog
         open={folder !== null}
         onOpenChange={(open) => {
-          if (!open && !busy) setFolder(null);
+          if (!open) closeFolder();
         }}
         title="Move existing books?"
         description={`New books will be copied to:\n${folder?.path ?? 'The default library folder'}\n\n${existing} in the old folder and can only be opened after being moved.`}
         actions={
           <>
-            <Button disabled={busy} variant="ghost" onClick={() => setFolder(null)}>
+            {/* Not `disabled`: that would drop the focus to <body>. */}
+            <Button aria-disabled={busy} variant="ghost" onClick={closeFolder}>
               Cancel
             </Button>
-            <Button disabled={busy} onClick={() => void changeFolder(false)}>
+            <Button aria-disabled={busy} onClick={() => void changeFolder(false)}>
               Leave them
             </Button>
-            <Button variant="primary" disabled={busy} onClick={() => void changeFolder(true)}>
+            <Button variant="primary" aria-disabled={busy} onClick={() => void changeFolder(true)}>
               {busy ? 'Moving…' : 'Move books'}
             </Button>
           </>
         }
-      />
+      >
+        {folder?.problem ? (
+          <p role="alert" className={styles.problem}>
+            {folder.problem}
+          </p>
+        ) : null}
+      </Dialog>
     </div>
   );
 }

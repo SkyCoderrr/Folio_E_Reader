@@ -36,6 +36,7 @@ import {
 } from './libraryModel';
 import { quietFocus } from './quietFocus';
 import { useKeepFocus } from './useKeepFocus';
+import { useSlow } from '../reader/useSlow';
 import { useVirtualRows, useWidth } from '../../ui/useVirtualRows';
 import styles from './LibraryView.module.css';
 
@@ -64,6 +65,8 @@ export interface LibraryViewProps {
   /** Where the list was left; restored when the library is shown again. */
   scrollTop?: number;
   importing: { done: number; total: number } | null;
+  /** The book that is being opened: its card says so once that takes a while. */
+  opening?: string | null;
   coverUrl(book: BookRecord): string | null;
   onViewChange(view: 'grid' | 'list'): void;
   onSortChange(sort: LibrarySort, dir: SortDir): void;
@@ -158,6 +161,7 @@ export function LibraryView(props: LibraryViewProps) {
   const menuFrom = useRef<HTMLElement | null>(null);
   const [removing, setRemoving] = useState<string[] | null>(null);
   const [details, setDetails] = useState<string | null>(null);
+  const openingSlowly = useSlow(!!props.opening) ? props.opening : null;
   const shortcut = useShortcuts();
 
   const empty = status === 'ready' && books.length === 0;
@@ -202,19 +206,19 @@ export function LibraryView(props: LibraryViewProps) {
     if (chosen.length) scrollToIndex(activeIndex);
   };
   // Grid and list have rows of different heights: the active book, or else the first one in view,
-  // stays where it is in the window.
-  const held = useRef<{ index: number; offset: number } | null>(null);
+  // stays where it is in the window. At the top the window stays there, but not without the book
+  // that was selected in it.
+  const held = useRef<{ index: number; offset: number | null } | null>(null);
   const changeView = (next: 'grid' | 'list') => {
     const g = geometry();
     if (g && next !== view) {
       const { box, covered, topOf } = g;
       const inView = topOf(activeIndex) - box.scrollTop;
+      const visible = inView + stride > covered && inView < box.clientHeight;
       const row = Math.max(0, Math.round((box.scrollTop + covered - topOf(0)) / stride));
-      const index =
-        inView + stride > covered && inView < box.clientHeight
-          ? activeIndex
-          : Math.min(row * columns, shown.length - 1);
-      held.current = { index, offset: topOf(index) - box.scrollTop };
+      const index = visible ? activeIndex : Math.min(row * columns, shown.length - 1);
+      if (box.scrollTop > 0) held.current = { index, offset: topOf(index) - box.scrollTop };
+      else if (visible && chosen.length) held.current = { index, offset: null };
     }
     onViewChange(next);
   };
@@ -233,7 +237,8 @@ export function LibraryView(props: LibraryViewProps) {
     held.current = null;
     if (!place) return;
     const now = latest.current.geometry();
-    if (now) now.box.scrollTop = now.topOf(place.index) - place.offset;
+    if (now && place.offset !== null)
+      now.box.scrollTop = now.topOf(place.index) - place.offset;
     latest.current.scrollToIndex(place.index);
   }, [view]);
 
@@ -492,6 +497,7 @@ export function LibraryView(props: LibraryViewProps) {
       selected: selected.has(b.id),
       active: index === activeIndex,
       menu: menu.open && menu.ids.includes(b.id),
+      opening: b.id === openingSlowly,
     };
     return view === 'grid' ? (
       <BookCard key={b.id} {...p} />
@@ -631,6 +637,7 @@ export function LibraryView(props: LibraryViewProps) {
                   width={width - 2 * CARD_PAD}
                   timeLeftMs={timeLeftMs}
                   coverUrl={coverUrl}
+                  opening={openingSlowly}
                   onOpen={onOpen}
                   onMenu={(id, x, y, from, keyboard) => openMenu([id], x, y, from, keyboard)}
                 />
@@ -728,6 +735,9 @@ export function LibraryView(props: LibraryViewProps) {
           </div>
         )}
       </main>
+      <div className={styles.spoken} role="status">
+        {openingSlowly ? `Opening “${byId(openingSlowly)?.title ?? 'book'}”…` : ''}
+      </div>
 
       <BookMenu
         open={menu.open}

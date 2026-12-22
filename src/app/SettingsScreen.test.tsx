@@ -7,6 +7,8 @@ import defaults from '../../contract/settings.defaults.json';
 import { mergePatch } from '../state/appearance';
 import { flushSettings, useSettings } from '../state/settingsStore';
 import { useSettingsNotice } from '../state/settingsNotice';
+import { useLibrary } from '../state/libraryStore';
+import { sampleBooks } from '../dev/sampleBooks';
 import { SettingsScreen } from './SettingsScreen';
 
 const mocks = vi.hoisted(() => ({
@@ -152,4 +154,75 @@ it('reports a background write that fails, once, and takes it back when the chan
   await flush();
   expect(disk.styleOverrides.font?.size).toBe(27);
   expect(mocks.toast.dismiss).toHaveBeenCalledWith('settings-save');
+});
+
+/** Settings › Library › Change… up to the question about the books; `answer`: library_set_folder. */
+const pickFolder = async (answer: () => Promise<unknown>) => {
+  const others = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (command: string, args: never) =>
+    command === 'dialog_pick_folder'
+      ? 'D:\\Books'
+      : command === 'library_set_folder'
+        ? answer()
+        : others(command, args),
+  );
+  useSettings.getState().patch({ ui: { settingsLastPane: 'library' } });
+  await mount();
+  await toggle(true);
+  await act(async () => named('Change…').click());
+};
+const named = (name: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent === name)!;
+const pause = () => act(async () => new Promise((r) => setTimeout(r, 40)));
+
+it('a refused library folder is explained in the dialog, which keeps the focus', async () => {
+  let refuse!: () => void;
+  await pickFolder(
+    () =>
+      new Promise((_, reject) => {
+        refuse = () => reject({ code: 'LIBRARY_FOLDER_INVALID', message: 'raw' });
+      }),
+  );
+  await pause();
+  const move = named('Move books');
+  move.focus();
+  await act(async () => move.click());
+  expect(move.textContent).toBe('Moving…');
+  expect(document.activeElement).toBe(move);
+  await act(async () => move.click()); // once is enough
+  expect(mocks.invoke.mock.calls.filter(([c]) => c === 'library_set_folder')).toHaveLength(1);
+  await act(async () => named('Cancel').click()); // and it cannot be left half-way
+  expect(document.querySelector('[role=dialog]')).toBeTruthy();
+  await act(async () => refuse());
+  const alert = document.querySelector('[role=dialog] [role=alert]')!;
+  expect(alert.textContent).toBe(
+    'Folio cannot use this folder. Choose another one; your books have not been moved.',
+  );
+  expect(host.querySelector('[role=alert]')).toBeNull();
+  expect(document.activeElement).toBe(move);
+  expect(move.textContent).toBe('Move books');
+  await act(async () => named('Cancel').click());
+  await pause();
+});
+
+it('says how many books moved, which did not, and that Folio tries again', async () => {
+  const books = sampleBooks();
+  const others = mocks.invoke.getMockImplementation()!;
+  mocks.invoke.mockImplementation(async (command: string, args: never) =>
+    command === 'library_list' ? books : others(command, args),
+  );
+  useLibrary.setState({ books });
+  await pickFolder(async () => ({
+    libraryDir: 'D:\\Books',
+    moved: 7,
+    failed: [{ bookId: books[0]!.id, message: 'locked' }],
+  }));
+  await act(async () => named('Move books').click());
+  await pause();
+  expect(document.querySelector('[role=dialog]')).toBeNull();
+  const text = host.querySelector('[role=alert]')!.textContent!;
+  expect(text).toContain('7 books were moved');
+  expect(text).toContain(`“${books[0]!.title}”`);
+  expect(text).not.toContain('went wrong');
+  useLibrary.setState(useLibrary.getInitialState());
 });

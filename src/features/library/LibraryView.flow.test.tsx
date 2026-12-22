@@ -16,14 +16,18 @@ import { overlays } from '../../state/overlayStore';
 
 // A layout jsdom does not have: an 800 px high scroller whose list starts 400 px down.
 const LIST_AT = 400;
+/** Height of the list's column headings, which the grid does not have. */
+let headings = 0;
 const WIDTH = 1200;
 beforeEach(() => {
+  headings = 0;
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(WIDTH);
   vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
     this: HTMLElement,
   ) {
-    const top = this.getAttribute('role') === 'listbox' ? LIST_AT - scroller().scrollTop : 0;
+    const start = LIST_AT + (document.querySelector('[aria-label="Sort by"]') ? headings : 0);
+    const top = this.getAttribute('role') === 'listbox' ? start - scroller().scrollTop : 0;
     return DOMRect.fromRect({ y: top });
   });
 });
@@ -297,4 +301,43 @@ it('a menu opened with a key starts on its first command and gives the focus bac
     expect(document.querySelector('[role=menu]'), name).toBeNull();
     expect(document.activeElement, name).toBe(from);
   }
+});
+
+it('at the top the view changes without a jump, but a selected book stays in view', async () => {
+  headings = 28; // they come with the list, and move the first book down
+  const show = async (to: '1' | '2') => {
+    await key(listbox(), to, { code: `Digit${to}`, ctrlKey: true });
+    await settle();
+  };
+  await start({ books: many });
+  await show('2');
+  expect(now.view).toBe('list');
+  expect(scroller().scrollTop).toBe(0);
+  await show('1');
+  expect(scroller().scrollTop).toBe(0);
+  const { columns } = gridMetrics(WIDTH);
+  await pick(`m${2 * columns - 1}`); // second row of the grid, too far down for the list
+  await show('2');
+  const top = LIST_AT + headings + (2 * columns - 1) * ROW;
+  expect(top - scroller().scrollTop).toBeLessThanOrEqual(800 - ROW);
+});
+
+it('marks the book that is being opened, when that takes a while', async () => {
+  const id = all.find((b) => b.lastOpenedAt && !b.finishedAt && !b.fileMissing)!.id;
+  await start({ books: all });
+  const said = () =>
+    [...document.querySelectorAll('[role=status]')].map((e) => e.textContent).join('');
+  await change({ opening: id });
+  expect(said()).not.toContain('Opening');
+  await act(async () => new Promise((r) => setTimeout(r, 300)));
+  const title = all.find((b) => b.id === id)!.title;
+  expect(said()).toContain(`Opening “${title}”…`);
+  const card = document.querySelector(`[data-book-id="${id}"]`)!;
+  expect(card.getAttribute('aria-busy')).toBe('true');
+  expect(card.textContent).toContain('Opening…');
+  expect(document.querySelectorAll('[role=option][aria-busy=true]')).toHaveLength(1);
+  await change({ view: 'list' });
+  expect(document.querySelector(`[data-book-id="${id}"]`)!.textContent).toContain('Opening…');
+  await change({ opening: null });
+  expect(document.body.textContent).not.toContain('Opening');
 });

@@ -16,6 +16,15 @@
   min-height: 0;
   container: library / inline-size;
 }
+/* For screen readers: the book's own card shows it. */
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 [data-quiet]:focus-visible {
   outline: none;
 }

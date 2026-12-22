@@ -14,6 +14,11 @@ export interface DialogProps {
   description?: string;
   /** Action buttons; wrap a button in <DialogClose> to dismiss. */
   actions: ReactNode;
+  /**
+   * What has the focus first; default the first control. null while it does not exist yet: the dialog
+   * itself then, not a button that happens to be there already.
+   */
+  initialFocus?: () => HTMLElement | null;
   /** Where focus goes on close (the reader's text); default what had it before. */
   focusHome?: () => HTMLElement | null;
 }
@@ -26,10 +31,13 @@ export function Dialog({
   title,
   description,
   actions,
+  initialFocus,
   focusHome,
 }: DialogProps) {
   const [inner, setInner] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
+  /** The popup that has had its first focus. */
+  const placed = useRef<HTMLDivElement>(null);
   useOverlay(useId(), 'modal', open ?? inner); // #13: dialogs own the keyboard and Escape
   return (
     <BaseDialog.Root
@@ -45,6 +53,13 @@ export function Dialog({
         <BaseDialog.Popup
           ref={popup}
           className={styles.dialog}
+          initialFocus={initialFocus && (() => initialFocus() ?? popup.current)}
+          onFocus={(e) => {
+            // Base UI chooses the element a frame before it focuses it: the content may be there by now.
+            if (e.target !== e.currentTarget || placed.current === e.currentTarget) return;
+            placed.current = e.currentTarget;
+            initialFocus?.()?.focus();
+          }}
           finalFocus={focusHome && (() => focusHomeOnClose(popup.current, focusHome))}
         >
           <BaseDialog.Title className={styles.dialogTitle}>{title}</BaseDialog.Title>

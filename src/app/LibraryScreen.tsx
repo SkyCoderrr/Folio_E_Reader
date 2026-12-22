@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import type { AppInfo, BookRecord, StatsQueryResult } from '@contract/types';
+import type { BookRecord, StatsQueryResult } from '@contract/types';
 import { toast } from 'sonner';
 import { invoke } from '../ipc/commands';
 import { errorCopy } from '../ipc/errorCopy';
@@ -28,11 +28,9 @@ const setFinished = (ids: string[], finished: boolean) =>
 
 /** The library view on the library store. */
 export function LibraryScreen({
-  info,
   onStats,
   onSettings,
 }: {
-  info: AppInfo | null;
   onStats(): void;
   onSettings(): void;
 }) {
@@ -42,6 +40,13 @@ export function LibraryScreen({
   const [stats, setStats] = useState<StatsQueryResult | null>(null);
   const [txtTarget, setTxtTarget] = useState<TxtSettingsTarget | null>(null);
   useEffect(refresh, []);
+  // The drive is plugged in, and then the user comes back to Folio.
+  const offline = library.info?.libraryOffline;
+  useEffect(() => {
+    if (!offline) return;
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  }, [offline]);
   // Reading happens elsewhere, so the numbers cannot change while the library is on screen.
   useEffect(() => {
     if (!statsEnabled) return;
@@ -68,7 +73,8 @@ export function LibraryScreen({
   return (
     <>
       <LibraryView
-        libraryOffline={info?.libraryOffline}
+        libraryOffline={offline}
+        opening={library.opening}
         status={library.status}
         problem={errorCopy(library.loadError)}
         onRetry={refresh}
@@ -116,7 +122,7 @@ export function LibraryScreen({
 }
 
 /** What the library has to say on any screen: files that were not added, a book that did not open. */
-export function LibraryDialogs({ info }: { info: AppInfo | null }) {
+export function LibraryDialogs() {
   const importReport = useLibrary((s) => s.importReport);
   const problem = useLibrary((s) => s.openProblem);
   const [removing, setRemoving] = useState<BookRecord | null>(null);
@@ -131,7 +137,6 @@ export function LibraryDialogs({ info }: { info: AppInfo | null }) {
       {problem && (
         <OpenProblemDialog
           {...problem}
-          libraryOffline={info?.libraryOffline}
           onClose={() => useLibrary.setState({ openProblem: null })}
           onRetry={() => open(problem.book.id)}
           onAddAgain={addBooks}

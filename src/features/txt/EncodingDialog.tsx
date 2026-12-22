@@ -1,8 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { TxtBookPrefs, TxtEncoding } from '@contract/types';
 import { Button, Dialog } from '../../ui/kit';
 import { ApplyButton } from './ApplyButton';
 import { EncodingList } from './EncodingList';
+import { useFirstField } from './useFirstField';
 import styles from './txt.module.css';
 
 export function EncodingDialog({
@@ -25,15 +26,14 @@ export function EncodingDialog({
   const value = picked ?? prefs?.encoding;
   // After an error even the current encoding can be applied: to try again, or to be sure of it.
   const unchanged = value === prefs?.encoding && !error;
-  useEffect(() => {
-    if (prefs) form.current?.querySelector<HTMLElement>('input:checked')?.focus();
-  }, [prefs]);
+  const firstField = useFirstField(form, 'input:checked', !!prefs);
   return (
     <Dialog
       open
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
+      initialFocus={firstField}
       title="Text encoding"
       description="Choose another encoding if the text looks garbled."
       actions={

@@ -157,7 +157,7 @@ it('audits every contract default key against a reachable UI control or document
     'txt.chapterRegex': ['txtCjk', 'Chapter heading pattern'],
     'txt.headingMaxChars': ['txtCjk', 'Longest heading'],
     'txt.fallbackChunkChars': ['txtCjk', 'Section size without chapters'],
-    'txt.paragraphMode': ['txtCjk', 'Paragraph breaks'],
+    'txt.paragraphMode': ['txtCjk', 'Start a new paragraph at'],
     'library.folder': ['library', 'Change'],
     'library.view': ['library', 'View'],
     'library.sort': ['library', 'Sort by'],

@@ -176,13 +176,13 @@ Per-book TXT values (`txt.encoding`, and overrides of `chapterRegex`, `headingMa
 
 | Scope | Action → default chords |
 | --- | --- |
-| reader | `scroll.down` → `ArrowDown` · `scroll.up` → `ArrowUp` · `page.next` → `PageDown`, `Space`, `ArrowRight` · `page.prev` → `PageUp`, `Shift+Space`, `ArrowLeft` · `chapter.start` → `Home` · `chapter.end` → `End` · `book.start` → `Ctrl+Home` · `book.end` → `Ctrl+End` · `toc.toggle` → `T` · `bookmarks.show` → `Ctrl+B` · `bookmark.toggle` → `Ctrl+D` · `appearance.toggle` → `A` · `chrome.toggle` → `H` · `fullscreen.toggle` → `F11` · `font.increase` → `Ctrl+Equal`, `Ctrl+NumpadAdd` · `font.decrease` → `Ctrl+Minus` · `font.reset` → `Ctrl+0` · `layout.toggleFlow` → `M` · `layout.togglePages` → `D` · `autoscroll.toggle` → `S` · `book.close` → `Ctrl+W` · `dismiss` → `Escape` · `search.open` → `Ctrl+F` · `history.back` → `Alt+ArrowLeft` · `history.forward` → `Alt+ArrowRight` · `position.goto` → `Ctrl+G` |
+| reader | `scroll.down` → `ArrowDown` · `scroll.up` → `ArrowUp` · `page.next` → `PageDown`, `Space`, `ArrowRight` · `page.prev` → `PageUp`, `Shift+Space`, `ArrowLeft` · `chapter.start` → `Home` · `chapter.end` → `End` · `book.start` → `Ctrl+Home` · `book.end` → `Ctrl+End` · `toc.toggle` → `T` · `bookmarks.show` → `Ctrl+B` · `bookmark.toggle` → `Ctrl+D` · `appearance.toggle` → `A` · `chrome.toggle` → `H` · `font.increase` → `Ctrl+Equal`, `Ctrl+NumpadAdd` · `font.decrease` → `Ctrl+Minus` · `font.reset` → `Ctrl+0` · `layout.toggleFlow` → `M` · `layout.togglePages` → `D` · `autoscroll.toggle` → `S` · `book.close` → `Ctrl+W` · `dismiss` → `Escape` · `search.open` → `Ctrl+F` · `history.back` → `Alt+ArrowLeft` · `history.forward` → `Alt+ArrowRight` · `position.goto` → `Ctrl+G` |
 | reader.autoscroll | `autoscroll.pause` → `Space` · `autoscroll.faster` → `Equal` · `autoscroll.slower` → `Minus` |
 | library | `library.import` → `Ctrl+O` · `library.search` → `Ctrl+F` · `library.viewGrid` → `Ctrl+1` · `library.viewList` → `Ctrl+2` · `library.open` → `Enter` · `library.remove` → `Delete` · `library.selectAll` → `Ctrl+A` |
-| app | `settings.open` → `Ctrl+Comma` · `app.quit` → `Ctrl+Q` |
+| app | `settings.open` → `Ctrl+Comma` · `app.quit` → `Ctrl+Q` · `fullscreen.toggle` → `F11` |
 | global (OS) | boss key → `bossKey.shortcut` (`Ctrl+Alt+B`), not part of `keybindings` |
 
-Reserved chords (the UI rejects them when recording; PRD §7): `Alt+F4`, `Alt+Tab`, `Ctrl+Alt+Delete`, anything with the Win key (not expressible in the grammar), and `F12` in debug builds. Conflict detection is a UI rule: the same chord may be bound in two scopes that are never active together (`Ctrl+F` is `search.open` in the reader and `library.search` in the library).
+Reserved chords (the UI rejects them when recording; PRD §7): `Alt+F4`, `Alt+Tab`, `Ctrl+Alt+Delete`, anything with the Win key (not expressible in the grammar), and `F12` in debug builds. Conflict detection is a UI rule: the same chord may be bound in two scopes that are never active together (`Ctrl+F` is `search.open` in the reader and `library.search` in the library). An `app` action works on every screen, so its chords conflict with those of every scope.
 
 ## 10. Chords
 

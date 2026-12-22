@@ -161,7 +161,3 @@ div:has(> .body[data-wide]) {
   margin-right: auto;
   margin-left: calc(var(--space-4) * -1); /* its text on the edge of the fields */
 }
-.apply[aria-disabled='true'] {
-  opacity: 0.4; /* as the kit's :disabled */
-  transform: none;
-}

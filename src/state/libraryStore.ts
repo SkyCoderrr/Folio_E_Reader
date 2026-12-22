@@ -1,11 +1,17 @@
 import { errorCopy } from '../ipc/errorCopy';
 import { create } from 'zustand';
-import type { BookRecord, BookOpenResult, LibrarySettings, LibrarySort } from '@contract/types';
+import type {
+  AppInfo,
+  BookRecord,
+  BookOpenResult,
+  LibrarySettings,
+  LibrarySort,
+} from '@contract/types';
 import { toast } from 'sonner';
-import { invoke } from '../ipc/commands';
+import { invoke, isAppError } from '../ipc/commands';
 import { listen } from '../ipc/events';
 import { useSettings } from './settingsStore';
-import { importSummary, mergeReports, type ImportReport } from './importSummary';
+import { bookNames, importSummary, mergeReports, type ImportReport } from './importSummary';
 import {
   filterBooks,
   searchBooks,
@@ -21,8 +27,12 @@ export interface LibraryState extends Preferences {
   loadError: unknown;
   opened: BookRecord | null;
   openedData: BookOpenResult | null;
-  /** A book that did not open, and why. */
-  openProblem: { book: BookRecord; error: unknown } | null;
+  /** The book `open` is waiting for. */
+  opening: string | null;
+  /** A book that did not open, and why; `libraryOffline` as it was at that moment. */
+  openProblem: { book: BookRecord; error: unknown; libraryOffline: boolean } | null;
+  /** `libraryOffline` changes while Folio runs (a drive comes and goes): read with every list. */
+  info: AppInfo | null;
   importing: { done: number; total: number } | null;
   /** Files that could not be added, until the user has seen them. */
   importReport: ImportReport | null;
@@ -37,6 +47,7 @@ export interface LibraryState extends Preferences {
   scrollTop: number;
   connect(): Promise<() => void>;
   refresh(): Promise<void>;
+  loadInfo(): Promise<AppInfo>;
   /** `onBook`: called with the first book of the job, new or known, as soon as it is in the library. */
   importPaths(paths: string[], onBook?: (book: BookRecord) => void): Promise<void>;
   pickAndImport(): Promise<void>;
@@ -70,17 +81,10 @@ interface Job {
 /** An import can report thousands of files; the list redraws at most this often. */
 const FLUSH_MS = 200;
 
-const names = (books: BookRecord[]) =>
-  books.length > 3
-    ? `${books
-        .slice(0, 2)
-        .map((b) => `“${b.title}”`)
-        .join(', ')} and ${books.length - 2} more books`
-    : books.map((b) => `“${b.title}”`).join(', ');
-
 export function createLibraryStore(settings = useSettings) {
   let revision = 0;
   let request = 0;
+  let infoRequest = 0;
   let opening = 0;
   const jobs = new Map<string, Job>();
   let arrived: BookRecord[] = [];
@@ -194,7 +198,9 @@ export function createLibraryStore(settings = useSettings) {
       loadError: null,
       opened: null,
       openedData: null,
+      opening: null,
       openProblem: null,
+      info: null,
       importing: null,
       importReport: null,
       selection: [],
@@ -206,7 +212,9 @@ export function createLibraryStore(settings = useSettings) {
       connect: async () => {
         const sync = () => {
           const { view, sort, sortDir, filter } = settings.getState().settings.library;
-          set({ view, sort, sortDir, filter });
+          // An order chosen in Settings replaces the one of this session, as one chosen here does.
+          const reordered = sort !== get().sort || sortDir !== get().sortDir;
+          set({ view, sort, sortDir, filter, ...(reordered ? { columnSort: null } : {}) });
         };
         const stops = [settings.subscribe(sync)];
         sync();
@@ -270,7 +278,11 @@ export function createLibraryStore(settings = useSettings) {
         if (get().status === 'error') set({ status: 'loading' });
         let books: BookRecord[];
         try {
-          books = await invoke('library_list', {});
+          const list = invoke('library_list', {});
+          void get()
+            .loadInfo()
+            .catch((e: unknown) => console.warn('app_info failed', e));
+          books = await list;
         } catch (e) {
           if (current !== request) return;
           if (get().status === 'ready') throw e;
@@ -291,6 +303,19 @@ export function createLibraryStore(settings = useSettings) {
             ? selection
             : selection.filter((id) => ids.has(id)),
         });
+      },
+      loadInfo: async () => {
+        const current = ++infoRequest;
+        const info = await invoke('app_info', {});
+        if (current !== infoRequest) return info;
+        const back = get().info?.libraryOffline && !info.libraryOffline;
+        set({ info });
+        // The list may have been read just before the folder came back.
+        if (back)
+          void get()
+            .refresh()
+            .catch((e: unknown) => toast.error(errorMessage(e)));
+        return info;
       },
       importPaths: async (paths, onBook) => {
         if (!paths.length) return;
@@ -336,7 +361,7 @@ export function createLibraryStore(settings = useSettings) {
         const kept = new Set(result.fileErrors.map((f) => f.bookId));
         if (kept.size)
           toast.error(
-            `Removed from the library, but the file could not be deleted from the library folder: ${names(before.filter((b) => kept.has(b.id)))}.`,
+            `Removed from the library, but the file could not be deleted from the library folder: ${bookNames(before.filter((b) => kept.has(b.id)))}.`,
             { duration: 10_000 },
           );
       },
@@ -346,16 +371,32 @@ export function createLibraryStore(settings = useSettings) {
       open: async (id) => {
         const attempt = ++opening;
         const book = get().books.find((b) => b.id === id);
+        set({ opening: id });
         try {
           const result = await invoke('book_open', { bookId: id });
           if (attempt !== opening) return false;
           upsert(result.book);
-          set({ opened: result.book, openedData: result, openProblem: null, selection: [id] });
+          set({
+            opened: result.book,
+            openedData: result,
+            opening: null,
+            openProblem: null,
+            selection: [id],
+          });
           return true;
         } catch (error) {
+          // A missing file is lost, or its drive is not connected just now: never offer to remove a
+          // book before that is known.
+          const info =
+            attempt === opening && isAppError(error) && error.code === 'BOOK_FILE_MISSING'
+              ? await get()
+                  .loadInfo()
+                  .catch(() => get().info)
+              : get().info;
           if (attempt !== opening) return false;
-          if (book) set({ openProblem: { book, error } });
-          else toast.error(errorMessage(error));
+          const libraryOffline = info?.libraryOffline ?? false;
+          set({ opening: null, ...(book ? { openProblem: { book, error, libraryOffline } } : {}) });
+          if (!book) toast.error(errorMessage(error));
           // The file may have gone since the list was read: show that on the book too.
           void get()
             .refresh()
@@ -365,7 +406,7 @@ export function createLibraryStore(settings = useSettings) {
       },
       close: () => {
         opening++;
-        set({ opened: null, openedData: null });
+        set({ opened: null, openedData: null, opening: null });
       },
       setView: (view) => preferences({ view }),
       setSort: (sort, sortDir) => {
