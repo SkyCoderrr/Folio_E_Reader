@@ -69,6 +69,8 @@ export interface Strip {
   stamp: number;
   /** null: selected text. */
   id: string | null;
+  /** The document of the passage: selected text keeps the focus in it. */
+  doc: Document;
   /** The lines of the passage that are on screen, in the app window. */
   lines: readonly Box[];
   /** It goes when this moves. */
@@ -488,6 +490,7 @@ export class ReaderNotes {
       strip: {
         stamp: ++this.#stamp,
         id,
+        doc: marked.doc,
         lines,
         place: placeOf(node.parentElement ?? marked.doc.documentElement, marked.iframe),
       },

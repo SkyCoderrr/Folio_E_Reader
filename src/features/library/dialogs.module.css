@@ -95,6 +95,7 @@
   line-height: var(--lh-body);
 }
 .notes > p {
+  text-wrap: balance;
   margin: 0;
 }
 .notes > button {

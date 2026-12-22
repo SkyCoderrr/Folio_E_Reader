@@ -57,6 +57,20 @@ export function MarkStrip({
   useBookMove(strip.place, onClose);
   useOverlay('reader.mark-strip', 'panel', true, onClose);
   useEffect(() => overlays.subscribe(() => overlays.covering() && onClose()), [onClose]);
+  // From selected text, where the app's own way to the first panel does not reach.
+  useEffect(() => {
+    const onTab = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Tab' || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) return;
+      const first = ref.current?.querySelector('button');
+      if (!first) return;
+      e.preventDefault();
+      e.stopPropagation();
+      window.focus();
+      first.focus();
+    };
+    strip.doc.addEventListener('keydown', onTab, true);
+    return () => strip.doc.removeEventListener('keydown', onTab, true);
+  }, [strip.doc]);
   useLayoutEffect(() => {
     const el = ref.current;
     const page = surface.current?.getBoundingClientRect();

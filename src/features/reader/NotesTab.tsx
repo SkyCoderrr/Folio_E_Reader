@@ -25,7 +25,7 @@ function groupsOf(rows: readonly Annotation[], lost: ReadonlySet<string>): NoteG
     groups.push({
       key: 'lost',
       title: 'Can’t be placed in the text now',
-      hint: 'The text was divided or decoded in another way since. They return to their places when it is found again.',
+      hint: 'These words are not in the text as it is now. They return to their places when they are found again.',
       lost: true,
       rows: away,
     });
