@@ -23,11 +23,10 @@
 }
 /* As wide as the longer of the two words: pausing moves no button from under the pointer. */
 .state {
-  display: inline-block;
+  display: inline-grid; /* in line with the speed by its first row, the word that shows */
 }
 .state::after {
   content: 'Auto-scroll';
-  display: block;
   height: 0;
   visibility: hidden;
 }

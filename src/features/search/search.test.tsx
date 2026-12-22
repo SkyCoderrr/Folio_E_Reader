@@ -372,6 +372,6 @@ describe('SearchPanel', () => {
     expect(statusText({ ...s, count: 1 })).toBe('1 match');
     expect(statusText({ ...s, count: 4331, activeIndex: 1203 })).toBe('1,204 of 4,331');
     expect(statusText({ ...s, count: 0, status: 'searching' })).toBe('Searching…');
-    expect(statusText({ ...s, count: 0, status: 'short' })).toBe('Two letters or one Chinese character');
+    expect(statusText({ ...s, count: 0, status: 'short' })).toBe('Two letters, or one in Chinese');
   });
 });

@@ -25,7 +25,7 @@ import {
   type LocatorBridge,
   type Placement,
 } from './flow/flowAnchor';
-import { clamp, pageStep, READER_FOOTER_PX, ScrollVelocity, startInset } from './flow/flowMath';
+import { CHAPTER_END_PX, clamp, pageStep, ScrollVelocity, startInset } from './flow/flowMath';
 import { FlowSlots, type AnchorStats } from './flow/flowSlots';
 import type { SectionFrame } from './flow/sectionFrame';
 import { positionBox, rangeTop, targetTop } from './flow/sectionText';
@@ -396,7 +396,7 @@ export class FlowRenderer implements Renderer {
     }, reason);
   }
   /**
-   * The end of a chapter: its last line at the bottom of the view, clear of the footer. `end` is
+   * The end of a chapter: its last line at the bottom of the view, clear of what lies over it. `end` is
    * where the next one starts. A chapter that fits the view is shown from its start, never with
    * more above it.
    */
@@ -411,8 +411,8 @@ export class FlowRenderer implements Renderer {
       const next = edgeTarget(this.#book, end, f);
       const last = next && lastBefore(f, next).map((at) => ('nodeType' in at ? at.getBoundingClientRect() : positionBox(at))?.bottom ?? 0);
       const bottom = last
-        ? Math.max(targetTop(next) ?? 0, Math.max(0, ...last) + READER_FOOTER_PX)
-        : layout.contentHeight(index) + READER_FOOTER_PX;
+        ? Math.max(targetTop(next) ?? 0, Math.max(0, ...last) + CHAPTER_END_PX)
+        : layout.contentHeight(index) + CHAPTER_END_PX;
       const y = layout.contentTop(index) + bottom - scroller.clientHeight;
       const first = slots.frameAt(start.index);
       if (!first?.doc) return { y, range: null }; // it starts sections before

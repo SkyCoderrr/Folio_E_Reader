@@ -24,7 +24,9 @@ export function columnWidth(containerPx: number, marginXPx: number, maxLineWidth
 export const READER_BAR_PX = 40;
 
 /** Height of the reader's footer, drawn over the text in the same way (--reader-footer-h). */
-export const READER_FOOTER_PX = 48;
+const READER_FOOTER_PX = 48;
+/** Below the last line of a chapter: the footer, and the way back that floats above it. */
+export const CHAPTER_END_PX = READER_FOOTER_PX + 56;
 
 /** Space kept above the target of a jump: the vertical margin, and never less than the top bar. */
 export function startInset(marginYPx: number): number {

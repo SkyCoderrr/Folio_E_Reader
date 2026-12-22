@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Bookmark, Search } from 'lucide-react';
 import { bookPercent } from '../../toc/bookPercent';
 import type { TocSpan } from '../../toc/tocModel';
@@ -53,7 +53,7 @@ export function DestinationList(p: DestinationListProps) {
 
   const first = Math.max(0, Math.floor(top / ROW_PX) - OVERSCAN);
   const last = Math.min(rows.length, Math.ceil((top + height) / ROW_PX) + OVERSCAN);
-  const digits = String(p.numbers.reduce((max, n) => Math.max(max, n), 0)).length;
+  const digits = useMemo(() => String(p.numbers.reduce((max, n) => Math.max(max, n), 0)).length, [p.numbers]);
   return (
     <div
       ref={box}
@@ -83,7 +83,14 @@ export function DestinationList(p: DestinationListProps) {
               onPointerMove={() => at !== active && onHover(at)}
               onClick={() => onPick(at)}
             >
-              <Row row={row} {...p} />
+              <Row
+                row={row}
+                entry={row.kind === 'entry' ? p.entries[row.entry] : undefined}
+                span={row.kind === 'entry' ? p.spans[row.entry] : undefined}
+                number={row.kind === 'entry' ? p.numbers[row.entry] : undefined}
+                around={around}
+                measured={p.measured}
+              />
             </div>
           );
         })}
@@ -102,7 +109,15 @@ const rowState = (row: Destination, p: DestinationListProps) => {
   };
 };
 
-function Row({ row, entries, spans, numbers, around, measured }: DestinationListProps & { row: Destination }) {
+interface RowProps extends Pick<DestinationListProps, 'around' | 'measured'> {
+  row: Destination;
+  /** What the contents say about it, for a chapter. */
+  entry?: ContentsEntry;
+  span?: TocSpan;
+  number?: number;
+}
+
+function Row({ row, entry, span, number, around, measured }: RowProps) {
   switch (row.kind) {
     case 'place':
       return (
@@ -115,12 +130,11 @@ function Row({ row, entries, spans, numbers, around, measured }: DestinationList
         </>
       );
     case 'entry': {
-      const entry = entries[row.entry]!;
-      const span = spans[row.entry];
+      if (!entry) return null;
       const level = around ? entry.key.split('.').length - 1 : 0;
       return (
         <>
-          <span className={styles.number}>{numbers[row.entry] || ''}</span>
+          <span className={styles.number}>{number || ''}</span>
           <span className={styles.label} title={entry.label} dir="auto" style={level ? { paddingInlineStart: level * 12 } : undefined}>
             <Marked text={entry.label} marks={row.marks} />
             {!around && entry.parent && <span className={styles.more}>{entry.parent}</span>}

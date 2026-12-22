@@ -180,7 +180,7 @@ it('the end of a chapter inside a file: its last line at the bottom; one that fi
   expect(renderer.getScrollTop()).toBe(start);
   // To the end of the file, above the footer, where the next chapter has a file of its own.
   await renderer.goToChapterEnd(b, { index: 2, href: null });
-  expect(renderer.getScrollTop()).toBe(next + lead - 5000 + 35_000 + 48 - 800);
+  expect(renderer.getScrollTop()).toBe(next + lead - 5000 + 35_000 + 104 - 800);
   vi.mocked(book.resolveHref).mockRestore();
   Reflect.deleteProperty(Range.prototype, 'getClientRects');
   Reflect.deleteProperty(Range.prototype, 'getBoundingClientRect');

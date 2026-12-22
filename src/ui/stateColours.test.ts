@@ -111,7 +111,7 @@ it('every field has an outline of 3:1 and the fill of a field, and sliders show 
     ['features/appearance/appearance.module.css', 'search', 'input'],
     ['features/txt/txt.module.css', 'regex', 'textarea'],
     ['features/settings/settings.module.css', 'textarea', 'textarea'],
-    ['features/reader/GoToPosition.module.css', 'input', 'input'],
+    ['features/reader/goto/goto.module.css', 'input', 'input'],
     ['features/search/search.module.css', 'field', 'div'],
   ] as const) {
     const field = el(`<${tag} data-it class="${cls}"></${tag}>`);
