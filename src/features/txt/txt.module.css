@@ -1,12 +1,167 @@
-.encItem { display: flex; align-items: center; gap: 8px; }
-.check { width: 14px; text-align: center; flex: none; }
-.body { display: flex; flex-direction: column; gap: 12px; min-width: min(560px, 80vw); margin: 12px 0; }
-.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
-.regex { font: 12px/1.5 ui-monospace, 'Cascadia Mono', Consolas, monospace; resize: vertical; padding: 8px; border-radius: 6px; border: 1px solid var(--border-strong); background: transparent; color: inherit; }
-.regex[aria-invalid='true'] { border-color: var(--danger); }
-.error { margin: 0; font-size: 12px; color: var(--danger); }
-.twoCol { display: grid; grid-template-columns: 140px 1fr; gap: 16px; align-items: start; }
-.previewHead { font-size: 13px; font-weight: 600; }
-.previewList { margin: 0; padding: 0 0 0 24px; max-height: 200px; overflow: auto; font-size: 13px; line-height: 1.7; }
-.muted { font-size: 12px; opacity: 0.65; list-style: none; margin-left: -24px; }
-.spacer { flex: 1; }
+/* Chapter detection holds a pattern and a list: a wider dialog than the kit's 420 px. */
+div:has(> .body[data-wide]) {
+  width: min(560px, calc(100vw - var(--space-6)));
+}
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+  margin: 0 0 var(--space-5);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+}
+
+/* Encodings */
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0 calc(var(--space-3) * -1);
+  /* In a short window the list scrolls and the buttons stay in view. */
+  max-height: calc(100vh - 232px);
+  overflow-y: auto;
+}
+.option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: none;
+  height: var(--control-h);
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  cursor: default;
+}
+.option:hover {
+  background: var(--hover-tint);
+}
+.option:has(:focus-visible) {
+  outline: var(--focus-ring) solid var(--accent);
+  outline-offset: calc(var(--focus-ring) * -1);
+}
+.radio {
+  appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--text-3);
+  border-radius: 50%;
+}
+.radio:checked {
+  border: 5px solid var(--accent);
+}
+.radio:focus-visible {
+  outline: none; /* the row shows it */
+}
+.hint {
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  font-weight: var(--fw-regular);
+}
+
+/* Chapter rules */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.regex {
+  width: 100%;
+  min-height: 60px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+  color: var(--text-1);
+  font: var(--fw-regular) var(--fs-caption) / 1.5 ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  overflow-wrap: anywhere;
+  resize: vertical;
+}
+.regex[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+}
+.error {
+  margin: 0;
+  color: var(--text-1);
+}
+.error::before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: var(--space-2);
+  border-radius: 50%;
+  background: var(--danger);
+}
+.detail {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.loading {
+  margin: 0;
+  color: var(--text-2);
+}
+
+/* A fixed height: results come and go while typing and must not move the buttons. */
+.preview {
+  display: flex;
+  flex-direction: column;
+  height: clamp(96px, 100vh - 480px, 240px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+  overflow: hidden;
+}
+.previewHead {
+  display: flex;
+  align-items: baseline;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border);
+  font-weight: var(--fw-strong);
+}
+.previewList {
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-2) 40px;
+  overflow-y: auto;
+  transition: opacity var(--dur-hover) ease;
+}
+.previewList > li {
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+.previewList > li::marker {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.previewList:focus-visible {
+  outline-offset: calc(var(--focus-ring) * -1);
+}
+.preview[data-stale] > :not(:has(.error)) {
+  opacity: 0.5;
+}
+.none {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--text-2);
+}
+/* The kit lines its buttons up on the right; this one stands apart. */
+.reset {
+  margin-right: auto;
+  margin-left: calc(var(--space-4) * -1); /* its text on the edge of the fields */
+}
+.apply[aria-disabled='true'] {
+  opacity: 0.4; /* as the kit's :disabled */
+  transform: none;
+}

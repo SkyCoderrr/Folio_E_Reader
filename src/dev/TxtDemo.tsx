@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { TxtEncoding } from '@contract/types';
 import { Button, Toaster } from '../ui/kit';
-import { EncodingMenuItems } from '../features/txt/EncodingMenuItems';
+import { EncodingList } from '../features/txt/EncodingList';
 import {
   ChapterDetectionDialog,
   type ChapterDetectionValue,
@@ -25,16 +25,13 @@ export default function TxtDemo() {
   return (
     <div style={{ padding: 24, display: 'flex', gap: 24, alignItems: 'flex-start' }}>
       <div
-        role="menu"
-        aria-label="Text Encoding"
         style={{ width: 240, border: '1px solid var(--border-strong)', borderRadius: 8, padding: 4 }}
       >
-        <EncodingMenuItems current={enc} detected="gb18030" onPick={setEnc} />
+        <EncodingList value={enc} detected="gb18030" onChange={setEnc} />
       </div>
       <Button onClick={() => setOpen(true)}>Chapter detection…</Button>
-      <ChapterDetectionDialog
-        open={open}
-        onOpenChange={setOpen}
+      {open && <ChapterDetectionDialog
+        onClose={() => setOpen(false)}
         value={val}
         defaults={{ chapterRegex: DEFAULT_RE, headingMaxChars: 40, paragraphMode: 'auto' }}
         preview={preview}
@@ -43,18 +40,14 @@ export default function TxtDemo() {
             new RegExp(v.chapterRegex ?? DEFAULT_RE);
             setPreview(OK);
           } catch (e) {
-            setPreview({ state: 'error', error: String(e) });
+            setPreview({ state: 'error', invalid: true, error: String(e) });
           }
         }}
         onApply={(v) => {
           setVal(v);
           setOpen(false);
         }}
-        onResetToDefaults={() => {
-          setVal(NONE);
-          setPreview(OK);
-        }}
-      />
+      />}
       <Toaster />
     </div>
   );

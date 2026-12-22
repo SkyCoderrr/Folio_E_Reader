@@ -1582,12 +1582,13 @@ it('one transition queue: a layout swap waits for a running TXT re-split, then r
   const initial = txtExample.result;
   let release!: () => void;
   let prepared = 0;
-  mocks.invoke.mockImplementation(async (command: string) => {
+  mocks.invoke.mockImplementation(async (command: string, args: { patch?: object }) => {
     if (command === 'settings_get') return structuredClone(disk);
       if (command === 'book_open') return openExample.result;
     if (command === 'position_get') return mocks.current;
     if (command === 'txt_prepare') return initial;
     if (command === 'txt_prefs_set') {
+      if (!Object.keys(args.patch!).length) return { encoding: 'auto' }; // only reads them
       prepared++;
       await new Promise<void>((resolve) => (release = resolve));
       return { encoding: 'gb18030' };
@@ -2069,7 +2070,7 @@ it.each([['zh', 290, 1], ['zh', 320, 2], ['en', 1430, 1], ['en', 1100, 2]] as co
     const page = (n: number) => relocate({ charOffset: n * chars, globalCharOffset: n * chars, snippet: '' });
     await page(0);
     for (let n = 1; n <= 3; n++) {
-      now += 10_000;
+      now += 20_000; // a pace someone can read at: faster is skimming, and does not count
       await page(n);
     }
     await relocate({ charOffset: 90_000, globalCharOffset: 90_000, snippet: '' }); // a flick through the book

@@ -1,0 +1,108 @@
+.chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-3);
+  padding: var(--space-5) var(--space-5) var(--space-3) var(--space-4);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+/* All in one cell, so the column is as wide as the longest value; `bottom` puts each at its line. */
+.ticks {
+  display: grid;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+}
+.ticks > span {
+  position: relative;
+  grid-area: 1 / 1;
+  align-self: end;
+  margin-bottom: calc(var(--lh-caption) / -2);
+}
+.plot {
+  position: relative;
+  height: 176px;
+}
+.gridline {
+  position: absolute;
+  inset-inline: 0;
+  border-top: 1px solid var(--border);
+}
+.columns {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+/* The whole column is the target, not just the painted bar. */
+.column {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+}
+.column:focus-visible {
+  outline-offset: 0;
+}
+.bar {
+  width: calc(100% - 2px);
+  max-width: 24px;
+  min-height: 2px;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: color-mix(in srgb, var(--accent) 62%, var(--surface-1));
+  transition: background-color var(--dur-hover) ease;
+}
+.column[data-today] .bar,
+.column[data-shown] .bar {
+  background: var(--accent);
+}
+.column[data-shown] {
+  background: var(--hover-tint);
+}
+.tip {
+  position: absolute;
+  z-index: 1;
+  /* Over its bar, but never past the ends of the plot. */
+  left: clamp(56px, var(--x), calc(100% - 56px));
+  bottom: calc(var(--y) + var(--space-2));
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  box-shadow: var(--popover-shadow);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.tipValue {
+  font-weight: var(--fw-strong);
+  font-variant-numeric: tabular-nums;
+}
+.tipDay {
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.axis {
+  position: relative;
+  grid-column: 2;
+  height: var(--lh-caption);
+  margin-top: var(--space-2);
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.axis > span {
+  position: absolute;
+  left: var(--x);
+  transform: translateX(-50%);
+  white-space: nowrap;
+}

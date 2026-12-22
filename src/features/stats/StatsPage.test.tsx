@@ -20,8 +20,8 @@ describe('StatsPage', () => {
             bookId: 'a',
             title: 'Moby',
             activeMs: 9_000_000,
-            progress: 1,
-            lastReadAt: '2026-10-30',
+            progress: 0.4,
+            lastReadAt: '2026-10-30T12:00:00Z',
             charsPerMin: 900,
           },
         ]}
@@ -31,13 +31,13 @@ describe('StatsPage', () => {
       />,
     );
     expect(html.match(/data-slot="bar"/g)).toHaveLength(30);
-    expect(html).toContain('30 min'); // today
+    expect(html).toContain('Today: 30 min');
     expect(html).toContain('Moby');
-    expect(html).toContain('100%');
-    expect(html).toContain('This month');
+    expect(html).toContain('40%');
+    expect(html).toContain('Last 7 days');
     expect(html).toContain('Reading stats');
     expect(html).not.toContain('Folio');
-    expect(html).toContain('Oct 1'); // axis start
+    expect(html).toContain('Oct 2'); // four weeks before the last day
     expect(html).toContain('Today');
     expect(html).toContain('900 chars/min');
   });
@@ -58,11 +58,9 @@ describe('stats formats', () => {
     expect(formatSpeed(1100, 'en')).toBe('200 words/min');
     expect(formatSpeed(1100, 'zh-Hans')).toBe('1,100 chars/min');
     expect(
-      timeLeftMs({ activeMs: 240_000, chars: 1000, progress: 0.5, totalChars: 10_000 }),
+      timeLeftMs({ charsPerMin: null, progress: 0.5, totalChars: 10_000 }),
     ).toBeNull();
-    expect(timeLeftMs({ activeMs: 600_000, chars: 6000, progress: 0.5, totalChars: 12_000 })).toBe(
-      600_000,
-    );
+    expect(timeLeftMs({ charsPerMin: 600, progress: 0.5, totalChars: 12_000 })).toBe(600_000);
     const days = [{ day: '2026-10-30', activeMs: 20_000, chars: 500 }];
     const html = renderToStaticMarkup(
       <StatsPage

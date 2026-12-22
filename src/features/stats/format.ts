@@ -22,16 +22,18 @@ export function formatSpeed(charsPerMin: number | null, language?: string | null
   return `${Math.round(v).toLocaleString('en-US')} ${words ? 'words' : 'chars'}/min`;
 }
 
-/** ST-05: remaining reading time, null until 5 active minutes of data. */
+/**
+ * ST-05: remaining reading time at `charsPerMin`, the speed over the latest 30 active minutes. The
+ * reader footer, the library and the stats table all use that speed, so they agree. Null while it is
+ * unknown (under 5 active minutes) or the length of the book is.
+ */
 export function timeLeftMs(b: {
-  activeMs: number;
-  chars: number;
+  charsPerMin: number | null;
   progress: number;
   totalChars: number | null;
 }): number | null {
-  if (b.activeMs < MIN_SPEED_MS || b.chars <= 0 || !b.totalChars) return null;
-  const rate = b.chars / b.activeMs;
-  return Math.max(0, (b.totalChars * (1 - Math.min(1, b.progress))) / rate);
+  if (!b.charsPerMin || b.charsPerMin <= 0 || !b.totalChars) return null;
+  return (b.totalChars * (1 - Math.min(1, b.progress)) * 60_000) / b.charsPerMin;
 }
 export function formatTimeLeft(ms: number | null): string {
   if (ms === null) return '—';
@@ -42,13 +44,32 @@ export function formatPercent(progress: number): string {
   return `${Math.round(Math.min(1, Math.max(0, progress)) * 100)}%`;
 }
 
-export function formatDay(iso: string | null): string {
-  return iso ? iso.slice(0, 10) : '—';
+const midnight = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+
+/** A timestamp as the reader's own calendar day: "Today", "Yesterday", "Dec 12", "Dec 12, 2025". */
+export function formatDay(iso: string | null, locale?: string, now = new Date()): string {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  // Rounded: a day is 23 or 25 hours long when the clocks change.
+  const ago = Math.round((midnight(now) - midnight(d)) / 86_400_000);
+  if (ago === 0) return 'Today';
+  if (ago === 1) return 'Yesterday';
+  return d.toLocaleDateString(locale, {
+    month: 'short',
+    day: 'numeric',
+    year: d.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+  });
 }
 
+const localDate = (day: string) => {
+  const [y, m, d] = day.split('-').map(Number);
+  return new Date(y!, m! - 1, d);
+};
 /** 'YYYY-MM-DD' -> locale short month + day, e.g. "Oct 12". */
 export function formatAxisDay(day: string | undefined, locale?: string): string {
-  if (!day) return '';
-  const [y, m, d] = day.split('-').map(Number);
-  return new Date(y!, m! - 1, d).toLocaleDateString(locale, { month: 'short', day: 'numeric' });
+  return day ? localDate(day).toLocaleDateString(locale, { month: 'short', day: 'numeric' }) : '';
+}
+/** 'YYYY-MM-DD' -> "Mon, Oct 12". */
+export function formatLongDay(day: string, locale?: string): string {
+  return localDate(day).toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' });
 }

@@ -1,11 +1,19 @@
 import type { Locator, ReadingSessionInput } from '@contract/types';
 
+/**
+ * Text that passes faster than this was skimmed, not read: about 1,000 English words a minute, and
+ * beyond any reader of Chinese.
+ */
+const MAX_CHARS_PER_MIN = 6000;
+
 /** A single book's active intervals. Call tick regularly, and before changing visibility. */
 export class SessionTracker {
   private last: number;
   private input: number;
   private running = false;
   private visible = true;
+  /** Time in front of the text that no counted characters have used up yet. */
+  private dwellMs = 0;
   private enabled = true;
   private position?: Locator;
   private session?: ReadingSessionInput;
@@ -67,6 +75,8 @@ export class SessionTracker {
       this.sampleMs += ms;
       this.trim();
     }
+    // Not cut at the idle limit: a long page is read without touching anything.
+    if (this.visible) this.dwellMs += Math.max(0, end - this.last);
     this.last = end;
     if (!this.running && end >= this.input + this.idleMs) this.split();
   }
@@ -93,7 +103,13 @@ export class SessionTracker {
     this.idleMs = idleMs;
     if (!enabled) this.split();
   }
-  relocate(locator: Locator, screenChars: number, jump = false) {
+  /**
+   * The reader moved to `locator`. `turnChars` is the most characters reading on can pass at once
+   * (a screen of this script and layout, with a margin); a longer way is a jump, not reading. Nor is
+   * a way passed faster than anyone reads (a fling of the wheel is reported in small pieces, pages can
+   * be flipped), unless auto-scroll runs: its speed is the reader's choice.
+   */
+  relocate(locator: Locator, turnChars: number, jump = false) {
     this.tick();
     const old = this.position;
     const delta =
@@ -102,7 +118,10 @@ export class SessionTracker {
         : old?.sectionIndex === locator.sectionIndex
           ? locator.charOffset - old.charOffset
           : 0;
-    if (!jump && this.session && delta > 0 && delta <= screenChars) {
+    const affordable = Math.min(turnChars, (this.dwellMs * MAX_CHARS_PER_MIN) / 60_000);
+    if (!jump && delta > 0 && !this.running)
+      this.dwellMs = delta <= affordable ? ((affordable - delta) * 60_000) / MAX_CHARS_PER_MIN : 0;
+    if (!jump && this.session && delta > 0 && delta <= (this.running ? turnChars : affordable)) {
       this.session.charsRead += delta;
       const sample = this.samples.at(-1);
       if (sample) {
