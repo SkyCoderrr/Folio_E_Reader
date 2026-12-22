@@ -2742,6 +2742,25 @@ it('a tick stands beside the line of a long jump for a moment, and beside no oth
   }
 });
 
+it('after a jump to a kept passage the tick stands beside the passage, not at the top of the view', async () => {
+  const { ReaderSession } = await import('./session/ReaderSession');
+  bookWithText();
+  const session = new ReaderSession(openExample.result.book as BookRecord, container, { onBack: back });
+  await act(async () => session.start());
+  const passage = chars(60_000);
+  const top = chars(59_800);
+  // Out of sight before the jump, in the middle of the view after it.
+  mocks.rect.mockImplementation((at: Locator) =>
+    (mocks.getLocator() as Locator).charOffset === top.charOffset && at.charOffset >= top.charOffset
+      ? { left: 200, top: (at.charOffset - top.charOffset) * 2, right: 210, bottom: (at.charOffset - top.charOffset) * 2 + 20, marginLeft: 180 }
+      : null);
+  await relocate(chars(12_000));
+  await act(async () => session.goToPassage({ ...mocks.current, ...passage }));
+  await relocate(top, 'goto');
+  await vi.waitFor(() => expect(session.getState().cue).toMatchObject({ top: 400, height: 20 }));
+  session.dispose();
+});
+
 it('the way back names its chapter', async () => {
   await open();
   await relocate({ sectionIndex: 0, charOffset: 12, progress: 0.12 });
