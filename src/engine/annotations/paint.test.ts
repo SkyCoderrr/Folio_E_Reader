@@ -50,7 +50,7 @@ it('paints each colour, and a line under what has a note', () => {
 });
 it('stays below the marks of a search, and leaves them alone', () => {
   const m = mount('<p>one two three</p>');
-  const colors = { current: 'red', others: 'red', underline: 'red', ink: 'red' };
+  const colors = { current: 'red', others: 'red', underline: 'red', ink: 'red', othersInk: 'red' };
   paintSearchHits(m.doc, { current: { charOffset: 0, length: 3 }, others: [{ charOffset: 4, length: 3 }], colors });
   paintNotes(m.doc, m.text, [span('1', 0, 13)], marks, '#000000');
   const { priority } = m.highlights.get('folio-note-amber')!;
