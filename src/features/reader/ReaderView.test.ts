@@ -2515,7 +2515,13 @@ it('the context menu of the text marks the page and opens Contents and Appearanc
 
 it('the Appearance button says that a theme is being edited, also while the panel is closed', async () => {
   await open();
-  const marked = () => container.querySelector('[data-in-use]')?.getAttribute('aria-label');
+  const { ReaderChrome } = await import('./ReaderChrome');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const marked = () => {
+    const bar = document.createElement('div');
+    bar.innerHTML = renderToStaticMarkup(vi.mocked(ReaderChrome).mock.calls.at(-1)![0].actions);
+    return bar.querySelector('[data-in-use]')?.getAttribute('aria-label');
+  };
   expect(marked()).toBeUndefined();
   let id = '';
   await act(async () => {
