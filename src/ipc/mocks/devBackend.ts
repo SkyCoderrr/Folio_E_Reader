@@ -27,6 +27,7 @@ import { CONTRACT_VERSION } from '@contract/types';
 import { mergePatch, isObject, prune } from '../../state/appearance';
 import { sampleBooks } from '../../dev/sampleBooks';
 import { createAnnotationStore } from './annotationStore';
+import { overTheWire } from './wire';
 
 const DAY = 86_400_000;
 const LIB = 'C:\\Folio Dev\\library';
@@ -379,7 +380,8 @@ export function installDevBackend() {
     if (!command.startsWith('plugin:')) calls.push({ command, args: structuredClone(args ?? {}) });
     if (flags.has('slow') && !command.startsWith('plugin:')) await new Promise((r) => setTimeout(r, 300));
     const run = commands[command] ?? fail('NOT_IMPLEMENTED', `No dev handler for ${command}`);
-    return structuredClone(await run((args ?? {}) as Record<string, unknown>)) ?? null;
+    const sent = command.startsWith('plugin:') ? ((args ?? {}) as Record<string, unknown>) : overTheWire(args);
+    return structuredClone(await run(sent)) ?? null;
   });
   internals().convertFileSrc = (path) => files.get(path) ?? path;
   Object.assign(window, {

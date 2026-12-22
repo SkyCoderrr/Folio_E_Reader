@@ -3,6 +3,7 @@ import defaults from '../../../contract/settings.defaults.json';
 import { mockIPC, clearMocks, mockConvertFileSrc } from '@tauri-apps/api/mocks';
 import type { AnnotationsListResult, BookRecord, CommandName, JsonValue, EventName, EventPayload } from '@contract/types';
 import { createAnnotationStore } from './annotationStore';
+import { overTheWire } from './wire';
 const modules = import.meta.glob('../../../contract/examples/*.json', {
   eager: true,
   import: 'default',
@@ -59,7 +60,7 @@ export function installMocks() {
       ? '/tests/fixtures/alice.epub'
       : '/tests/fixtures/xiyouji-ch1-5-utf8.txt';
   mockIPC((command, raw) => {
-    const args = (raw ?? {}) as Record<string, unknown>;
+    const args = command.startsWith('plugin:') ? ((raw ?? {}) as Record<string, unknown>) : overTheWire(raw);
     if (command === 'plugin:event|listen') {
       const id = nextId++;
       const name = String(args.event);
