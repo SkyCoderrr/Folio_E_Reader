@@ -493,8 +493,9 @@ export class FlowRenderer implements Renderer {
     const a = anchor ?? this.#anchor(slots, style);
     const locator = this.#locator(slots, a);
     // The end of the book is a position of its own (N1): reaching it changes the progress to 1
-    // even when the first character on screen stays the same.
-    const key = `${locator.sectionIndex}:${locator.charOffset}:${a.range ? 1 : 0}:${locator.progress === 1}`;
+    // even when the first character on screen stays the same. So are a picture and the text below
+    // it, which share a char offset and differ in the CFI only.
+    const key = `${locator.sectionIndex}:${locator.charOffset}:${locator.cfi ?? ''}:${a.range ? 1 : 0}:${locator.progress === 1}`;
     if (reason === 'scroll' && key === this.#lastKey) return;
     this.#lastKey = key;
     this.#emit('relocate', { locator, reason });

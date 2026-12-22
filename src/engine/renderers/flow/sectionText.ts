@@ -75,6 +75,26 @@ export function mediaAt(range: Range): Element | null {
   return node && node.nodeType === ELEMENT_NODE && (node as Element).matches(MEDIA) ? (node as Element) : null;
 }
 
+/** Neither text nor a picture comes before `at`: it is the start of what the section shows. */
+export function nothingBefore(doc: Document, t: SectionText, at: Range): boolean {
+  const offset = offsetOfBoundary(t, at.startContainer, at.startOffset);
+  return !sectionString(t).slice(0, offset).trim() && !mediaOf(doc).some((el) => sideOf(at, el) < 0);
+}
+
+/** The first text or picture at or after `at`; null when only empty space follows. */
+export function firstContentFrom(doc: Document, t: SectionText, at: Range): Range | null {
+  const offset = inkOffset(t, offsetOfBoundary(t, at.startContainer, at.startOffset));
+  const text = /\S/.test(sectionString(t).charAt(offset)) ? rangeAtOffset(doc, t, offset) : null;
+  const picture = mediaOf(doc).find((el) => sideOf(at, el) >= 0);
+  return picture && (!text || sideOf(text, picture) < 0) ? rangeBefore(picture) : text;
+}
+
+/** Whether an element starts before (-1), at (0) or after (1) a collapsed range. */
+export function sideOf(range: Range, el: Element): number {
+  const parent = el.parentNode!;
+  return range.comparePoint(parent, Array.prototype.indexOf.call(parent.childNodes, el));
+}
+
 export function snippetAt(t: SectionText, offset: number): string {
   return makeSnippet(sectionString(t).slice(offset, offset + SNIPPET_CHARS * 2));
 }

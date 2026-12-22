@@ -4,7 +4,7 @@
  * reading style (compileStyle): plain black ones are inverted, coloured ones get a light plate.
  * Decoding happens off the main thread, and only for formats that can be transparent.
  */
-import { MARK } from './bookMarks';
+import { isDark, MARK } from './bookMarks';
 
 const SIDE = 32;
 const MAX_IMAGES = 80;
@@ -40,7 +40,7 @@ function hasDeepColour(rgba: ArrayLike<number>): boolean {
     const a = rgba[i + 3]! / 255;
     if (a < 0.1) continue;
     painted += a;
-    if (0.2126 * rgba[i]! + 0.7152 * rgba[i + 1]! + 0.0722 * rgba[i + 2]! < 80) deep += a;
+    if (isDark(rgba[i]!, rgba[i + 1]!, rgba[i + 2]!)) deep += a;
   }
   return deep > painted * 0.1;
 }

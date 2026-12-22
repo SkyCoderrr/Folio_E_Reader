@@ -10,15 +10,18 @@ import { bookProgress, clamp, locateProgress } from './flowMath';
 import type { FlowSlots, TextAnchor } from './flowSlots';
 import type { SectionFrame } from './sectionFrame';
 import {
+  firstContentFrom,
   firstVisibleRange,
   inkOffset,
   mediaAt,
   mediaOf,
+  nothingBefore,
   offsetOfBoundary,
   rangeAtOffset,
   rangeBefore,
   rangeTop,
   sectionString,
+  sideOf,
   snippetAt,
   targetTop,
   type SectionText,
@@ -84,10 +87,14 @@ export function captureAnchor(slots: FlowSlots, style: CompiledStyle): Anchor {
   const docY = Math.max(0, st - top);
   let range = firstVisibleRange(f.doc, text, docY, lh);
   let y = rangeTop(range);
-  // The first text is well below the top: a picture there is what the reader is looking at.
-  if (y === null || y > docY + 1.5 * lh) {
+  // The first text is well below the top: a picture there is what the reader is looking at. At the
+  // start of the section even a small ornament before the text is.
+  const atStart = st <= top;
+  if (y === null || y > docY + 1.5 * lh || atStart) {
     const textY = y ?? Infinity;
+    const first = range;
     const picture = mediaOf(f.doc).find((el) => {
+      if (atStart && sideOf(first, el) < 0) return true;
       const r = el.getBoundingClientRect();
       return r.bottom > docY + 0.5 * lh && r.top < textY;
     });
@@ -175,37 +182,34 @@ export function isBookEnd(loc: Pick<Locator, 'progress'>): boolean {
 export const END_TOLERANCE_PX = 1;
 
 /**
- * Bring a place in the text into view together with what belongs to it. A locator names a
- * character, so the first one of a section stands for the section start (with its margins and any
- * picture above the text), and one right after a picture stands for the picture.
+ * scrollTop for a reading position. It is what was at the top of the view (captureAnchor names the
+ * picture itself when one was there), so exactly that goes to the top. The very first text or
+ * picture of a section stands for the section start, with its margins.
  */
 function placeRange(doc: Document, text: SectionText, range: Range, to: PlaceAt | number): { y: number; range: Range } | null {
   const at = placeAt(to);
   const y = mediaAt(range)?.getBoundingClientRect().top ?? rangeTop(range);
   if (y === null) return null;
-  const offset = offsetOfBoundary(text, range.startContainer, range.startOffset);
-  const before = sectionString(text).slice(0, offset).trimEnd().length; // end of the text before it
-  const own = mediaAt(range);
-  const last = before > 0 ? rangeAtOffset(doc, text, before - 1) : null;
-  const between = mediaOf(doc).filter(
-    (el) => el !== own && precedes(el, range) && (!last || !precedes(el, last)),
-  );
-  if (!last && (!own || !between.length)) return { y: at.startY, range };
-  const top = own ? y : Math.min(y, ...between.map((el) => el.getBoundingClientRect().top));
-  return { y: at.contentTop + top - at.lead, range };
+  return { y: nothingBefore(doc, text, range) ? at.startY : at.contentTop + y - at.lead, range };
+}
+
+/** The start of a section, whatever it opens with. */
+function placeStart(doc: Document, text: SectionText, to: PlaceAt | number): { y: number; range: Range | null } {
+  return { y: placeAt(to).startY, range: firstContentFrom(doc, text, rangeBefore(doc.body ?? doc.documentElement)) };
 }
 
 const placeAt = (to: PlaceAt | number): PlaceAt =>
   typeof to === 'number' ? { contentTop: to, startY: to, lead: 0 } : to;
 
-const precedes = (el: Element, range: Range): boolean => range.comparePoint(el.parentNode!, childIndex(el)) < 0;
-const childIndex = (el: Element): number => Array.prototype.indexOf.call(el.parentNode!.childNodes, el) as number;
-
-/** Place a char offset at the top; a snippet re-anchors to the nearest matching text. */
+/**
+ * Place a char offset at the top; a snippet re-anchors to the nearest matching text. Offset 0
+ * without a snippet names no text: it is the start of the section.
+ */
 export function offsetPlacement(offset: number, snippet: string): Placement {
   return (f, at) => {
     const text = f.text();
     if (!f.doc || !text) return null;
+    if (offset <= 0 && !snippet) return placeStart(f.doc, text, at);
     let off = clamp(Math.floor(offset), 0, text.total);
     if (snippet) {
       const found = findNearestSnippet(sectionString(text), snippet, off);
@@ -223,13 +227,12 @@ export function hrefPlacement(r: ResolvedHref): Placement {
     const text = f.text();
     const t = f.doc && r.anchor ? r.anchor(f.doc) : null;
     if (!f.doc || !text) return { y: at.startY, range: null };
-    if (!t) return { y: at.startY, range: text.total ? rangeAtOffset(f.doc, text, inkOffset(text, 0)) : null };
+    if (!t) return placeStart(f.doc, text, at);
+    // A target inside a picture (part of a drawing) stands for the whole picture.
+    const start = 'nodeType' in t ? rangeBefore(mediaOf(f.doc).find((el) => el.contains(t)) ?? t) : t;
     // The reading position is the target itself, although the view starts a little above it.
-    const [node, offset] = 'nodeType' in t ? [t, 0] : [t.startContainer, t.startOffset];
-    const range = text.total
-      ? rangeAtOffset(f.doc, text, inkOffset(text, offsetOfBoundary(text, node, offset)))
-      : null;
-    if (range && placeRange(f.doc, text, range, at)?.y === at.startY) return { y: at.startY, range };
+    const range = firstContentFrom(f.doc, text, start);
+    if (nothingBefore(f.doc, text, start)) return { y: at.startY, range };
     return { y: at.contentTop + (targetTop(t) ?? 0) - at.lead, range };
   };
 }

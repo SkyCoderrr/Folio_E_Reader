@@ -20,7 +20,7 @@ import { SectionFrame, type FrameHooks } from './sectionFrame';
 import { rangeTop } from './sectionText';
 import { SlotLayout } from './slotLayout';
 import { planMounts, type SlotWindow } from './slotWindow';
-import { markWideTables } from './wideTables';
+import { fitWideContent } from './wideTables';
 
 /** A text position inside a mounted section that must not move on screen when layout changes. */
 export interface TextAnchor {
@@ -239,7 +239,7 @@ export class FlowSlots {
   }
 
   #measure(f: SectionFrame): number {
-    if (f.doc) markWideTables(f.doc);
+    if (f.doc) fitWideContent(f.doc);
     return f.measure();
   }
 

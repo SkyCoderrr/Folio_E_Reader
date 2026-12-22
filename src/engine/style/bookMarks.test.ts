@@ -52,9 +52,26 @@ describe('relative sizes', () => {
     expect([size(q(doc, '#s')), size(q(doc, '#h'))]).toEqual(['0.7', '3']);
   });
   it('measures a title page against its ordinary lines, not against its longest one', () => {
-    expect(bodySize([{ size: 40, chars: 60 }, { size: 16, chars: 10 }], 16)).toBe(16);
-    expect(bodySize([{ size: 12.8, chars: 60 }], 16)).toBe(12.8);
-    expect(bodySize([], 16)).toBe(0);
+    const b = (size: number, chars: number) => ({ size, chars, apart: false });
+    expect(bodySize([b(40, 60), b(16, 10)], 16)).toEqual({ min: 16, max: 16 });
+    expect(bodySize([b(12.8, 60)], 16)).toEqual({ min: 12.8, max: 12.8 });
+    expect(bodySize([], 16)).toBeNull();
+  });
+  it('prose stays at the size the reader chose in a section made mostly of small quotations', () => {
+    const quotes = (tag: string) => `<${tag} class="q" ${s({ fontSize: '12.8px' })}><p>${LONG}</p></${tag}>`.repeat(5);
+    const prose = `<p class="n">${LONG}</p><p class="n">Short line of dialogue.</p>`;
+    const doc = mark(quotes('blockquote') + prose);
+    expect([size(q(doc, '.q p')), ...[...doc.querySelectorAll<HTMLElement>('.n')].map(size)]).toEqual(['0.8', null, null]);
+    // Quotations without markup of their own cannot be told from prose; the prose does not grow for it.
+    const plain = mark(quotes('div') + prose);
+    expect([...plain.querySelectorAll<HTMLElement>('.n')].map(size)).toEqual([null, null]);
+  });
+  it('small prose with a few lists or one large opening paragraph is still the body text', () => {
+    const doc = mark(
+      `<p id="lead" ${s({ fontSize: '19.2px' })}>${LONG}</p>` + `<p class="b" ${s({ fontSize: '12.8px' })}>${LONG}</p>`.repeat(6) +
+        `<ul><li id="li">${LONG}</li></ul>`,
+    );
+    expect([size(q(doc, '.b')), size(q(doc, '#lead'))]).toEqual([null, '1.2']);
   });
 });
 
@@ -86,4 +103,33 @@ it('an all-black drawing follows the text colour; one with colours gets a plate;
   expect(q(doc, '#col').getAttribute(MARK.art)).toBe('plate');
   expect(q(doc, '#col text').hasAttribute(MARK.fill)).toBe(false);
   expect(q(doc, '#cover').hasAttribute(MARK.art)).toBe(false);
+});
+
+it('paint that shows what is behind it is never made solid', () => {
+  const doc = mark(
+    `<svg id="hollow"><text>label</text><rect ${s({ fill: 'rgba(0, 0, 0, 0)', stroke: 'rgb(0, 0, 0)' })}/></svg>` +
+      `<svg id="shade"><text>label</text><rect ${s({ fill: 'rgba(0, 0, 0, 0.3)' })}/></svg>`,
+  );
+  expect(q(doc, '#hollow').hasAttribute(MARK.art)).toBe(false);
+  expect([MARK.fill, MARK.stroke].map((m) => q(doc, '#hollow rect').hasAttribute(m))).toEqual([false, true]);
+  expect(q(doc, '#shade rect').hasAttribute(MARK.fill)).toBe(false);
+  expect(q(doc, '#shade').getAttribute(MARK.art)).toBe('plate');
+});
+
+it('a drawing without dark paint is left alone; dark gradients count', () => {
+  const doc = mark(
+    `<svg id="white"><path ${s({ fill: 'none', stroke: 'rgb(255, 255, 255)' })}/></svg>` +
+      `<svg id="blue"><path ${s({ fill: 'rgb(20, 40, 160)' })}/></svg>` +
+      `<svg id="grad"><stop ${s({ stopColor: 'rgb(120, 0, 0)' })}/><rect ${s({ fill: 'url("#g")' })}/></svg>`,
+  );
+  expect(['white', 'blue', 'grad'].map((id) => q(doc, `#${id}`).getAttribute(MARK.art))).toEqual([null, 'plate', 'plate']);
+});
+
+it('elements of an unknown namespace, which have no style object, are skipped', () => {
+  const doc = new DOMParser().parseFromString(
+    `<html xmlns="http://www.w3.org/1999/xhtml"><head><style/></head><body><s:switch xmlns:s="urn:x" style="color:#000 !important"><s:p ${s({ fontSize: '40px' })}>x</s:p><p id="p" style="color:red !important">${LONG}</p></s:switch></body></html>`,
+    'application/xhtml+xml',
+  );
+  markBookStyle(doc, buildSectionText(doc).nodes, styleOf);
+  expect(q(doc, '#p').style.getPropertyPriority('color')).toBe('');
 });

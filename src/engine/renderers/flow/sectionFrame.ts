@@ -106,7 +106,12 @@ export class SectionFrame {
 
   #setup(doc: Document, baseCss: string, styleCss: string): void {
     this.doc = doc;
-    markBookStyle(doc, this.text()?.nodes ?? []); // reads the publisher's style, so before ours
+    try {
+      markBookStyle(doc, this.text()?.nodes ?? []); // reads the publisher's style, so before ours
+    } catch (e) {
+      // Without the marks the chapter only looks plainer.
+      console.warn(`[SectionFrame] section ${this.index}: publisher style not read`, e);
+    }
     const root = doc.documentElement;
     let found = doc.head ?? root.querySelector('head');
     if (!found) {
