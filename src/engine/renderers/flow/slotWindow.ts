@@ -1,7 +1,7 @@
 /**
  * Which sections are mounted (PRD §10.4 step 4, LM-01): the visible sections plus a radius of 1
- * (2 while scrolling fast), capped at `maxMounted` (5). The cap is strict, including navigation pins and tiny chapters.
- * Excess visible chapters keep their measured or estimated spacer heights (PRD 10.4).
+ * (2 while scrolling fast), capped at `maxMounted` (5), navigation pins included. Chapters so short
+ * that more of them are on screen raise the cap (mountBudget): text on screen is never left blank.
  */
 
 export interface WindowInput {
@@ -21,6 +21,15 @@ export interface SlotWindow {
   last: number;
 }
 
+/** Sanity limit: a tall window full of one-line chapters shows about a dozen. */
+export const MAX_VISIBLE_MOUNTED = 16;
+
+/** How many sections may be mounted when `firstVisible`..`lastVisible` are on screen. */
+export function mountBudget(firstVisible: number, lastVisible: number, maxMounted: number): number {
+  const visible = Math.abs(lastVisible - firstVisible) + 1;
+  return Math.max(1, Math.floor(maxMounted), Math.min(visible, MAX_VISIBLE_MOUNTED));
+}
+
 export function selectWindow(w: WindowInput): SlotWindow {
   if (w.count <= 0) return { first: 0, last: -1 };
   const fv = clampInt(Math.min(w.firstVisible, w.lastVisible), 0, w.count - 1);
@@ -28,9 +37,7 @@ export function selectWindow(w: WindowInput): SlotWindow {
   const r = Math.max(0, Math.floor(w.radius));
   let first = Math.max(0, fv - r);
   let last = Math.min(w.count - 1, lv + r);
-  const cap = Math.max(1, Math.floor(w.maxMounted));
-  // PRD 10.4: the first visible chapter owns the window; even tiny chapters obey
-  // the budget. Excess visible chapters retain their measured/estimated spacers.
+  const cap = mountBudget(fv, lv, w.maxMounted);
   if (lv - fv + 1 >= cap) return { first: fv, last: Math.min(w.count - 1, fv + cap - 1) };
   while (last - first + 1 > cap) {
     const above = fv - first;

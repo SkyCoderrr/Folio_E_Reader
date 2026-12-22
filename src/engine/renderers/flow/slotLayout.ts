@@ -9,6 +9,8 @@ export interface SlotGeometry {
   padTop: number;
   /** Space below the last slot. */
   padBottom: number;
+  /** Empty space after padBottom, so that a short last section can still start at the top. */
+  tailPx?: number;
   /** Chapter separator height, drawn at the top of every slot except slot 0. */
   separatorPx: number;
 }
@@ -39,6 +41,7 @@ export class SlotLayout {
       padTop: Math.round(geometry.padTop),
       padBottom: Math.round(geometry.padBottom),
       separatorPx: Math.round(geometry.separatorPx),
+      tailPx: Math.max(0, Math.round(geometry.tailPx ?? 0)),
     };
     this.#dirtyFrom = 0;
   }
@@ -92,7 +95,20 @@ export class SlotLayout {
     return this.slotTop(i) + this.separatorOf(i);
   }
 
+  /**
+   * scrollTop that shows the start of section i: `inset` px of its own separator stay above the
+   * text, so indexAt() already returns i there. The first section starts at the top of the book.
+   */
+  startY(i: number, inset: number): number {
+    return i <= 0 ? 0 : this.contentTop(i) - Math.min(inset, this.separatorOf(i));
+  }
+
   get totalHeight(): number {
+    return this.textEnd + (this.#geo.tailPx ?? 0);
+  }
+
+  /** Where the book ends: the last line and the margin below it, without the empty tail. */
+  get textEnd(): number {
     this.#ensure();
     return this.#geo.padTop + this.#rel[this.count]! + this.#geo.padBottom;
   }

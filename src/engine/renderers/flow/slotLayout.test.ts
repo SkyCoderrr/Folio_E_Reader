@@ -58,3 +58,19 @@ describe('SlotLayout', () => {
     expect(l.totalHeight).toBe(10 + 100 + 120);
   });
 });
+
+describe('chapter starts and the end of the book', () => {
+  it('shows a chapter start with space above it that belongs to the same slot', () => {
+    const l = new SlotLayout(3, geo, 1000);
+    expect(l.startY(0, 40)).toBe(0);
+    expect(l.startY(1, 40)).toBe(l.contentTop(1) - 40);
+    expect(l.indexAt(l.startY(1, 40))).toBe(1);
+    expect(l.startY(1, 500)).toBe(l.slotTop(1)); // never into the previous chapter
+  });
+  it('the empty tail makes the track longer, not the book', () => {
+    const l = new SlotLayout(3, geo, 1000);
+    const end = l.textEnd;
+    l.setGeometry({ ...geo, tailPx: 300 });
+    expect([l.textEnd, l.totalHeight]).toEqual([end, end + 300]);
+  });
+});

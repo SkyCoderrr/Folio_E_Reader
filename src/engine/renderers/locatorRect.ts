@@ -1,7 +1,7 @@
 ﻿import type { Locator } from '@contract/types';
 import type { LocatorBridge } from './flow/flowAnchor';
 import type { SectionFrame } from './flow/sectionFrame';
-import { rangeAtOffset } from './flow/sectionText';
+import { mediaAt, rangeAtOffset } from './flow/sectionText';
 
 /** Browser viewport coordinates, including the iframe's scroll/transform placement. */
 export interface LocatorRect {
@@ -42,7 +42,8 @@ export function locatorViewportRect(
     range.setEnd(range.startContainer, range.startOffset + 1);
   const origin = frame.iframe.getBoundingClientRect();
   const clip = viewport.getBoundingClientRect();
-  for (const rect of Array.from(range.getClientRects())) {
+  const picture = mediaAt(range); // the position of a view that starts with a picture
+  for (const rect of picture ? [picture.getBoundingClientRect()] : Array.from(range.getClientRects())) {
     const box = {
       left: origin.left + rect.left,
       top: origin.top + rect.top,

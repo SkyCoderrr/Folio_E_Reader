@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { planMounts, selectWindow } from './slotWindow';
+import { mountBudget, planMounts, selectWindow } from './slotWindow';
 
 const base = { count: 20, radius: 1, maxMounted: 5, direction: 0 as const };
 
@@ -22,8 +22,11 @@ describe('selectWindow', () => {
     const still = selectWindow({ ...base, radius: 2, direction: 0, firstVisible: 7, lastVisible: 8 });
     expect(still.last - still.first + 1).toBe(5);
   });
-  it('strictly caps tiny visible chapters starting at the first visible chapter', () => {
-    expect(selectWindow({ ...base, firstVisible: 3, lastVisible: 10 })).toEqual({ first: 3, last: 7 });
+  it('mounts every chapter on screen, however short, up to a safety limit', () => {
+    expect(selectWindow({ ...base, firstVisible: 3, lastVisible: 10 })).toEqual({ first: 3, last: 10 });
+    expect(mountBudget(3, 10, 5)).toBe(8);
+    expect(mountBudget(7, 8, 5)).toBe(5);
+    expect(selectWindow({ ...base, count: 90, firstVisible: 3, lastVisible: 80 })).toEqual({ first: 3, last: 18 });
   });
   it('handles an empty book', () => {
     expect(selectWindow({ ...base, count: 0, firstVisible: 0, lastVisible: 0 })).toEqual({ first: 0, last: -1 });
