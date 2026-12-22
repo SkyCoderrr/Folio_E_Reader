@@ -7,7 +7,7 @@
  *
  * Rules that need no session live beside it: jumpHistory (the way back), places (naming and finding
  * a place), readerSearch (search in the book), bookmarksInView, timeLeft, screens (how much a screen holds), endOfBook, openFailure,
- * settle, frameWatch.
+ * settle, frameWatch, newPages (a TXT place on pages made anew).
  */
 import { convertFileSrc } from '@tauri-apps/api/core';
 import type { ActionId, Bookmark, BookOpenResult, BookRecord, EpubSectionChars, ErrorCode, Locator, Settings, TxtManifest, TxtPrefsPatch } from '@contract/types';
@@ -58,6 +58,7 @@ import { bookmarksInView, samePlace } from './bookmarksInView';
 import { EndOfBook } from './endOfBook';
 import { watchFrames } from './frameWatch';
 import { closedHistories, JumpHistory, type JumpHistoryView } from './jumpHistory';
+import { placeOnNewPages } from './newPages';
 import { openFailureCopy } from './openFailure';
 import { chapterAt, locatorAt, positionAt, progressOf } from './places';
 import { ReaderSearch } from './readerSearch';
@@ -140,6 +141,8 @@ const chapterReadApi: ChapterReadApi = {
 
 const sameMarks = (a: readonly Mark[], b: readonly Mark[]) =>
   a.length === b.length && a.every((m, i) => m.id === b[i]!.id && m.left === b[i]!.left && m.top === b[i]!.top);
+/** What changes when the backend moves a place of a TXT to new pages. */
+const PLACE = ['sectionIndex', 'charOffset', 'globalCharOffset', 'snippet'] as const;
 /** What a bookmark shows of its line. */
 const bookmarkSnippet = (at: Locator) => Array.from(at.snippet).slice(0, 60).join('');
 /** The sessions that are running: an Undo can outlive the one that offered it. */
@@ -586,7 +589,7 @@ export class ReaderSession {
         ? (await prepareTxtPreferences(this.book.id, patch)).manifest
         : await invoke('txt_prepare', { bookId: this.book.id });
       const sameText = manifest.encoding === this.#manifest?.encoding;
-      if (!sameText) await this.#moveLateBookmarks(manifest, saved); // also when the book is closed by now
+      await this.#moveLateBookmarks(manifest, saved); // also when the book is closed by now
       if (this.#disposed) return false;
       // Reading may have continued while the text was prepared: take the latest position. If it did
       // not, the saved one is better, because txt_prepare moved it exactly to the new pages. So it
@@ -598,7 +601,7 @@ export class ReaderSession {
       // belongs to the old ones, and what it writes meanwhile has to be in the list.
       let writes: Promise<void>;
       do {
-        await (sameText ? this.#bookmarksWritten() : this.#moveLateBookmarks(manifest, saved));
+        await this.#moveLateBookmarks(manifest, saved);
         writes = this.#bookmarkWrites;
         rows = await invoke('bookmarks_list', { bookId: this.book.id }).catch((e) => (this.#notify(e), null));
         if (this.#disposed) return false;
@@ -616,33 +619,39 @@ export class ReaderSession {
   }
 
   /**
-   * The text was decoded anew: a bookmark that txt_prepare did not move any more points into the old
-   * text. Its place on the new pages is known only where the reading position was the same place, and
-   * that one moved. Another one is taken back, which the reader is told.
+   * Bookmarks written after txt_prepare had moved the others still point into the old pages. They get
+   * their place on the new ones. In a text that was decoded anew it is found by its words or where it
+   * was the reading position, which moved; any other bookmark is taken back, and the reader is told.
    */
   async #moveLateBookmarks(manifest: TxtManifest, saved: Locator | null): Promise<void> {
     await this.#bookmarksWritten();
     const late = this.#late;
     if (!late?.size) return;
     this.#late = new Map();
+    const sameText = manifest.encoding === this.#manifest?.encoding;
+    const source = txtSource(manifest, { title: this.book.title });
     let lost = false;
     try {
-      const position = await this.#persistence?.restore().catch(() => null);
-      for (const { id, locator } of (await invoke('bookmarks_list', { bookId: this.book.id })) ?? []) {
+      for (const { id, locator, chapterTitle } of (await invoke('bookmarks_list', { bookId: this.book.id })) ?? []) {
         const was = late.get(id);
-        if (!was || was.globalCharOffset !== locator.globalCharOffset || was.snippet !== locator.snippet) continue;
-        if (position && saved && samePlace(was, saved))
+        if (!was || PLACE.some((key) => was[key] !== locator[key])) continue; // removed or moved
+        let to = await placeOnNewPages(source, manifest, was, sameText).catch(() => null);
+        if (!to && sameText) continue; // the offset in the text still leads there
+        if (!to && saved && samePlace(was, saved)) to = (await this.#persistence?.restore().catch(() => null)) ?? null;
+        if (to)
           await invoke('bookmark_add', {
             bookId: this.book.id,
-            locator: position,
-            chapterTitle: manifest.sections[position.sectionIndex]?.title ?? null,
-            snippet: bookmarkSnippet(position),
+            locator: to,
+            chapterTitle: manifest.sections[to.sectionIndex]?.title ?? chapterTitle,
+            snippet: bookmarkSnippet(to),
           });
         else lost = true;
         await invoke('bookmark_remove', { bookmarkId: id });
       }
     } catch (e) {
       this.#bookmarkFailed(e);
+    } finally {
+      source.destroy();
     }
     if (lost)
       toast.error('A bookmark could not be moved to the text in its new encoding. Please add it again.', { id: 'bookmark-lost' });
@@ -878,28 +887,13 @@ export class ReaderSession {
 
   #setBookmarks(rows: Bookmark[]): void {
     const fixed = rows.map((row) => {
-      const locator = this.#onThesePages(withoutFalseEnd(row.locator));
+      const locator = withoutFalseEnd(row.locator);
       return locator === row.locator ? row : { ...row, locator, progress: locator.progress };
     });
     const bookmarks = sortBookmarks(fixed);
     if (this.#disposed) this.#state = { ...this.#state, bookmarks }; // for the writes still to come
     else this.#set({ bookmarks });
     this.#scheduleMarks();
-  }
-
-  /**
-   * A TXT bookmark that was written while its book got new pages can name a section of the old ones.
-   * The offset in the whole text says which of the new ones holds it.
-   */
-  #onThesePages(at: Locator): Locator {
-    const manifest = this.#manifest;
-    const global = at.globalCharOffset;
-    if (!manifest || global === null || global > manifest.totalChars) return at;
-    const bridge = createTxtLocatorBridge(manifest);
-    const here = bridge.fromGlobalCharOffset!(global);
-    if (!here || bridge.globalCharOffset!(at.sectionIndex, at.charOffset) === global) return at;
-    const moved = { ...at, ...here };
-    return { ...moved, progress: progressOf(this.#weights(), moved) };
   }
 
   /** What the reader asked for is written also when the book is closed by then. */

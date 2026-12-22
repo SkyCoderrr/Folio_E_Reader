@@ -2263,7 +2263,11 @@ const bookmarkStore = (rows: Bookmark[]) => {
   mocks.invoke.mockImplementation(async (command: string, args: never) => {
     const a = args as { bookmarkId: string } & Pick<Bookmark, 'locator' | 'snippet' | 'chapterTitle' | 'bookId'>;
     if (command === 'bookmarks_list') return [...rows];
-    if (command === 'bookmark_remove') return void (rows = rows.filter((b) => b.id !== a.bookmarkId));
+    if (command === 'bookmark_remove') {
+      const at = rows.findIndex((b) => b.id === a.bookmarkId);
+      if (at < 0) throw { code: 'BOOKMARK_NOT_FOUND', message: 'gone' };
+      return void rows.splice(at, 1);
+    }
     if (command === 'bookmark_add') {
       const row: Bookmark = { ...a, id: String(id++), progress: a.locator.progress, createdAt: 2 };
       rows.push(row);
@@ -2822,9 +2826,9 @@ it('a bookmark that could not be written says so, also when the book is closed b
   await release();
   expect(mocks.toast.error).toHaveBeenCalledOnce();
 });
-it('a bookmark written past the backend move is listed and opened by the sections as they are now', async () => {
-  const row = { ...mark('1', 0), locator: { ...mocks.current, sectionIndex: 0, charOffset: 5000, globalCharOffset: 5000 } };
-  bookmarkStore([row]);
+it('a bookmark written after the backend moved the others gets its place on the new pages, down to the word', async () => {
+  const rows: Bookmark[] = [];
+  bookmarkStore(rows);
   await movingTxt('utf-8');
   const store = mocks.invoke.getMockImplementation()!;
   const [first] = txtExample.result.sections;
@@ -2832,10 +2836,14 @@ it('a bookmark written past the backend move is listed and opened by the section
     { ...first, chars: 4000 }, { ...first, index: 1, title: 'Second', startChar: 4000, chars: 4000 },
   ] };
   mocks.invoke.mockImplementation(async (command: string, args: never) => (command === 'txt_prepare' ? manifest : store(command, args)));
+  vi.stubGlobal('fetch', async () => new Response(`<h2>Second</h2><p>${'x'.repeat(1200)} the words of the page ${'y'.repeat(1700)}</p>`));
+  const release = holding('txt_prepare');
   await recut();
-  await key('KeyB', { ctrlKey: true });
-  await act(async () => container.querySelector<HTMLElement>('ul[aria-label="Bookmarks"] li > button:first-child')!.click());
-  expect(mocks.goTo.mock.calls.at(-1)![0]).toMatchObject({ sectionIndex: 1, charOffset: 1000, globalCharOffset: 5000 });
+  await relocate({ ...chars(5000), sectionIndex: 0, snippet: 'the words of the page' });
+  await key('KeyD', { ctrlKey: true });
+  await release();
+  expect(rows).toHaveLength(1);
+  expect(rows[0]).toMatchObject({ chapterTitle: 'Second', locator: { sectionIndex: 1, charOffset: 1207, globalCharOffset: 5207, snippet: 'the words of the page' } });
 });
 it('Ctrl+D at the end of a book that closes with a picture removes the bookmark an older version made there', async () => {
   const cfi = 'epubcfi(/6/4!/4/2)';
