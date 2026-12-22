@@ -1,6 +1,6 @@
 # Folio
 
-A lean, keyboard-first e-book reader for Windows, built for long reading sessions on wide screens. It reads EPUB and TXT, including Chinese books in UTF-8 or GBK.
+A lean, keyboard-first e-book reader for Windows, built for long reading sessions on wide screens. It reads EPUB and TXT, including Chinese books in UTF-8, GBK or Big5.
 
 ## Features
 
@@ -10,6 +10,11 @@ A lean, keyboard-first e-book reader for Windows, built for long reading session
 - Optional progress readout (percentage and/or chapter) that stays visible while the chrome is hidden
 - Remembers your position in every book, with bookmarks and reading stats
 - Highlights in four colours and notes, in each book and for the whole library, with export as Markdown
+- Search in the whole book, or only in what you have read so far: "Earlier mentions" shows where a name first appeared without giving away what comes later
+- Go to any chapter, percentage or bookmark, and back again to where you were
+- Copy a passage with its author, title and chapter, or keep it beside the page while you read on
+- Footnotes open in place, pictures open larger
+- Interface colours that follow the theme of the open book, and stay readable with colours of your own
 - Frameless window with auto-hiding chrome, Snap Layouts, and true fullscreen (F11)
 - Boss key (Ctrl+Alt+B, rebindable) and tray icon
 - Local library: imported books are copied into `Documents\E_Reader Library`
@@ -22,13 +27,24 @@ A lean, keyboard-first e-book reader for Windows, built for long reading session
 | Click in the page margin, swipe, or mouse wheel | Turn page (Paged and two-page view) |
 | Home / End | Start / end of chapter |
 | Ctrl+Home / Ctrl+End | Start / end of book |
+| Ctrl+F, then F3 / Shift+F3 | Search in the book, next / previous match |
 | Ctrl+G | Go to a chapter, a percentage, a contents number (#12) or a bookmark (@) |
 | Shift+arrow keys | Select text: begins with the first word on the page; the arrows alone then move it, Esc drops it |
 | Ctrl+Shift+H / Ctrl+Shift+N | Highlight the selected text, or the search match on the page / write a note |
 | N | Highlights and notes of this book |
+| Alt+← / Alt+→ | Back to the previous place / forward again |
+| T / Ctrl+B | Contents / bookmarks |
+| Ctrl+D | Add or remove a bookmark |
+| A | Appearance: text, spacing, themes |
+| M / D | Switch scroll and paged / one and two pages |
+| S | Start or stop auto-scroll |
+| Ctrl++ / Ctrl+- / Ctrl+0 | Larger / smaller / default text |
+| Ctrl+W | Back to the library |
 | F11 | Fullscreen |
 | Esc | Close panel or exit fullscreen |
 | Ctrl+Alt+B | Boss key (hide/show) |
+
+Most shortcuts can be changed in Settings, under Keyboard.
 
 ## Tech stack
 
