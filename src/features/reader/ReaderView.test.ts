@@ -2512,3 +2512,18 @@ it('the context menu of the text marks the page and opens Contents and Appearanc
   await choose('Appearance');
   expect(overlays.snapshot().some((o) => o.id === 'reader.appearance')).toBe(true);
 });
+
+it('the Appearance button says that a theme is being edited, also while the panel is closed', async () => {
+  await open();
+  const marked = () => container.querySelector('[data-in-use]')?.getAttribute('aria-label');
+  expect(marked()).toBeUndefined();
+  let id = '';
+  await act(async () => {
+    id = useSettings.getState().saveAsPreset('Evening');
+    useSettings.getState().startEdit(id);
+  });
+  expect(marked()).toBe('Appearance: editing “Evening”');
+  await act(async () => void useSettings.getState().cancelEdit());
+  expect(marked()).toBeUndefined();
+  await act(async () => void useSettings.getState().deletePreset(id));
+});

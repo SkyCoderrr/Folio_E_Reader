@@ -151,5 +151,19 @@ it('reports a background write that fails, once, and takes it back when the chan
   mocks.toast.dismiss.mockClear();
   await flush();
   expect(disk.styleOverrides.font?.size).toBe(27);
-  expect(mocks.toast.dismiss).toHaveBeenCalledWith('settings-save');
+  await vi.waitFor(() => expect(mocks.toast.dismiss).toHaveBeenCalledWith('settings-save'));
+});
+
+it('a change that fails at once like the one before keeps its notice: nothing dismisses it', async () => {
+  await mount();
+  broken = true;
+  for (const size of [27, 28]) {
+    useSettings.getState().patchStyle({ font: { size } });
+    await act(async () => flushSettings().catch(() => undefined));
+  }
+  await new Promise((r) => setTimeout(r, 600));
+  expect(errors()).toHaveLength(2);
+  expect(mocks.toast.dismiss).not.toHaveBeenCalled();
+  broken = false;
+  await act(async () => flushSettings());
 });

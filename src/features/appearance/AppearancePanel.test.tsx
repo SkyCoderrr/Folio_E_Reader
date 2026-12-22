@@ -6,7 +6,7 @@ import type { Settings } from '@contract/types';
 import defaults from '../../../contract/settings.defaults.json';
 
 const ipc = vi.hoisted(() => ({ invoke: vi.fn() }));
-const said = vi.hoisted(() => vi.fn());
+const said = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn() }));
 vi.mock('sonner', () => ({ toast: said, Toaster: () => null }));
 vi.mock('../../ipc/commands', () => ({ invoke: ipc.invoke }));
 
@@ -275,7 +275,7 @@ it('Edit… in the menu of a saved theme opens its name and its colours; Cancel 
   expect(nameInput().value).toBe('Mine');
   expect(host.querySelector('section')?.getAttribute('aria-label')).toBe('Colours');
   expect(said.mock.lastCall?.[0]).toBe(
-    'Editing “Mine”. Your unsaved changes to Dark come back if you cancel.',
+    'Editing “Mine”. Your unsaved changes to Dark come back if you cancel before closing Folio.',
   );
   await act(async () => state().patchStyle({ colors: { background: '#112233' } }));
   byText('Cancel').focus();
@@ -352,7 +352,53 @@ it('says when the text is hard to read on its background, and only then', async 
     state().patchStyle({ colors: { background: '#FFFFFF', text: '#777777' } }), // 4.48:1
   );
   expect(note()).toContain('4.4:1');
-  await act(async () => state().patchStyle({ colors: { text: '#767676' } })); // 4.54:1
+  await act(async () => state().patchStyle({ colors: { text: '#767676', accent: '#FFFFFE' } })); // 4.54:1
   expect(note()).toBe('');
+  const links = q('section[aria-label="Colours"]')!.querySelectorAll('[role="status"]')[1]!;
+  expect(links.textContent).toContain('Links are hard to see on this background.');
+  await act(async () => state().patchStyle({ colors: { accent: '#8A4B14' } }));
+  expect(links.textContent).toBe('');
   await act(async () => void state().cancelEdit());
+});
+
+it('an edit takes the message of an earlier step away: its Undo would end the edit', async () => {
+  await act(async () => q('button[aria-label="Mine"]')!.click());
+  await act(async () => state().patchStyle({ colors: { background: '#FFFFFF' } }));
+  await act(async () => q('button[aria-label="Dark"]')!.click());
+  said.dismiss.mockClear();
+  await editMine();
+  expect(said.dismiss).toHaveBeenCalledWith('theme-switch');
+  expect(state().edit?.id).toBe('custom.a');
+  await act(async () => void state().cancelEdit());
+});
+
+it('a colour typed wrong is not saved over: the edit goes on, at that field', async () => {
+  await editMine();
+  const field = q('input[aria-label="Background"]') as HTMLInputElement;
+  field.focus();
+  await type(field, '#12');
+  byText('Save changes').focus(); // as a press does: the field is left first
+  await act(async () => undefined);
+  await clickText('Save changes');
+  expect(state().edit?.id).toBe('custom.a');
+  expect(document.activeElement).toBe(field);
+  expect(q('[role="alert"]')?.textContent).toContain('valid hex colour');
+  await type(field, '#112233');
+  await press(field, 'Enter');
+  await clickText('Save changes');
+  expect(state().edit).toBeNull();
+  expect(state().settings.presets[0]!.style.colors.background).toBe('#112233');
+  await act(async () => q('button[aria-label="Dark"]')!.click());
+});
+
+it('the second click of a double-click does not press the button that has come into its place', async () => {
+  const second = (text: string) =>
+    act(async () => void byText(text).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })));
+  await editMine();
+  await clickText('Save changes');
+  await second('Edit theme…');
+  expect(state().edit).toBeNull();
+  await second('Save as new…');
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await act(async () => q('button[aria-label="Dark"]')!.click());
 });

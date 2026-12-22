@@ -260,6 +260,88 @@ describe('editing a saved theme', () => {
     state().cancelEdit();
     expect(state().settings.activePresetId).toBe('builtin.sepia');
   });
+  it('undo of an earlier step while another theme is edited returns that edit and mixes nothing', () => {
+    const id = setUp();
+    const paper = state().saveAsPreset('Paper'); // font 30, line height 2
+    state().patchStyle({ colors: { background: '#FFFFFF' } });
+    const { undo } = state().selectPreset('builtin.dark')!;
+    state().startEdit(id);
+    state().patchStyle(green);
+    state().setEditName('Forest');
+    const interrupted = undo()!;
+    expect(state().settings.activePresetId).toBe(paper);
+    expect(state().settings.styleOverrides).toEqual({ colors: { background: '#FFFFFF' } });
+    expect(state().edit).toBeNull();
+    expect(interrupted.undo()).toBeNull();
+    expect(state().edit).toMatchObject({ id, name: 'Forest' });
+    expect(state().settings.styleOverrides).toEqual(green);
+  });
+  it('undo of a cancelled edit while another theme is edited returns that edit, name and all', () => {
+    const id = setUp();
+    const paper = state().saveAsPreset('Paper');
+    state().startEdit(id);
+    state().patchStyle(green);
+    const { undo } = state().cancelEdit()!;
+    state().selectPreset('builtin.sepia');
+    state().startEdit(paper);
+    state().setEditName('Card');
+    const interrupted = undo()!;
+    expect(state().edit?.id).toBe(id);
+    expect(state().settings.styleOverrides).toEqual(green);
+    interrupted.undo();
+    expect(state().edit).toMatchObject({ id: paper, name: 'Card' });
+    state().cancelEdit();
+    expect(state().settings).toMatchObject({ activePresetId: 'builtin.sepia', styleOverrides: {} });
+  });
+  describe('when the backend refuses the theme', () => {
+    const refuse = () => {
+      const accept = ipc.invoke.getMockImplementation()!;
+      ipc.invoke.mockImplementation(async (command: string, args: { patch: SettingsPatch }) => {
+        if (command === 'settings_patch' && args.patch.presets)
+          throw {
+            code: 'SETTINGS_INVALID',
+            message: 'Invalid settings',
+            details: { issues: [{ path: 'presets[0].name', message: 'Too long' }] },
+          };
+        return accept(command, args);
+      });
+    };
+    it('the edit is open again, with its name and its changes, and the error stays', async () => {
+      const id = setUp();
+      await state().flush();
+      refuse();
+      state().startEdit(id);
+      state().patchStyle(green);
+      state().setEditName('Forest');
+      state().saveEdit();
+      await state().flush();
+      expect(mine().style.colors.background).not.toBe('#20302A');
+      expect(state().edit).toMatchObject({ id, name: 'Forest' });
+      expect(state().settings.styleOverrides).toEqual(green);
+      expect(state().error).toMatchObject({ code: 'SETTINGS_INVALID' });
+      expect(disk.styleOverrides).toEqual(green); // as unsaved changes they are stored
+      state().cancelEdit();
+      expect(state().settings.activePresetId).toBe('builtin.dark');
+      expect(state().effectiveStyle.font.size).toBe(30);
+    });
+    it('changes saved without an edit are unsaved again; a reader who has gone on stays there', async () => {
+      const id = setUp();
+      state().selectPreset(id);
+      await state().flush();
+      refuse();
+      state().patchStyle(green);
+      state().updatePreset();
+      await state().flush();
+      expect(state().edit).toBeNull();
+      expect(state().settings.styleOverrides).toEqual(green);
+      state().updatePreset();
+      const answered = state().flush();
+      state().selectPreset('builtin.sepia');
+      await answered;
+      expect(state().settings.activePresetId).toBe('builtin.sepia');
+      expect(state().isModified()).toBe(false);
+    });
+  });
   it('an edit left without a change still gives back the changes it had put aside', () => {
     state().startEdit(setUp());
     state().selectPreset('builtin.light')!.undo();

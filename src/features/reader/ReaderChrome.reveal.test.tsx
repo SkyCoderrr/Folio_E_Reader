@@ -65,6 +65,21 @@ it('Tab from the text reaches the hidden toolbar and keeps it there while it has
   expect(visible()).toBe('true');
 });
 
+it('Tab from the text goes to an open panel that asks for it, before the toolbar', async () => {
+  const panel = document.createElement('aside');
+  panel.innerHTML = '<button disabled>Off</button><button>Close</button>';
+  container.querySelector('main')!.append(panel);
+  panel.dataset.tabFirst = 'true';
+  text().focus();
+  await tab();
+  expect(document.activeElement?.textContent).toBe('Close');
+  delete panel.dataset.tabFirst;
+  text().focus();
+  await tab();
+  expect(document.activeElement?.textContent).toBe('Contents');
+  panel.remove();
+});
+
 it('Tab from a link in the text shows the bars but leaves the order to the browser', async () => {
   const link = container.querySelector<HTMLElement>('#link')!;
   link.focus();

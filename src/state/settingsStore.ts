@@ -150,7 +150,11 @@ export function createSettingsStore() {
       inFlightBase = undefined; // nothing of it was stored
       let next = diff(acknowledged, get().settings);
       const rejected = { ...get().rejected };
+      const { edit, settings: shown } = get();
+      const switched = shown.activePresetId !== (sent.activePresetId ?? acknowledged.activePresetId);
       const drop = (path: string) => {
+        // Unsaved changes belong to their theme: those of the one in use before stay away.
+        if (path === 'styleOverrides' && switched) return false;
         const value = atPath(sent, path);
         if (value === undefined || JSON.stringify(value) !== JSON.stringify(atPath(next, path)))
           return false; // not in this write, or changed again since
@@ -160,7 +164,6 @@ export function createSettingsStore() {
         delete (keys.length ? (atPath(next, keys.join('.')) as Record<string, unknown>) : next)[last];
         return true;
       };
-      const { edit, settings: shown } = get();
       const dropped = paths.map(drop).some(Boolean);
       if (!dropped && !paths.some((path) => touches(sent, path)))
         Object.keys(sent).forEach(drop); // no usable path: the whole write goes
