@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, useState } from 'react';
+import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { Settings, SettingsPatch } from '@contract/types';
@@ -26,12 +26,9 @@ let host: HTMLDivElement;
 let root: Root;
 let disk: Settings;
 let broken = false;
-let show: (open: boolean) => void;
 
 /** The part of the app that matters here: the view behind is inert while Settings is open. */
-function App({ reader }: { reader: boolean }) {
-  const [open, setOpen] = useState(false);
-  show = setOpen;
+function App({ reader, open }: { reader: boolean; open: boolean }) {
   useSettingsNotice(!open);
   return (
     <>
@@ -41,7 +38,7 @@ function App({ reader }: { reader: boolean }) {
       </div>
       {open ? (
         <SettingsScreen
-          onBack={() => setOpen(false)}
+          onBack={() => undefined}
           bossStatus={null}
           onBossStatus={() => undefined}
           info={null}
@@ -82,8 +79,12 @@ afterEach(async () => {
   act(() => root.unmount());
   host.remove();
 });
-const mount = (reader = false) => act(async () => root.render(<App reader={reader} />));
-const toggle = (open: boolean) => act(async () => show(open));
+let reader = false;
+const toggle = (open: boolean) => act(async () => root.render(<App reader={reader} open={open} />));
+const mount = (inReader = false) => {
+  reader = inReader;
+  return toggle(false);
+};
 const commitPattern = (value: string) =>
   act(async () => {
     const field = host.querySelector('textarea')!;

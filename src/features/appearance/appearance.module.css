@@ -71,15 +71,21 @@
   }
   .panel .themes {
     flex: 1;
+    /* all four built-in themes in one row beside the buttons at 480 px */
+    grid-template-columns: repeat(auto-fill, minmax(60px, 1fr));
   }
   .panel .themeActions {
     flex: none;
     flex-direction: column;
     gap: var(--space-1);
   }
+  /* two of them are as high as a theme and its name */
+  .panel .smallButton {
+    height: 24px;
+  }
   .panel .swatch {
-    height: 36px;
-    font-size: 16px;
+    height: 32px;
+    font-size: 14px;
   }
   .panel .swatch::after {
     bottom: var(--space-1);

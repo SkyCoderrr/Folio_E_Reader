@@ -19,22 +19,17 @@ import { Button, Dialog } from '../ui/kit';
 
 /**
  * Remembers what had focus when Settings opened (called while the first render runs: once it is on
- * screen the view behind is inert and has lost focus). The result gives focus back.
+ * screen the view behind is inert and has lost focus). The result gives focus back, or gives it to
+ * the book's text when that control is gone, as a menu item is.
  */
 function rememberFocus(): () => void {
   const from = document.activeElement as HTMLElement | null;
-  // A menu item goes with its menu: the menu's button stands for it.
-  const menu = from?.closest('[role="menu"]');
-  const trigger = menu
-    ? document.querySelector<HTMLElement>('[aria-haspopup="menu"][aria-expanded="true"]')
-    : null;
   return () => {
-    const surface = document.querySelector<HTMLElement>('[data-reading-surface]');
-    for (const target of [menu ? null : from, surface, trigger]) {
-      if (!target || target === document.body) continue;
-      target.focus({ preventScroll: true });
-      if (document.activeElement === target) return;
-    }
+    if (from !== document.body) from?.focus({ preventScroll: true });
+    if (document.activeElement === document.body)
+      document
+        .querySelector<HTMLElement>('[data-reading-surface]')
+        ?.focus({ preventScroll: true });
   };
 }
 
