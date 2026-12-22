@@ -2,6 +2,10 @@
  * The searchable text of one section document. The raw string is exactly the one
  * Locator.charOffset indexes (buildSectionText); block boundaries, line breaks and text that is not
  * part of the reading line (ruby annotations, hidden notes) are marked on the side.
+ *
+ * Known limit: the document is read without its stylesheets, so text that only a CSS rule hides
+ * (`.gone { display: none }`) is searched and listed as if it could be seen. `hidden` attributes are
+ * honoured. Guessing at the rules from here would be worse: leaving out text that is shown.
  */
 import {
   buildSectionText,
@@ -9,9 +13,10 @@ import {
   sectionString,
   type SectionText,
 } from '../renderers/flow/sectionText';
+import { noteLinkKind } from '../../features/reader-parts/footnotes';
 import { BLOCK_BREAK, charWidth, FoldBuilder, hiddenBreaks, type Folded } from './fold';
 
-const BLOCKS = new Set(
+export const BLOCKS = new Set(
   (
     'address article aside blockquote body caption center dd details dialog div dl dt fieldset ' +
     'figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section summary ' +
@@ -19,7 +24,15 @@ const BLOCKS = new Set(
   ).split(' '),
 );
 /** Counted by charOffset but not shown on the reading line. */
-const UNREAD = new Set(['rt', 'rp', 'title', 'desc', 'metadata', 'annotation', 'annotation-xml']);
+export const UNREAD = new Set([
+  'rt',
+  'rp',
+  'title',
+  'desc',
+  'metadata',
+  'annotation',
+  'annotation-xml',
+]);
 const ELEMENT = 1;
 const TEXT = 3;
 
@@ -28,6 +41,8 @@ interface Run {
   start: number;
   end: number;
   gap: 'block' | 'line' | null;
+  /** The number of a note: found by a search, but no part of a quotation. */
+  note?: boolean;
 }
 
 export interface SectionIndex {
@@ -90,6 +105,7 @@ function readingRuns(doc: Document, text: SectionText): Run[] {
   let gap: Run['gap'] = null;
   const root = doc.body ?? doc.documentElement;
   let skipping: Node | null = null;
+  let marker: Node | null = null;
   // Iterative: a broken book can nest deeper than the call stack allows.
   for (let n: Node | null = root; n && node < text.nodes.length;) {
     if (n.nodeType === ELEMENT) {
@@ -97,18 +113,20 @@ function readingRuns(doc: Document, text: SectionText): Run[] {
       if (BLOCKS.has(el.localName)) gap = 'block';
       else if (el.localName === 'br') gap ??= 'line';
       if (!skipping && (UNREAD.has(el.localName) || el.hasAttribute('hidden'))) skipping = el;
+      if (el.localName === 'a' && noteLinkKind(el)) marker = el;
     } else if (n.nodeType === TEXT && n === text.nodes[node]) {
       const start = text.starts[node]!;
       const length = text.lengths[node]!;
       node++;
       if (!skipping) {
-        runs.push({ start, end: start + length, gap });
+        runs.push({ start, end: start + length, gap, ...(marker ? { note: true } : {}) });
         gap = null;
       }
     }
     let next: Node | null = n.firstChild;
     while (!next && n) {
       if (n === skipping) skipping = null;
+      if (n === marker) marker = null;
       if (n.nodeType === ELEMENT && BLOCKS.has((n as Element).localName)) gap = 'block';
       if (n === root) break;
       next = n.nextSibling;
@@ -134,15 +152,37 @@ export function* matchesIn(index: SectionIndex, query: string): Generator<RawMat
 
 const HIDDEN_CHARS = /[\u00ad\u200b\u2060\ufeff]/g;
 /** Reading text of the raw range [from, to), white space collapsed. */
-function readingText(index: Pick<SectionIndex, 'raw' | 'runs'>, from: number, to: number): string {
+function readingText(
+  index: Pick<SectionIndex, 'raw' | 'runs'>,
+  from: number,
+  to: number,
+  quoted = false,
+): string {
   let out = '';
   for (let i = firstRun(index.runs, from); i < index.runs.length; i++) {
     const r = index.runs[i]!;
     if (r.start >= to) break;
+    if (quoted && r.note) continue;
     if (r.gap && r.start > from) out += ' ';
     out += hiddenBreaks(index.raw.slice(Math.max(from, r.start), Math.min(to, r.end)));
   }
   return out.replace(HIDDEN_CHARS, '').replace(/\s+/g, ' ');
+}
+
+export interface Surroundings {
+  before: string;
+  after: string;
+}
+const SURROUNDING_CHARS = 80;
+
+/** What is read on both sides of a raw offset, without white space: that depends on the lines. */
+export function surroundingsOf(index: SectionIndex, at: number): Surroundings {
+  const text = (from: number, to: number) => readingText(index, from, to).replace(/\s+/g, '');
+  const reach = SURROUNDING_CHARS * 3; // indents and readings of ruby are not counted
+  return {
+    before: text(Math.max(0, at - reach), at).slice(-SURROUNDING_CHARS),
+    after: text(at, at + reach).slice(0, SURROUNDING_CHARS),
+  };
 }
 
 /** First run that ends after `at`. */
@@ -197,9 +237,11 @@ function clip(
   return { text: kept.join(''), cut: true };
 }
 
-export function excerptOf(index: SectionIndex, m: RawMatch): Excerpt {
+/** Nothing from the raw offset `limit` on is quoted. */
+export function excerptOf(index: SectionIndex, m: RawMatch, limit = Infinity): Excerpt {
   const end = m.start + m.length;
-  const [from, to] = blockAround(index, m);
+  const [from, stop] = blockAround(index, m);
+  const to = Math.max(end, Math.min(stop, limit));
   // A few hundred raw characters are always enough for one excerpt; paragraphs can be huge.
   const before = clip(
     readingText(index, Math.max(from, m.start - 600), m.start).trimStart(),
@@ -214,6 +256,23 @@ export function excerptOf(index: SectionIndex, m: RawMatch): Excerpt {
   return {
     before: before.cut ? `…${before.text.trimStart()}` : before.text,
     match: readingText(index, m.start, end),
-    after: after.cut ? `${after.text.trimEnd()}…` : after.text,
+    after:
+      after.cut || readingText(index, to, Math.min(stop, to + 1200)).trim()
+        ? `${after.text.trimEnd()}…`
+        : after.text,
+  };
+}
+
+/** The whole paragraph around a match, as a quotation of it, cut off at `limit`. */
+export function paragraphOf(index: SectionIndex, m: RawMatch, limit = Infinity): Excerpt {
+  const end = m.start + m.length;
+  const [from, stop] = blockAround(index, m);
+  const to = Math.max(end, Math.min(stop, limit));
+  const goesOn = readingText(index, to, stop, true).trim() !== '';
+  const after = readingText(index, end, to, true).trimEnd();
+  return {
+    before: readingText(index, from, m.start, true).trimStart(),
+    match: readingText(index, m.start, end, true),
+    after: goesOn ? `${after}…` : after,
   };
 }

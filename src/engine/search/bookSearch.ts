@@ -25,6 +25,7 @@ import {
   excerptOf,
   indexSection,
   matchesIn,
+  paragraphOf,
   type Excerpt,
   type SectionIndex,
 } from './sectionIndex';
@@ -35,6 +36,14 @@ export interface SearchMatch {
   charOffset: number;
   length: number;
 }
+
+/** A place in the text: where an earlier-mentions search stops. */
+export interface TextPoint {
+  sectionIndex: number;
+  charOffset: number;
+}
+const limitIn = (section: number, before?: TextPoint): number =>
+  before?.sectionIndex === section ? before.charOffset : Infinity;
 
 export interface SearchHit {
   /** Stable within the book: "section:offset". */
@@ -75,7 +84,7 @@ const SLICE_MS = 8;
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 /** Lets input in when the current slice of work is used up. */
-function breather(): () => Promise<void> {
+export function breather(): () => Promise<void> {
   let yieldAt = 0; // the first slice starts after a pause: the keystroke paints first
   return async () => {
     if (performance.now() < yieldAt) return;
@@ -114,7 +123,7 @@ export class BookSearcher {
     const needle = foldQuery(query);
     if (!needle || !isSearchable(query)) return;
     const { sections } = this.#source;
-    const sizes = sections.map((s) => s.size);
+    const { sizes } = this;
     const breathe = breather();
     for (let i = 0; i < sections.length; i++) {
       await breathe();
@@ -126,7 +135,7 @@ export class BookSearcher {
         failed: false,
       };
       try {
-        const index = await this.#index(i);
+        const index = await this.section(i);
         if (signal?.aborted) return;
         for (const { start, length } of matchesIn(index, needle))
           batch.matches.push({ sectionIndex: i, charOffset: start, length });
@@ -139,8 +148,15 @@ export class BookSearcher {
     }
   }
 
-  /** What the list shows of these matches, in the same order. Rejects if a section is unreadable. */
-  async describe(matches: readonly SearchMatch[], signal?: AbortSignal): Promise<SearchHit[]> {
+  /**
+   * What the list shows of these matches, in the same order. Rejects if a section is unreadable.
+   * Nothing from `before` on is quoted.
+   */
+  async describe(
+    matches: readonly SearchMatch[],
+    signal?: AbortSignal,
+    before?: TextPoint,
+  ): Promise<SearchHit[]> {
     const hits: SearchHit[] = [];
     const breathe = breather();
     let index: SectionIndex | null = null;
@@ -150,13 +166,23 @@ export class BookSearcher {
       await breathe();
       if (match.sectionIndex !== section || !index) {
         section = match.sectionIndex;
-        index = await this.#index(section);
+        index = await this.section(section);
         place = null; // reading a section measures where its chapters start
       }
       if (signal?.aborted) break;
-      hits.push(this.#hit(match, index, (place ??= this.#place())));
+      hits.push(this.#hit(match, index, (place ??= this.#place()), limitIn(section, before)));
     }
     return hits;
+  }
+
+  /** The whole paragraph a match is in, cut off at `before`. */
+  async paragraph(match: SearchMatch, before?: TextPoint): Promise<Excerpt> {
+    const index = await this.section(match.sectionIndex);
+    return paragraphOf(
+      index,
+      { start: match.charOffset, length: match.length },
+      limitIn(match.sectionIndex, before),
+    );
   }
 
   /** Frees the kept text; the searcher stays usable. */
@@ -166,7 +192,12 @@ export class BookSearcher {
     this.#latest = null;
   }
 
-  async #index(i: number): Promise<SectionIndex> {
+  get sizes(): number[] {
+    return this.#source.sections.map((s) => s.size);
+  }
+
+  /** The searchable text of a section; read from the book unless it is kept. */
+  async section(i: number): Promise<SectionIndex> {
     const known = this.#latest?.i === i ? this.#latest.index : this.#cache.get(i);
     if (known) return known;
     const doc = await readSection(this.#source, i);
@@ -195,7 +226,12 @@ export class BookSearcher {
     return { weights, spans };
   }
 
-  #hit(match: SearchMatch, index: SectionIndex, { weights, spans }: Place): SearchHit {
+  #hit(
+    match: SearchMatch,
+    index: SectionIndex,
+    { weights, spans }: Place,
+    limit: number,
+  ): SearchHit {
     const { raw } = index;
     const { sectionIndex: section, charOffset: start, length } = match;
     const progress = Math.min(
@@ -205,7 +241,7 @@ export class BookSearcher {
     );
     // Renderers re-anchor to the snippet nearest to the offset. In repeated text ("哈哈哈哈…") that
     // can be a neighbour; the offset alone is exact, because this is the same file.
-    const snippet = makeSnippet(raw.slice(start, start + SNIPPET_CHARS * 2));
+    const snippet = makeSnippet(raw.slice(start, Math.min(start + SNIPPET_CHARS * 2, limit)));
     const exact = findNearestSnippet(raw, snippet, start) === start;
     const key = classifyToc(spans, {
       sectionIndex: section,
@@ -225,7 +261,7 @@ export class BookSearcher {
         snippet: exact ? snippet : '',
       },
       length,
-      excerpt: excerptOf(index, { start, length }),
+      excerpt: excerptOf(index, { start, length }, limit),
       tocKey: key,
       chapter: key === null ? null : tocLabelAt(this.#source.toc, key),
     };

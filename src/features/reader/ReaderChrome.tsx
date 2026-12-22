@@ -233,7 +233,7 @@ export const ReaderChrome = memo(function ReaderChrome({
       const a = document.activeElement;
       if (e.shiftKey || (a !== document.body && a !== focusHome?.())) return;
       const start = readingRef.current?.querySelector('[data-tab-first]') ?? topRef.current;
-      const first = start?.querySelector<HTMLElement>('button:not(:disabled)');
+      const first = start?.querySelector<HTMLElement>('[data-tab-stop], button:not(:disabled)');
       if (!first) return;
       e.preventDefault();
       first.focus();

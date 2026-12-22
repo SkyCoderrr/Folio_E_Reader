@@ -52,7 +52,7 @@ export function locatorAt(weights: readonly number[], progress: number): Locator
 }
 
 /** The progress of a remembered place in the current weights; the end of the book stays the end. */
-export function progressOf(weights: readonly number[], at: Locator): number {
+export function progressOf(weights: readonly number[], at: Pick<Locator, 'sectionIndex' | 'charOffset' | 'progress'>): number {
   if (at.progress >= 1) return 1;
   const own = weights[at.sectionIndex] ?? 0;
   return bookProgress(weights, at.sectionIndex, own > 0 ? at.charOffset / own : 0);
