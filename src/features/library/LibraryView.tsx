@@ -35,6 +35,7 @@ import {
   type SortKey,
 } from './libraryModel';
 import { quietFocus } from './quietFocus';
+import { useKeepFocus } from './useKeepFocus';
 import { useVirtualRows, useWidth } from './useVirtualRows';
 import styles from './LibraryView.module.css';
 
@@ -57,8 +58,9 @@ export interface LibraryViewProps {
   formatFilter: FormatFilter;
   query: string;
   selection: string[];
-  /** Books to scroll to; a new object each time. */
+  /** Books to scroll to, once: `onRevealed` drops it. */
   reveal?: { ids: string[] } | null;
+  onRevealed?(): void;
   /** Where the list was left; restored when the library is shown again. */
   scrollTop?: number;
   importing: { done: number; total: number } | null;
@@ -122,17 +124,23 @@ export function LibraryView(props: LibraryViewProps) {
   const chosen = useMemo(() => selection.filter((id) => indexOf.has(id)), [selection, indexOf]);
   const selected = useMemo(() => new Set(chosen), [chosen]);
 
-  // The keyboard's place: the last item touched, else the end of the selection. When that book is
-  // gone (removed, marked, filtered out) the one that took its place.
-  const [cursor, setCursor] = useState<{ id: string; index: number } | null>(null);
+  // The keyboard's place: the last item touched, else the first selected. When that book has left
+  // the list (removed, marked) the one that took its place; but a search, filter or order that does
+  // not have it starts at its first.
+  const listing = [query, filter, formatFilter, sortKey, dir].join('\n');
+  const [cursor, setCursor] = useState<{ id: string; index: number; listing: string } | null>(null);
+  if (cursor && cursor.listing !== listing)
+    setCursor({ id: cursor.id, index: indexOf.get(cursor.id) ?? 0, listing });
   const cursorAt =
     cursor && (selected.has(cursor.id) || !chosen.length) ? indexOf.get(cursor.id) : undefined;
   const activeIndex =
     cursorAt ??
-    indexOf.get(chosen[chosen.length - 1] ?? '') ??
-    Math.max(0, Math.min(cursor?.index ?? 0, shown.length - 1));
+    (chosen.length
+      ? shown.findIndex((b) => selected.has(b.id))
+      : Math.max(0, Math.min(cursor?.index ?? 0, shown.length - 1)));
   const active = shown[activeIndex];
 
+  const screenRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -163,25 +171,71 @@ export function LibraryView(props: LibraryViewProps) {
   const first = firstRow * columns;
   const rendered = shown.slice(first, endRow * columns);
 
-  /** Brings an item into the part of the list the sticky toolbar leaves free. */
-  const scrollToIndex = (index: number) => {
+  /** The scroller, the part of it the sticky toolbar covers, and where an item's row starts in it. */
+  const geometry = () => {
     const box = scrollRef.current;
     const list = listRef.current;
-    if (!box || !list) return;
-    const top =
-      list.getBoundingClientRect().top -
-      box.getBoundingClientRect().top +
-      box.scrollTop +
-      Math.floor(index / columns) * stride;
-    const covered = toolbarRef.current?.offsetHeight ?? 0;
+    if (!box || !list) return null;
+    const start =
+      list.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    return {
+      box,
+      covered: toolbarRef.current?.offsetHeight ?? 0,
+      topOf: (index: number) => start + Math.floor(index / columns) * stride,
+    };
+  };
+  /** Brings an item into the part of the list the sticky toolbar leaves free. */
+  const scrollToIndex = (index: number) => {
+    const g = geometry();
+    if (!g) return;
+    const { box, covered } = g;
+    const top = g.topOf(index);
     if (top - covered < box.scrollTop) box.scrollTop = top - covered;
     else if (top + stride > box.scrollTop + box.clientHeight)
       box.scrollTop = top + stride - box.clientHeight;
   };
-  const latest = useRef({ scrollToIndex, indexOf, props });
+  /** Another search, filter or order: from its first row, or at the selected book it still has. */
+  const scrollToStart = () => {
+    const g = geometry();
+    if (!g) return;
+    g.box.scrollTop = Math.min(g.box.scrollTop, g.topOf(0) - g.covered);
+    if (chosen.length) scrollToIndex(activeIndex);
+  };
+  // Grid and list have rows of different heights: the active book, or else the first one in view,
+  // stays where it is in the window.
+  const held = useRef<{ index: number; offset: number } | null>(null);
+  const changeView = (next: 'grid' | 'list') => {
+    const g = geometry();
+    if (g && next !== view) {
+      const { box, covered, topOf } = g;
+      const inView = topOf(activeIndex) - box.scrollTop;
+      const row = Math.max(0, Math.round((box.scrollTop + covered - topOf(0)) / stride));
+      const index =
+        inView + stride > covered && inView < box.clientHeight
+          ? activeIndex
+          : Math.min(row * columns, shown.length - 1);
+      held.current = { index, offset: topOf(index) - box.scrollTop };
+    }
+    onViewChange(next);
+  };
+  const latest = useRef({ geometry, scrollToIndex, scrollToStart, changeView, indexOf, props });
   useLayoutEffect(() => {
-    latest.current = { scrollToIndex, indexOf, props };
+    latest.current = { geometry, scrollToIndex, scrollToStart, changeView, indexOf, props };
   });
+  const listed = useRef(listing);
+  useLayoutEffect(() => {
+    if (listed.current === listing) return;
+    listed.current = listing;
+    latest.current.scrollToStart();
+  }, [listing]);
+  useLayoutEffect(() => {
+    const place = held.current;
+    held.current = null;
+    if (!place) return;
+    const now = latest.current.geometry();
+    if (now) now.box.scrollTop = now.topOf(place.index) - place.offset;
+    latest.current.scrollToIndex(place.index);
+  }, [view]);
 
   // Coming back from a book or another screen: the same place, with the keyboard on the list. On
   // launch the keyboard starts on the current book, so Enter goes on reading.
@@ -200,16 +254,23 @@ export function LibraryView(props: LibraryViewProps) {
   }, [ready, width]);
   useEffect(() => () => latest.current.props.onLeave?.(scrolled.current), []);
 
-  const revealed = useRef(reveal);
+  // Also what an import brought while another screen was in front.
+  const laidOut = ready && width > 0;
   useEffect(() => {
-    if (!reveal || revealed.current === reveal) return;
-    revealed.current = reveal;
+    if (!reveal || !laidOut) return;
+    anchor.current = null; // the selection is the import's now
     const at = reveal.ids
       .map((id) => latest.current.indexOf.get(id))
       .filter((i) => i !== undefined);
     if (at.length) latest.current.scrollToIndex(Math.min(...at));
-    if (document.activeElement === document.body) listRef.current?.focus({ preventScroll: true });
-  }, [reveal]);
+    latest.current.props.onRevealed?.();
+  }, [reveal, laidOut]);
+
+  useKeepFocus(
+    () =>
+      listRef.current ??
+      screenRef.current?.querySelector<HTMLElement>('[data-focus-home] button'),
+  );
 
   useEffect(
     () =>
@@ -228,10 +289,10 @@ export function LibraryView(props: LibraryViewProps) {
               searchRef.current?.select();
               return true;
             case 'library.viewGrid':
-              onViewChange('grid');
+              latest.current.changeView('grid');
               return true;
             case 'library.viewList':
-              onViewChange('list');
+              latest.current.changeView('list');
               return true;
             case 'library.import':
               onAddBooks();
@@ -252,11 +313,14 @@ export function LibraryView(props: LibraryViewProps) {
           }
         },
       }),
-    [onViewChange, onAddBooks, active, onOpen, chosen, selected, onSelectionChange, shown],
+    [onAddBooks, active, onOpen, chosen, selected, onSelectionChange, shown],
   );
 
   const select = (id: string, extend: boolean) => {
-    setCursor({ id, index: indexOf.get(id) ?? 0 });
+    setCursor({ id, index: indexOf.get(id) ?? 0, listing });
+    // Nothing was clicked here yet (back from a book, after an import): extend from the selection.
+    if (extend && !indexOf.has(anchor.current ?? ''))
+      anchor.current = active && selected.has(active.id) ? active.id : null;
     const from = extend && anchor.current ? indexOf.get(anchor.current) : undefined;
     const to = indexOf.get(id);
     if (from !== undefined && to !== undefined) {
@@ -362,7 +426,7 @@ export function LibraryView(props: LibraryViewProps) {
       openMenuFor(id, r.left, r.bottom + 4);
     } else if (e.ctrlKey) {
       anchor.current = id;
-      setCursor({ id, index: indexOf.get(id) ?? 0 });
+      setCursor({ id, index: indexOf.get(id) ?? 0, listing });
       onSelectionChange(selected.has(id) ? chosen.filter((s) => s !== id) : [...chosen, id]);
     } else select(id, e.shiftKey);
   };
@@ -438,7 +502,7 @@ export function LibraryView(props: LibraryViewProps) {
   });
 
   return (
-    <div className={styles.screen}>
+    <div ref={screenRef} className={styles.screen}>
       <TitleBar
         title="Folio"
         actions={
@@ -480,8 +544,11 @@ export function LibraryView(props: LibraryViewProps) {
                   else if (e.key === 'Escape' || e.key === 'ArrowDown' || e.key === 'Enter') {
                     e.preventDefault();
                     e.stopPropagation(); // Enter here goes to the results, it does not open one yet
-                    if (active && !chosen.length) select(active.id, false);
-                    listRef.current?.focus();
+                    if (active && e.key !== 'Escape') {
+                      if (!chosen.length) select(active.id, false);
+                      scrollToIndex(activeIndex);
+                    }
+                    listRef.current?.focus({ preventScroll: true });
                   }
                 }}
               />
@@ -531,7 +598,7 @@ export function LibraryView(props: LibraryViewProps) {
             ))}
           </div>
         ) : status === 'error' ? (
-          <section className={styles.message} role="alert">
+          <section className={styles.message} role="alert" data-focus-home>
             <h2>Your library could not be opened</h2>
             <p>{props.problem} Your books have not been changed.</p>
             <Button variant="primary" onClick={props.onRetry}>
@@ -539,7 +606,7 @@ export function LibraryView(props: LibraryViewProps) {
             </Button>
           </section>
         ) : empty ? (
-          <section className={styles.message} aria-labelledby="lib-empty">
+          <section className={styles.message} aria-labelledby="lib-empty" data-focus-home>
             <h2 id="lib-empty">Your library is empty</h2>
             <p>Drop EPUB or TXT files anywhere in this window, or choose them yourself.</p>
             <Button variant="primary" ref={quietFocusIfLost} onClick={onAddBooks}>
@@ -566,7 +633,7 @@ export function LibraryView(props: LibraryViewProps) {
                   timeLeftMs={timeLeftMs}
                   coverUrl={coverUrl}
                   onOpen={onOpen}
-                  onMenu={(id, x, y, from) => openMenu([id], x, y, from)}
+                  onMenu={(id, x, y, from, keyboard) => openMenu([id], x, y, from, keyboard)}
                 />
               )}
               <LibraryToolbar
@@ -576,7 +643,7 @@ export function LibraryView(props: LibraryViewProps) {
                 dir={dir}
                 filter={filter}
                 formatFilter={formatFilter}
-                onViewChange={onViewChange}
+                onViewChange={changeView}
                 onSort={onSort}
                 onFilterChange={props.onFilterChange}
                 onFormatFilterChange={props.onFormatFilterChange}
@@ -586,7 +653,7 @@ export function LibraryView(props: LibraryViewProps) {
                 )}
               </LibraryToolbar>
               {shown.length === 0 ? (
-                <div className={styles.noMatch}>
+                <div key="none" className={styles.noMatch} data-focus-home>
                   <p>
                     No {[...kind, 'books'].join(' ')}
                     {query ? ` match “${query.trim()}”` : ''}.
@@ -604,7 +671,9 @@ export function LibraryView(props: LibraryViewProps) {
                   ) : null}
                 </div>
               ) : (
+                // Its own key: the message must not reuse this element, or a focus on it goes unseen.
                 <div
+                  key="list"
                   ref={listRef}
                   className={styles.list}
                   role="listbox"

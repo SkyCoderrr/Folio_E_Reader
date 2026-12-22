@@ -1,0 +1,296 @@
+// @vitest-environment jsdom
+/** The library with its state: where the keyboard and the list are after each thing a user does. */
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, useState } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import type { BookRecord } from '@contract/types';
+import { sampleBooks } from '../../dev/sampleBooks';
+
+vi.mock('../../ui/TitleBar', () => ({ TitleBar: () => null }));
+
+import { LibraryView, type LibraryViewProps } from './LibraryView';
+import { gridMetrics, ROW } from './gridMetrics';
+import { overlays } from '../../state/overlayStore';
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+// A layout jsdom does not have: an 800 px high scroller whose list starts 400 px down.
+const LIST_AT = 400;
+const WIDTH = 1200;
+beforeEach(() => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(WIDTH);
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement,
+  ) {
+    const top = this.getAttribute('role') === 'listbox' ? LIST_AT - scroller().scrollTop : 0;
+    return DOMRect.fromRect({ y: top });
+  });
+});
+
+const all = sampleBooks(1_000_000_000_000);
+const many = Array.from({ length: 400 }, (_, i): BookRecord => ({
+  ...all[2]!,
+  id: `m${i}`,
+  title: `Book ${String(i).padStart(3, '0')}${i % 2 ? ' odd' : ''}`,
+  lastOpenedAt: null,
+  finishedAt: null,
+  progress: 0,
+}));
+
+let host: HTMLDivElement;
+let root: Root;
+/** What a parent does with the callbacks, as the store does. */
+let set: (over: Partial<LibraryViewProps>) => void;
+let now: LibraryViewProps;
+beforeEach(() => {
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  document.body.innerHTML = '';
+  overlays.reset();
+  vi.restoreAllMocks();
+});
+function Live({ initial }: { initial: Partial<LibraryViewProps> & { books: BookRecord[] } }) {
+  const [state, setState] = useState(initial);
+  const change = (over: Partial<LibraryViewProps>) => setState((s) => ({ ...s, ...over }));
+  const props: LibraryViewProps = {
+    view: 'grid',
+    sort: 'title',
+    sortDir: 'asc',
+    filter: 'all',
+    formatFilter: 'all',
+    query: '',
+    selection: [],
+    importing: null,
+    coverUrl: () => null,
+    onViewChange: (view) => change({ view }),
+    onSortChange: (sort, sortDir) => change({ sort, sortDir }),
+    onFilterChange: (filter) => change({ filter }),
+    onFormatFilterChange: (formatFilter) => change({ formatFilter }),
+    onQueryChange: (query) => change({ query }),
+    onSelectionChange: (selection) => change({ selection }),
+    onRevealed: () => change({ reveal: null }),
+    onOpen: vi.fn(),
+    onRemove: (ids) =>
+      setState((s) => ({ ...s, books: s.books.filter((b) => !ids.includes(b.id)) })),
+    onAddBooks: vi.fn(),
+    ...state,
+  };
+  set = change;
+  now = props;
+  return <LibraryView {...props} />;
+}
+const settle = () => act(async () => new Promise((r) => setTimeout(r, 30)));
+const start = async (initial: Partial<LibraryViewProps> & { books: BookRecord[] }) => {
+  await act(async () => root.render(<Live initial={initial} />));
+  await settle();
+};
+const change = async (over: Partial<LibraryViewProps>) => {
+  await act(async () => set(over));
+  await settle();
+};
+const listbox = () => document.querySelector<HTMLElement>('[role=listbox]')!;
+const scroller = () => document.querySelector<HTMLElement>('main > div:last-child')!;
+const search = () => document.querySelector<HTMLInputElement>('input[type=search]')!;
+const button = (name: string) =>
+  [...document.querySelectorAll('button')].find((b) => b.textContent === name)!;
+const key = (el: Element, k: string, init: KeyboardEventInit = {}) =>
+  act(async () => {
+    el.dispatchEvent(
+      new KeyboardEvent('keydown', { key: k, code: k, bubbles: true, cancelable: true, ...init }),
+    );
+  });
+const press = async (name: string) => {
+  button(name).focus();
+  await act(async () => button(name).click());
+  await settle();
+};
+const activeId = () =>
+  document.getElementById(listbox().getAttribute('aria-activedescendant') ?? '')?.dataset.bookId;
+const byTitle = (title: string) => all.find((b) => b.title === title)!.id;
+const pick = (id: string) =>
+  act(async () => document.querySelector<HTMLElement>(`[data-book-id="${id}"]`)!.click());
+const scrollTo = (top: number) =>
+  act(async () => {
+    scroller().scrollTop = top;
+    scroller().dispatchEvent(new Event('scroll'));
+  });
+
+it('Enter and ArrowDown in the search box go to the first result, not to an old place', async () => {
+  for (const k of ['Enter', 'ArrowDown']) {
+    await start({ books: all });
+    await pick(byTitle('Walden'));
+    await change({ query: 'e austen' });
+    expect(now.selection).toEqual([byTitle('Walden')]); // not among the results
+    await key(search(), k);
+    const first = document.querySelector<HTMLElement>('[role=option]')!.dataset.bookId!;
+    expect(now.selection, k).toEqual([first]);
+    expect(activeId()).toBe(first);
+    expect(document.activeElement).toBe(listbox());
+    await act(async () => root.render(null));
+  }
+});
+
+it('Escape in an empty search box only leaves it', async () => {
+  await start({ books: all });
+  search().focus();
+  await key(search(), 'Escape');
+  expect(document.activeElement).toBe(listbox());
+  expect(now.selection).toEqual([]);
+});
+
+it('a removed book gives its place to the next one, in a new order too', async () => {
+  await start({ books: many });
+  await pick('m9');
+  await change({ sortDir: 'desc' });
+  await change({ sortDir: 'asc' });
+  await change({ selection: [], books: many.filter((b) => b.id !== 'm9') });
+  await key(listbox(), 'ArrowRight');
+  expect(now.selection).toEqual(['m10']);
+});
+
+it('another search, filter or order starts at its first row', async () => {
+  for (const over of [{ query: 'odd' }, { filter: 'unread' }, { sortDir: 'desc' }] as const) {
+    await start({ books: many });
+    await scrollTo(5000);
+    await change(over);
+    expect(scroller().scrollTop, JSON.stringify(over)).toBe(LIST_AT);
+    await act(async () => root.render(null));
+  }
+});
+
+it('… or at the selected book it still has, and stays put when only the books change', async () => {
+  await start({ books: many, view: 'list' });
+  await pick('m5');
+  await scrollTo(9000);
+  await change({ books: [...many] });
+  expect(scroller().scrollTop).toBe(9000);
+  await change({ sortDir: 'desc' });
+  const top = LIST_AT + (400 - 1 - 5) * ROW;
+  expect(scroller().scrollTop).toBeLessThanOrEqual(top);
+  expect(scroller().scrollTop + 800).toBeGreaterThanOrEqual(top + ROW);
+  await scrollTo(scroller().scrollTop); // jsdom sends no event of its own
+  expect(activeId()).toBe('m5');
+});
+
+it('the active book stays where it is in the window when the view changes', async () => {
+  await start({ books: many });
+  const { columns, stride } = gridMetrics(WIDTH);
+  await scrollTo(LIST_AT + 10 * stride - 100);
+  const id = `m${10 * columns}`;
+  await pick(id);
+  await key(listbox(), '2', { code: 'Digit2', ctrlKey: true });
+  await settle();
+  expect(now.view).toBe('list');
+  expect(LIST_AT + 10 * columns * ROW - scroller().scrollTop).toBe(100);
+  expect(activeId()).toBe(id);
+  // Scrolled away from it: the first book in view.
+  await scrollTo(LIST_AT + 100 * ROW);
+  await key(listbox(), '1', { code: 'Digit1', ctrlKey: true });
+  await settle();
+  expect(scroller().scrollTop).toBe(LIST_AT + Math.floor(100 / columns) * stride);
+});
+
+it('Shift extends a selection that was there before the library was shown', async () => {
+  await start({ books: many, selection: ['m3'] });
+  await key(listbox(), 'ArrowRight', { shiftKey: true });
+  await key(listbox(), 'ArrowRight', { shiftKey: true });
+  expect(now.selection).toEqual(['m3', 'm4', 'm5']);
+});
+
+it('Shift extends from what an import selected, not from an earlier click', async () => {
+  await start({ books: many });
+  await pick('m0');
+  await change({ selection: ['m6', 'm7'], reveal: { ids: ['m6', 'm7'] } });
+  await key(listbox(), 'ArrowRight', { shiftKey: true });
+  expect(now.selection).toEqual(['m6', 'm7']);
+  await key(listbox(), 'ArrowRight', { shiftKey: true });
+  expect(now.selection).toEqual(['m6', 'm7', 'm8']);
+});
+
+it('shows what an import brought while another screen was in front, once', async () => {
+  await start({
+    books: many,
+    view: 'list',
+    selection: ['m300'],
+    reveal: { ids: ['m300'] },
+    scrollTop: 50,
+  });
+  expect(scroller().scrollTop).toBe(LIST_AT + 301 * ROW - 800);
+  expect(now.reveal).toBeNull();
+});
+
+it('focus goes to the list when the button that brought it back is gone', async () => {
+  await start({ books: all, query: 'zzz' });
+  await press('Clear search');
+  expect(document.activeElement).toBe(listbox());
+  await change({ query: 'zzz', filter: 'finished' });
+  await press('Clear search');
+  expect(document.activeElement).toBe(listbox());
+  await change({ books: all.filter((b) => !b.finishedAt) });
+  expect(document.activeElement).toBe(button('Clear filters'));
+  await press('Clear filters');
+  expect(document.activeElement).toBe(listbox());
+});
+
+it('focus goes to the message when the last book of a filter is removed', async () => {
+  await start({ books: all, filter: 'reading' });
+  listbox().focus();
+  await key(listbox(), 'a', { code: 'KeyA', ctrlKey: true });
+  await key(listbox(), 'Delete');
+  await settle();
+  await press(`Remove ${now.selection.length} books`);
+  expect(host.textContent).toContain('No reading books');
+  expect(document.activeElement).toBe(button('Clear filters'));
+});
+
+it('focus goes to the list when the shelf card it came from is removed', async () => {
+  await start({ books: all });
+  const card = document.querySelector<HTMLElement>('[data-continue]')!;
+  const id = card.dataset.continue!;
+  card.focus();
+  await act(async () => {
+    card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+  });
+  await settle();
+  const remove = [...document.querySelectorAll<HTMLElement>('[role=menuitem]')].at(-1)!;
+  await act(async () => remove.click());
+  await settle();
+  await press('Remove book');
+  expect(now.books.some((b) => b.id === id)).toBe(false);
+  expect(document.activeElement).toBe(listbox());
+});
+
+it('a menu opened with a key starts on its first command and gives the focus back', async () => {
+  await start({ books: all });
+  const card = document.querySelector<HTMLElement>('[data-continue]')!;
+  const open = {
+    list: async () => {
+      await pick(byTitle('Dune'));
+      listbox().focus();
+      await key(listbox(), 'F10', { shiftKey: true });
+    },
+    card: async () => {
+      card.focus();
+      await act(async () => {
+        card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      });
+    },
+  };
+  for (const [name, from] of [
+    ['list', listbox()],
+    ['card', card],
+  ] as const) {
+    await open[name]();
+    await settle();
+    expect(document.activeElement!.textContent, name).toMatch(/^Open/);
+    await key(document.activeElement!, 'Escape');
+    await settle();
+    expect(document.querySelector('[role=menu]'), name).toBeNull();
+    expect(document.activeElement, name).toBe(from);
+  }
+});

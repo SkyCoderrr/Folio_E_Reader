@@ -250,6 +250,23 @@ it('selects and reveals what an import brought, unless the user selected somethi
   expect(store.getState().selection).toEqual([]);
 });
 
+it('offers the way to an imported book only when a search or a filter hides it', () => {
+  store.setState({ filter: 'unread' });
+  ipc.item!({ ...item('a'), book: { ...book, lastOpenedAt: null, finishedAt: null, progress: 0 } });
+  ipc.done!(done('a'));
+  expect(ipc.toast).toHaveBeenLastCalledWith(`Added “${book.title}”`, undefined);
+  store.setState({ filter: 'finished', query: 'zzz' });
+  ipc.item!(item('b'));
+  ipc.done!(done('b'));
+  ipc.toast.mock.calls.at(-1)![1].action.onClick();
+  expect(store.getState()).toMatchObject({
+    filter: 'all',
+    query: '',
+    selection: [book.id],
+    reveal: { ids: [book.id] },
+  });
+});
+
 it('redraws a large import a few times a second, not once per file', () => {
   let changes = 0;
   const unsubscribe = store.subscribe(() => changes++);

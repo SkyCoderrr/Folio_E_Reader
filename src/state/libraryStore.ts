@@ -6,7 +6,12 @@ import { invoke } from '../ipc/commands';
 import { listen } from '../ipc/events';
 import { useSettings } from './settingsStore';
 import { importSummary, mergeReports, type ImportReport } from './importSummary';
-import type { ColumnSort, FormatFilter } from '../features/library/libraryModel';
+import {
+  filterBooks,
+  searchBooks,
+  type ColumnSort,
+  type FormatFilter,
+} from '../features/library/libraryModel';
 
 type Preferences = Pick<LibrarySettings, 'view' | 'sort' | 'sortDir' | 'filter'>;
 export interface LibraryState extends Preferences {
@@ -22,7 +27,7 @@ export interface LibraryState extends Preferences {
   /** Files that could not be added, until the user has seen them. */
   importReport: ImportReport | null;
   selection: string[];
-  /** Books to scroll to: a new object each time an import brings some. */
+  /** Books an import brought, until the library has scrolled to them. */
   reveal: { ids: string[] } | null;
   query: string;
   formatFilter: FormatFilter;
@@ -160,13 +165,11 @@ export function createLibraryStore(settings = useSettings) {
       } else if (!j.onBook) {
         // A search or a filter can hide what was just added: offer the way to it.
         const { query, filter, formatFilter } = get();
-        const narrowed =
-          !reading &&
-          ids.length > 0 &&
-          (query !== '' || filter !== 'all' || formatFilter !== 'all');
+        const visible = searchBooks(filterBooks(arrivals, filter, formatFilter), query);
+        const hidden = !reading && visible.length < arrivals.length;
         toast(
           importSummary(report, single),
-          narrowed
+          hidden
             ? {
                 action: {
                   label: 'Show',

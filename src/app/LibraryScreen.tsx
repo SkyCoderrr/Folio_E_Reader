@@ -85,6 +85,7 @@ export function LibraryScreen({
         query={library.query}
         selection={library.selection}
         reveal={library.reveal}
+        onRevealed={() => useLibrary.setState({ reveal: null })}
         scrollTop={library.scrollTop}
         importing={library.importing}
         coverUrl={coverUrl}

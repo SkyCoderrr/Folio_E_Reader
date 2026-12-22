@@ -170,3 +170,36 @@ it('the library keeps its place while a book is open', async () => {
   expect(button('Sort: Format, A to Z')).toBeTruthy();
   expect(useLibrary.getState().selection).toEqual([books[1]!.id]);
 });
+
+it('focus is not lost with the shelf card of a book whose file is gone', async () => {
+  await start();
+  const card = document.querySelector<HTMLElement>('[data-continue]')!;
+  const id = card.dataset.continue!;
+  const invoke = ipc.invoke.getMockImplementation()!;
+  ipc.invoke.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name === 'book_open') throw { code: 'BOOK_FILE_MISSING', message: 'x' };
+    if (name === 'library_list')
+      return books.map((b) => (b.id === id ? { ...b, fileMissing: true } : b));
+    return invoke(name, args);
+  });
+  card.focus();
+  await act(async () => card.click());
+  await settle();
+  expect(document.querySelector('[role=dialog]')!.textContent).toContain('can’t be opened');
+  expect(card.isConnected).toBe(false);
+  await act(async () => button('Close').click());
+  await settle();
+  expect(document.activeElement).toBe(document.querySelector('[role=listbox]'));
+});
+
+it('scrolls to a book that was added while the statistics were open', async () => {
+  await start();
+  await act(async () => button('Reading stats').click());
+  await act(async () => useLibrary.setState({ reveal: { ids: [books[4]!.id] } }));
+  await act(async () => useLibrary.getState().setSelection([books[4]!.id]));
+  expect(useLibrary.getState().reveal).not.toBeNull();
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await start();
+  expect(useLibrary.getState().reveal).toBeNull();
+});

@@ -22,7 +22,8 @@ export function ContinueShelf({
   timeLeftMs?: Record<string, number>;
   coverUrl(book: BookRecord): string | null;
   onOpen(id: string): void;
-  onMenu(id: string, x: number, y: number, from: HTMLElement): void;
+  /** `keyboard`: asked for with a key, so the menu starts on its first command. */
+  onMenu(id: string, x: number, y: number, from: HTMLElement, keyboard: boolean): void;
 }) {
   const columns = Math.min(8, Math.max(1, Math.floor((width + GAP) / (MIN_CARD + GAP))));
   const recent = continueReading(books, columns);
@@ -49,7 +50,11 @@ export function ContinueShelf({
                 onClick={() => onOpen(b.id)}
                 onContextMenu={(e) => {
                   e.preventDefault();
-                  onMenu(b.id, e.clientX, e.clientY, e.currentTarget);
+                  const card = e.currentTarget;
+                  if (e.button === 2) return onMenu(b.id, e.clientX, e.clientY, card, false);
+                  // Shift+F10 or the menu key: there is no pointer to open it at.
+                  const r = card.getBoundingClientRect();
+                  onMenu(b.id, r.left + 24, r.top + 24, card, true);
                 }}
               >
                 <BookCover book={b} url={coverUrl(b)} className={styles.cover} />
