@@ -537,16 +537,8 @@ fn places_from_the_first_generator_are_carried_over() {
     assert!(source - shown > 5000);
     db.position_save(ID, json!({"sectionIndex":0,"cfi":null,"charOffset":shown,"globalCharOffset":shown,"progress":0.7,"snippet":reading}))
         .unwrap();
-    let old = db
-        .profile
-        .cache
-        .join("txt")
-        .join(ID)
-        .join("0123456789abcdef");
-    fs::create_dir_all(&old).unwrap();
     let chapters = db.txt_prepare(ID, &st).unwrap();
     shows(&chapters, &db.position_get(ID).unwrap().unwrap(), reading);
-    assert!(!old.exists(), "pages of older versions are removed");
 }
 #[test]
 fn position_keeps_its_share_when_the_encoding_changes() {

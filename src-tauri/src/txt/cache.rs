@@ -137,7 +137,6 @@ impl Database {
             &serde_json::to_value(&manifest).map_err(io_error)?,
         )?;
         let basis = self.txt_basis(id)?;
-        self.txt_forget(&dir, basis.params.as_deref());
         let text = Prepared {
             text: &text,
             sections: &sections,
@@ -148,23 +147,6 @@ impl Database {
         self.txt_reanchor(&manifest, &hash, basis, &text)?;
         self.txt_metadata(&manifest)?;
         Ok(manifest)
-    }
-    /// Removes what older rules and versions prepared for the book, except `last`: the reader may
-    /// still show those pages.
-    fn txt_forget(&self, dir: &Path, last: Option<&str>) {
-        let Some(entries) = dir.parent().and_then(|p| fs::read_dir(p).ok()) else {
-            return;
-        };
-        for entry in entries.flatten() {
-            let old = entry.path();
-            if old != dir
-                && last.is_none_or(|last| entry.file_name() != last)
-                && entry.file_type().is_ok_and(|t| t.is_dir())
-                && let Err(e) = fs::remove_dir_all(&old)
-            {
-                log::warn!("old TXT pages {}: {e}", old.display());
-            }
-        }
     }
     fn txt_basis(&self, id: &str) -> Result<Basis, AppError> {
         self.with(|c| {
