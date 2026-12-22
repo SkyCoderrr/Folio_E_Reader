@@ -89,28 +89,54 @@ function indentOf(line: string): number {
   }
   return columns;
 }
+const HEADING = /^#{1,6}(?:[ \t]|$)/;
+const RULE = /^(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/;
+const FENCE = /^(?:`{3,}(?=[^`]*$)|~{3,})/;
 /**
- * Which lines are code because they are set in by four spaces or more. That counts only after an
- * empty line, and from where the text of the list item begins that they belong to.
+ * Which lines are code: between fences, or set in by four spaces or more. The latter counts only where
+ * no paragraph goes on, so after an empty line or one that is a block of its own, and from where the
+ * text of the list item begins that they belong to.
  */
-function indentedCode(lines: readonly string[]): boolean[] {
+function codeLines(lines: readonly string[]): boolean[] {
   const items: number[] = []; // where the text of each open list item begins, the innermost last
+  let fence: string | null = null;
   let open = true; // code can begin here
   return lines.map((line) => {
-    if (!line.trim()) {
+    const text = line.trim();
+    const indent = indentOf(line);
+    const start = () => items.at(-1) ?? 0;
+    if (fence && (!text || indent >= start())) {
+      const closes = text.startsWith(fence) && !text.replaceAll(fence[0]!, '');
+      if (closes && indent < start() + 4) {
+        fence = null;
+        open = true;
+      }
+      return true;
+    }
+    fence = null; // it ends with its list item
+    if (!text) {
       open = true;
       return false;
     }
-    const indent = indentOf(line);
-    const marker = /^\s*(?:[-*+]|\d{1,9}[.)])(?=([ \t]+))/.exec(line);
-    if (open || marker) while (items.length && indent < items.at(-1)!) items.pop();
-    if (open && indent >= (items.at(-1) ?? 0) + 4) return true;
-    open = false;
-    if (marker) {
-      const mark = marker[0].trim().length;
-      items.push(indent + mark + (marker[1]!.length > 4 ? 1 : marker[1]!.length));
+    // Under a paragraph a line of "-" makes a heading of it, and only some lists can begin.
+    const under = !open && indent >= start();
+    const title = under && /^(?:=+|-+)$/.test(text);
+    const marker =
+      title || RULE.test(text) ? null : /^\s*(?:[-*+]|(\d{1,9})[.)])(?=([ \t]+|$))/.exec(line);
+    const item = marker && !(under && (!marker[2] || Number(marker[1] ?? 1) !== 1)) ? marker : null;
+    const block = item || HEADING.test(text) || RULE.test(text) || FENCE.test(text);
+    if (open || block) while (items.length && indent < start()) items.pop();
+    const deep = indent >= start() + 4;
+    if (open && deep) return true;
+    if (deep && !item) return false;
+    const body = item ? line.slice(item[0].length).trim() : text;
+    if (item) {
+      const gap = item[2]!.length;
+      items.push(indent + item[0].trim().length + (gap && gap <= 4 ? gap : 1));
     }
-    return false;
+    fence = FENCE.exec(body)?.[0] ?? null;
+    open = !body || title || HEADING.test(body) || RULE.test(body);
+    return fence !== null;
   });
 }
 /**
@@ -119,14 +145,13 @@ function indentedCode(lines: readonly string[]): boolean[] {
  */
 function noteMarkdown(note: string): string {
   const lines = noteBody(note).split(/\r?\n/);
-  const indented = indentedCode(lines);
-  let fenced = false;
+  const code = codeLines(lines);
   return lines
     .map((line, i) => {
       const next = lines[i + 1];
-      if (!indented[i] && /^ {0,3}(?:```|~~~)/.test(line)) fenced = !fenced;
-      if (fenced || indented[i]) return line;
+      if (code[i]) return line;
       if (!line.trim() || !next?.trim() || OWN_LINE.test(line) || OWN_LINE.test(next)) return line;
+      if (RULE.test(line.trim())) return line;
       const item = LIST_ITEM.exec(next);
       // A list begins under a line of text only at 1.
       if (item && (!item[1] || Number(item[1]) === 1 || LIST_ITEM.test(line))) return line;

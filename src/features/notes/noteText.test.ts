@@ -102,8 +102,17 @@ describe('highlights as text', () => {
       '\talpha\n\tbeta',
       'Look:\n\n    if x:\n        y\n\n    z\n\nAnd so on',
       '- one\n\n      in the item\n      too', // four more than the text of the item
+      // Under a line that is a block of its own no empty line is needed.
+      '# head\n    alpha\n  -',
+      '***\n    alpha\n    beta',
+      '~~~\n```\na\n~~~\n    alpha\n    beta',
     ])
       expect(exported(`\n \n${own}\n`)).toBe(`${own}\n`);
+    for (const [own, code] of [
+      ['Title\n===\n    alpha\n    beta', '    alpha\n    beta'],
+      ['- # head\n      alpha\n      beta', '      alpha\n      beta'],
+    ])
+      expect(exported(own!)).toContain(`\n${code}\n`);
     // Under a line of text it is no code, nor as a paragraph of a list item.
     expect(exported('A line\n    set in\nthe end')).toBe('A line  \n    set in  \nthe end\n');
     expect(exported('1. one\n   - two\n\n     a\n     b')).toBe(
