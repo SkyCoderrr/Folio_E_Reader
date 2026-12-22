@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { buildSectionText, mediaAt } from '../flow/sectionText';
-import { firstVisibleInColumn } from './pagedAnchor';
+import { buildSectionText, mediaAt, rangeTop } from '../flow/sectionText';
+import { columnOfTarget, firstVisibleInColumn } from './pagedAnchor';
 import type { PagedGeometry } from './pagedMath';
 
 const g = { pitch: 1000, textW: 900, textH: 700 } as PagedGeometry;
@@ -89,4 +89,25 @@ it('a page that goes on in the middle of a paragraph is at its first letter, not
 it('also when a drop cap or a tag divides the word, and with characters outside the basic plane', () => {
   expect(setText(`<p>${'x'.repeat(19)} </p><p><b>I</b><i>T</i> is a truth</p>`, 10, 2)(1).startsWith('IT is')).toBe(true);
   expect(setText(`<p>${'天'.repeat(20)}\u{20000}闕必有多</p>`, 10, 2)(1).startsWith('\u{20000}闕')).toBe(true);
+});
+
+it('a page that starts inside a word or between two Chinese characters is that page, not the one before', () => {
+  document.body.innerHTML = '<p>ignorant</p>';
+  const node = document.querySelector('p')!.firstChild as Text;
+  const end = new DOMRect(880, 600, 0, 20);
+  // As Chromium has it: the empty range is on both lines, and "r" has the box of the hyphen as well.
+  Range.prototype.getClientRects = function () {
+    const first = new DOMRect(this.startOffset * 10, 600, 10, 20);
+    const over = new DOMRect(1000 + (this.startOffset - 4) * 10, 5, 10, 20);
+    if (this.startOffset !== 4) return [this.startOffset < 4 ? first : over] as unknown as DOMRectList;
+    return (this.collapsed ? [end, new DOMRect(1000, 5, 0, 20)] : [new DOMRect(880, 600, 7, 20), over]) as unknown as DOMRectList;
+  };
+  const range = document.createRange();
+  range.setStart(node, 4);
+  range.collapse(true);
+  expect(columnOfTarget(range, g)).toBe(1);
+  expect(rangeTop(range)).toBe(5);
+  // The caret one em into the line finds its way back to the "r".
+  Object.assign(document, { caretPositionFromPoint: () => ({ offsetNode: node, offset: 6 }) });
+  expect(firstVisibleInColumn(document, buildSectionText(document), 1, g, LINE, 20).startOffset).toBe(4);
 });

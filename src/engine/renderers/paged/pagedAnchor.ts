@@ -3,7 +3,7 @@
  * picture of the view: the top of its left page (column) (PRD §9.4). A target character is shown by moving
  * the strip so that its column is the left page.
  */
-import { caretAt, mediaOf, rangeAtOffset, rangeBefore, sideOf, type SectionText } from '../flow/sectionText';
+import { caretAt, charBox, mediaOf, positionBox, rangeAtOffset, rangeBefore, sideOf, type SectionText } from '../flow/sectionText';
 import { columnOfBox, columnOfX, pagedKey, type PagedGeometry } from './pagedMath';
 
 const TEXT_NODE = 3;
@@ -28,7 +28,7 @@ function firstRect(list: DOMRectList): DOMRect | null {
 
 /** Document point (left, top) where a range starts; null when it has no box. */
 export function rangePoint(range: Range): Start | null {
-  const direct = firstRect(range.getClientRects());
+  const direct = positionBox(range) ?? firstRect(range.getClientRects());
   if (direct) return startOf(direct);
   const c = range.startContainer;
   const o = range.startOffset;
@@ -119,18 +119,14 @@ function firstTextInColumn(
  */
 function columnStart(t: SectionText, caret: Range, col: number, g: PagedGeometry): Range {
   const at = t.nodes.indexOf(caret.startContainer as Text);
-  const r = caret.cloneRange();
   const out = caret.cloneRange();
   for (let i = at; i >= 0; i--) {
     const node = t.nodes[i]!;
     for (let k = i === at ? caret.startOffset : node.data.length; k > 0; ) {
-      const end = k--;
+      k--;
       if (!/\S/.test(node.data[k]!)) continue;
-      // Both halves of a character outside the basic plane.
-      if (k > 0 && /[\uDC00-\uDFFF]/.test(node.data[k]!)) k--;
-      r.setStart(node, k);
-      r.setEnd(node, end);
-      const box = firstRect(r.getClientRects());
+      if (k > 0 && /[\uDC00-\uDFFF]/.test(node.data[k]!)) k--; // the second half of a character
+      const box = charBox(node, k);
       if (!box) continue; // hidden text
       if (columnOfBox(box, g) !== col) return out;
       out.setStart(node, k);
@@ -143,15 +139,12 @@ function columnStart(t: SectionText, caret: Range, col: number, g: PagedGeometry
 /** Monotonic reading-order key of a point in a section document (paged: column, then y). */
 export type PointKey = (x: number, y: number) => number;
 
-/** Reading key of the first (or, with `last`, the greatest) non-empty rect, at its vertical centre. */
-function keyOf(rects: DOMRectList, key: PointKey, last: boolean): number {
+/** Greatest reading key of the non-empty rects, each at its vertical centre. */
+function lastKey(rects: DOMRectList, key: PointKey): number {
   let out = -Infinity;
   for (let i = 0; i < rects.length; i++) {
     const r = rects[i]!;
-    if (r.height <= 0) continue;
-    const k = key(r.left, (r.top + r.bottom) / 2);
-    if (!last) return k;
-    out = Math.max(out, k);
+    if (r.height > 0) out = Math.max(out, key(r.left, (r.top + r.bottom) / 2));
   }
   return out;
 }
@@ -165,7 +158,7 @@ export function bisectByKey(doc: Document, t: SectionText, target: number, key: 
   const r = doc.createRange();
   const endKey = (i: number): number => {
     r.selectNodeContents(t.nodes[i]!);
-    return keyOf(r.getClientRects(), key, true);
+    return lastKey(r.getClientRects(), key);
   };
   let lo = 0;
   let hi = inked.length;
@@ -177,9 +170,8 @@ export function bisectByKey(doc: Document, t: SectionText, target: number, key: 
   if (lo >= inked.length) return rangeAtOffset(doc, t, t.total);
   const node = t.nodes[inked[lo]!]!;
   const charKey = (k: number): number => {
-    r.setStart(node, k);
-    r.setEnd(node, k + 1);
-    return keyOf(r.getClientRects(), key, false);
+    const box = charBox(node, k);
+    return box ? key(box.left, (box.top + box.bottom) / 2) : -Infinity;
   };
   let a = 0;
   let b = node.data.length - 1;
