@@ -2,10 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Annotation, AnnotationAddArgs, AnnotationPatch } from '@contract/types';
 import type { BookSource } from '../../../engine/book/BookSource';
+import { divideTxt, filler } from '../../../engine/book/testTxt';
 import { noteEditor } from '../../notes/noteEditor';
 import { noteMenu } from '../../notes/noteMenu';
 import { noteStore } from '../../notes/noteStore';
 import { noteRow } from '../../notes/testRows';
+import { progressOf } from './places';
 import type { ReaderSession } from './ReaderSession';
 import { ReaderNotes, type ReaderNotesHooks } from './readerNotes';
 
@@ -31,7 +33,13 @@ vi.mock('../../../engine/annotations/paint', async (original) => ({
 const html = (body: string) => `<html><head><title>t</title></head><body>${body}</body></html>`;
 const ONE = '<p>It was a bright cold day in April.</p><p>He laughed.</p>';
 const TWO = '<p>The hallway smelt of boiled cabbage.</p><p>He laughed.</p>';
+/** The same as one section: where chapters are found in it, ONE is the second of them. */
+const WHOLE = TWO + ONE;
 const plain = (body: string) => body.replace(/<[^>]+>/g, '');
+/** A place in a text of these sections, as a part of all of it. */
+const progressIn = (sizes: number[], sectionIndex: number, charOffset: number) =>
+  progressOf(sizes, { sectionIndex, charOffset, progress: 0 });
+const sizesOf = (of: BookSource) => of.sections.map((s) => s.size);
 const source = (format: 'txt' | 'epub', ...sections: string[]) =>
   ({
     format,
@@ -40,7 +48,7 @@ const source = (format: 'txt' | 'epub', ...sections: string[]) =>
     sections: sections.map((s, i) => ({
       id: String(i),
       linear: true,
-      size: s.length,
+      size: plain(s).length,
       load: async () => '',
       unload: () => undefined,
       createDocument: async () => {
@@ -52,7 +60,10 @@ const source = (format: 'txt' | 'epub', ...sections: string[]) =>
     splitTOCHref: (href: string) => [href],
     destroy: () => undefined,
   }) as unknown as BookSource;
-/** A highlight of `quote` as the reader makes it from this text. */
+/**
+ * A highlight of `quote` as the reader makes it from this text (where it stands last). Unless it is
+ * said otherwise, the section is the whole book.
+ */
 const marked = (
   id: string,
   sectionIndex: number,
@@ -61,7 +72,7 @@ const marked = (
   more: Partial<Annotation> = {},
 ) => {
   const text = plain(body);
-  const startChar = text.indexOf(quote);
+  const startChar = text.lastIndexOf(quote);
   const endChar = startChar + quote.length;
   return noteRow(id, {
     quote,
@@ -72,7 +83,7 @@ const marked = (
       startChar,
       endChar,
       cfi: null,
-      progress: sectionIndex / 2,
+      progress: progressIn([text.length], 0, startChar),
       chapterTitle: `Chapter ${sectionIndex}`,
     },
     ...more,
@@ -82,15 +93,17 @@ const marked = (
 let rows: Annotation[];
 let notes: ReaderNotes;
 let surface: HTMLElement;
+/** The text as it is now. */
+let shown: BookSource | null;
 /** What the session answers, where a test needs something else. */
 let hooks: Partial<ReaderNotesHooks>;
 const open = async (...list: Annotation[]) => {
   rows = list;
   notes = new ReaderNotes('b'.repeat(32), surface, {
     look: () => ({ marks: {} as never, ink: 'black' }),
-    describe: ({ sectionIndex }) => ({
+    describe: ({ sectionIndex, charOffset }) => ({
       chapter: `Chapter ${sectionIndex}`,
-      progress: sectionIndex / 2,
+      progress: progressIn(sizesOf(shown!), sectionIndex, charOffset),
       sure: true,
     }),
     cfi: () => 'epubcfi(/6/2)',
@@ -100,6 +113,8 @@ const open = async (...list: Annotation[]) => {
     taken: () => false,
     ...hooks,
   });
+  const use = notes.useSource.bind(notes);
+  notes.useSource = (book) => use((shown = book));
   await notes.load();
 };
 const checked = async () => {
@@ -164,52 +179,34 @@ afterEach(() => {
 
 describe('highlights in a text that changes', () => {
   it('follow their words into another section, with chapter and progress', async () => {
-    await open(marked('1', 0, ONE, 'He laughed.'));
+    await open(marked('1', 0, WHOLE, 'He laughed.'));
     notes.useSource(source('txt', TWO, ONE)); // divided anew: what was first is second
     notes.mounted();
     await checked();
     expect(notes.getState().rows[0]!.anchor).toMatchObject({
       sectionIndex: 1,
-      progress: 0.5,
+      progress: progressIn([plain(WHOLE).length], 0, plain(WHOLE).lastIndexOf('He laughed.')),
       chapterTitle: 'Chapter 1',
     });
     expect(notes.getState().lost.size).toBe(0);
   });
   it('stay where they were found: the place on the old pages is not written over it', async () => {
-    // On the new pages the old place is in another chapter, and at another point of the book.
-    hooks = {
-      describe: ({ sectionIndex, charOffset }) => ({
-        chapter: `New ${sectionIndex}`,
-        progress: Math.min(1, sectionIndex / 2 + charOffset / 1000),
-        sure: true,
-      }),
-    };
-    const row = marked('1', 1, TWO, 'He laughed.');
-    await open(row);
-    notes.useSource(
-      source('txt', ONE + TWO, '<p>Something else that is long enough to have this.</p>'),
-    );
+    const REST = '<p>Something else that is long enough to have this.</p>';
+    const sizes = [ONE, TWO + REST].map((part) => plain(part).length);
+    const row = marked('1', 1, TWO + REST, 'He laughed.');
+    const progress = progressIn(sizes, 1, row.anchor.startChar);
+    await open({ ...row, anchor: { ...row.anchor, progress } });
+    notes.useSource(source('txt', ONE + TWO, REST)); // the old place is in another chapter now
     notes.mounted();
     await checked();
     const startChar = plain(ONE + TWO).lastIndexOf('He laughed.');
-    const place = { sectionIndex: 0, startChar, chapterTitle: 'New 0', progress: startChar / 1000 };
+    const place = { sectionIndex: 0, startChar, chapterTitle: 'Chapter 0', progress };
     expect(ipc.annotationUpdate).toHaveBeenCalledOnce();
     expect(ipc.annotationUpdate.mock.lastCall![1]).toMatchObject({ anchor: place });
     expect(notes.getState().rows[0]!.anchor).toMatchObject(place);
   });
-  it('do not go to the other copy of a chapter that got the number of theirs', async () => {
-    const row = marked('1', 1, ONE, 'He laughed.', {});
-    await open({ ...row, anchor: { ...row.anchor, progress: 0.01 } });
-    notes.useSource(source('txt', ONE, ONE));
-    mount(1, ONE);
-    expect(lastPaint(1)).toBeUndefined(); // not even for a moment
-    notes.mounted();
-    await checked();
-    expect(notes.getState().rows[0]!.anchor).toMatchObject({ sectionIndex: 0, progress: 0 });
-    expect(notes.getState().lost.size).toBe(0);
-  });
   it('are not gone to before their places are known', async () => {
-    await open(marked('1', 0, ONE, 'He laughed.'));
+    await open(marked('1', 0, WHOLE, 'He laughed.'));
     notes.useSource(source('txt', TWO, ONE));
     notes.mounted();
     expect(notes.locatorOf('1')).toBeNull();
@@ -218,7 +215,7 @@ describe('highlights in a text that changes', () => {
   });
   it('are looked for again, not called lost, while a part of the text cannot be read', async () => {
     let broken = true;
-    await open(marked('1', 0, ONE, 'He laughed.'));
+    await open(marked('1', 0, WHOLE, 'He laughed.'));
     const book = source('txt', TWO, ONE);
     const read = book.sections[1]!.createDocument;
     book.sections[1]!.createDocument = async () => {
@@ -239,7 +236,7 @@ describe('highlights in a text that changes', () => {
   });
   it('are looked for at once when the part that could not be read is on the page', async () => {
     let broken = true;
-    await open(marked('1', 0, ONE, 'He laughed.'));
+    await open(marked('1', 0, WHOLE, 'He laughed.'));
     const book = source('txt', TWO, ONE);
     const read = book.sections[1]!.createDocument;
     book.sections[1]!.createDocument = async () => {
@@ -256,7 +253,7 @@ describe('highlights in a text that changes', () => {
     expect(lastPaint(1)).toEqual(['1']);
   });
   it('are not called lost when the place that was found could not be stored', async () => {
-    await open(marked('1', 0, ONE, 'He laughed.'));
+    await open(marked('1', 0, WHOLE, 'He laughed.'));
     ipc.annotationUpdate.mockRejectedValue({ code: 'DB_ERROR', message: '' });
     notes.useSource(source('txt', TWO, ONE));
     notes.mounted();
@@ -297,12 +294,87 @@ describe('highlights in a text that changes', () => {
     expect(lastPaint(1)).toBeUndefined();
   });
   it('are looked for before a book that was opened for one goes there', async () => {
-    await open(marked('1', 0, ONE, 'He laughed.'));
+    await open(marked('1', 0, WHOLE, 'He laughed.'));
     notes.useSource(source('txt', TWO, ONE));
     notes.mounted();
     const at = notes.whenPlaced('1');
     await checked();
     expect(await at).toMatchObject({ sectionIndex: 1 });
+  });
+});
+
+describe('a chapter that is in a TXT twice', () => {
+  const SAME = filler(250, 7);
+  /** In the middle of it. */
+  const QUOTE = 'w700015 w700016';
+  const book = (first: number, between = '') =>
+    `Chapter 1\n${filler(first)}\nChapter 2\n${SAME}\n${between}Chapter 3\n${SAME}\nChapter 4\n${filler(700_000, 2)}\n`;
+  const ALL = /^Chapter [1-4]$/;
+  const WITHOUT_2 = /^Chapter [134]$/;
+  /** A highlight in chapter 2, as it was made. */
+  const placed = async (text: string, quote = QUOTE) => {
+    const old = divideTxt(text, ALL);
+    const body = (await old.sections[1]!.createDocument()).body.textContent!;
+    const row = marked('1', 1, body, quote, { note: 'mine' });
+    const progress = progressIn(sizesOf(old), 1, row.anchor.startChar);
+    return { ...row, anchor: { ...row.anchor, progress } };
+  };
+  const reopen = async (row: Annotation, now: BookSource) => {
+    hooks = {
+      describe: ({ sectionIndex, charOffset }) => ({
+        chapter: now.toc[sectionIndex]!.label,
+        progress: progressIn(sizesOf(now), sectionIndex, charOffset),
+        sure: true,
+      }),
+    };
+    await open(row);
+    notes.useSource(now);
+    const doc = mount(1, (await now.sections[1]!.createDocument()).body.innerHTML);
+    expect(lastPaint(1)).toBeUndefined(); // not even for a moment
+    notes.mounted();
+    await checked();
+    await vi.waitFor(() => expect(notes.getState().lost.size + ipc.annotationUpdate.mock.calls.length).toBeGreaterThan(0));
+    await noteStore.settled();
+    return doc;
+  };
+
+  it('keeps its highlight when the other copy gets its number', async () => {
+    const now = divideTxt(book(150), WITHOUT_2);
+    await reopen(await placed(book(150)), now);
+    const [row] = notes.getState().rows;
+    expect(row!.anchor).toMatchObject({ sectionIndex: 0, chapterTitle: 'Chapter 1' });
+    const text = (await now.sections[0]!.createDocument()).body.textContent!;
+    expect(text.slice(row!.anchor.startChar, row!.anchor.endChar)).toBe(QUOTE);
+    expect(notes.getState().lost.size).toBe(0);
+    expect(lastPaint(1)).toBeUndefined();
+  });
+  it('is said to be uncertain when the copies are too close to tell them apart', async () => {
+    // So much white space is left out before it that the nearest of the two is the wrong one.
+    const now = divideTxt(book(20_000), WITHOUT_2);
+    const row = await placed(book(20_000));
+    await reopen(row, now);
+    expect(notes.getState().rows).toEqual([row]);
+    expect([...notes.getState().lost]).toEqual(['1']);
+    expect([...notes.getState().unsure]).toEqual(['1']);
+    expect(notes.locatorOf('1')).toBeNull();
+    expect(lastPaint(1)).toBeUndefined(); // the copy that has its number now
+    expect(notes.markOf(1, row.anchor.startChar, row.anchor.endChar)).toBeNull();
+    // Divided as before, there is no doubt.
+    notes.useSource(divideTxt(book(20_000), ALL));
+    notes.mounted();
+    await checked();
+    expect(notes.getState()).toMatchObject({ lost: new Set(), unsure: new Set() });
+    expect(notes.locatorOf('1')).toMatchObject({ sectionIndex: 1 });
+  });
+  it('does not take the only copy that is left for the one that was marked', async () => {
+    // A chapter now begins within the words that were marked; the copy far behind is whole.
+    const [before, after] = QUOTE.split(' ') as [string, string];
+    const line = (words: string) => words.replace(QUOTE, `${before}\n${after}`);
+    const text = line(book(150, `${filler(5000, 3)}\n`)).replace(`${after} `, `${after}\n`);
+    const row = await placed(text, before + after);
+    await reopen(row, divideTxt(text, /^Chapter [1-4]$|^w700016$/));
+    expect(notes.getState().rows).toEqual([row]);
+    expect([...notes.getState().unsure]).toEqual(['1']);
   });
 });
 
@@ -323,7 +395,7 @@ describe('highlighting selected text', () => {
         startChar: 9,
         endChar: 20,
         cfi: 'epubcfi(/6/2)',
-        progress: 0,
+        progress: progressIn([plain(ONE).length, plain(TWO).length], 0, 9),
         chapterTitle: 'Chapter 0',
       },
       quote: 'bright cold',

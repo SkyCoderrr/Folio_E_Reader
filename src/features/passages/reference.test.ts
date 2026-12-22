@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookSource } from '../../engine/book/BookSource';
+import { divideTxt, filler } from '../../engine/book/testTxt';
 import { ReferenceShelf, textLocator, type Reference } from './reference';
 
 const { toast } = vi.hoisted(() => ({ toast: Object.assign(vi.fn(), { dismiss: vi.fn() }) }));
@@ -14,7 +15,7 @@ const bookOf = (...bodies: string[]) =>
     toc: bodies.map((_, i) => ({ label: `Chapter ${i + 1}`, href: `s${i}` })),
     sections: bodies.map((b, i) => ({
       id: `s${i}`,
-      size: b.length,
+      size: b.replace(/<[^>]+>/g, '').length,
       createDocument: async () => new DOMParser().parseFromString(`<body>${b}</body>`, 'text/html'),
     })),
     resolveHref: (h: string) => ({ index: Number(h.slice(1)) }),
@@ -93,6 +94,40 @@ it('tells short words from the same ones next to them by the text around them', 
   expect(await settled(shelf)).toMatchObject({ sectionIndex: 1, charOffset: 15 });
   shelf.useSource(bookOf('<p>他說：你先回去罷。悟空道：正是。</p>', '<p>師父道：正是。</p>'));
   expect(await settled(shelf)).toMatchObject({ sectionIndex: 0, charOffset: 12 });
+});
+
+describe('a chapter that is in the text twice', () => {
+  const SAME = filler(250, 7);
+  const book = (first: number) =>
+    `Chapter 1\n${filler(first)}\nChapter 2\n${SAME}\nChapter 3\n${SAME}\nChapter 4\n${filler(9000, 2)}\n`;
+  /** Kept in chapter 2 or 3; then the heading of chapter 2 is no longer one. */
+  const divideAgain = async (first: number, chapter = 1) => {
+    const shelf = new ReferenceShelf();
+    const old = divideTxt(book(first), /^Chapter [1-4]$/);
+    const text = (await old.sections[chapter]!.createDocument()).body.textContent!;
+    const charOffset = text.indexOf('w700015 w700016');
+    shelf.useSource(old);
+    shelf.keep({
+      ...passage('w700015 w700016'),
+      target: textLocator({ sectionIndex: chapter, charOffset }, 0.1),
+    });
+    const now = divideTxt(book(first), /^Chapter [134]$/);
+    shelf.useSource(now);
+    const target = await settled(shelf);
+    const page = (await now.sections[0]!.createDocument()).body.textContent!;
+    return { target, first: page.indexOf('w700015 w700016'), second: charOffset };
+  };
+  it('is not taken for the other copy, which has its number now', async () => {
+    const { target, first } = await divideAgain(150);
+    expect(target).toMatchObject({ sectionIndex: 0, charOffset: first });
+  });
+  it('follows the copy it was kept from', async () => {
+    const { target, second } = await divideAgain(150, 2);
+    expect(target).toMatchObject({ sectionIndex: 1, charOffset: second });
+  });
+  it('is said to be uncertain when they are too close to tell them apart', async () => {
+    expect((await divideAgain(8000)).target).toBe('unsure');
+  });
 });
 
 it('finds it again after a text in which it could not be found', async () => {

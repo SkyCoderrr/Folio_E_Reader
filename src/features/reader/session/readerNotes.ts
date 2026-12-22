@@ -23,6 +23,7 @@ import {
   readText,
   thePlace,
   wanted,
+  type Found,
   type ReadText,
 } from '../../../engine/annotations/anchor';
 import type { NoteMarks } from '../../../engine/annotations/colors';
@@ -35,6 +36,7 @@ import {
 } from '../../../engine/annotations/paint';
 import type { BookSource } from '../../../engine/book/BookSource';
 import { readSection } from '../../../engine/book/readSection';
+import { canBe, divisionOf, inTxt, rememberedPlace } from '../../../engine/book/txtPlaces';
 import type { LoadEvent } from '../../../engine/renderers/Renderer';
 import {
   buildSectionText,
@@ -99,6 +101,8 @@ export interface NotesState {
   rows: readonly Annotation[];
   /** Those whose words are not in the text as it is now, or not in one certain place. */
   lost: ReadonlySet<string>;
+  /** Of those, the ones whose words are there, but which place is theirs is not certain. */
+  unsure: ReadonlySet<string>;
   /** Those that nothing can be said about yet: a part of the text could not be read. */
   unread: ReadonlySet<string>;
   strip: Strip | null;
@@ -158,6 +162,7 @@ export class ReaderNotes {
     status: 'loading',
     rows: [],
     lost: NOTHING,
+    unsure: NOTHING,
     unread: NOTHING,
     strip: null,
     layout: 0,
@@ -168,6 +173,8 @@ export class ReaderNotes {
   readonly #stops: (() => void)[];
   readonly #docs = new Map<number, Mounted>();
   #source: BookSource | null = null;
+  /** How a TXT is divided now (txtPlaces.ts). */
+  #division: readonly number[] = [];
   /** The text is on the page, and the pages of the source are the ones shown. */
   #mounted = false;
   #abort: AbortController | null = null;
@@ -202,11 +209,15 @@ export class ReaderNotes {
         const rows = this.#state.rows.filter((r) => r.id !== row.id);
         const isNew = rows.length === this.#state.rows.length;
         const lost = new Set(this.#state.lost);
+        const unsure = new Set(this.#state.unsure);
         const unread = new Set(this.#state.unread);
         if (change.kind === 'put') {
           rows.push(row);
           rows.sort(inOrder);
-          if (was !== undefined && this.#wasLost.delete(was)) lost.add(row.id);
+          if (was !== undefined && this.#wasLost.delete(was)) {
+            lost.add(row.id);
+            if (unsure.has(was)) unsure.add(row.id);
+          }
           // Written while a TXT got new pages: its place is one on the old ones.
           else if (isNew && this.#source?.format === 'txt') this.#checkLater(CHECK_DELAY_MS);
         } else if (lost.delete(row.id)) this.#wasLost.add(row.id);
@@ -214,6 +225,7 @@ export class ReaderNotes {
         this.#set({
           rows,
           lost,
+          unsure,
           unread,
           ...(change.kind === 'gone' && this.#state.strip?.id === row.id ? { strip: null } : {}),
         });
@@ -270,6 +282,7 @@ export class ReaderNotes {
   useSource(source: BookSource): void {
     this.unmounted();
     this.#source = source;
+    this.#division = divisionOf(source);
     this.#placed = false;
     this.#failed = new Set();
     this.#tries = 0;
@@ -350,12 +363,14 @@ export class ReaderNotes {
   }
 
   /**
-   * The words are at an anchor, and it is the place in the book it was before. A chapter that is in a
-   * TXT twice has the same words in both copies, and dividing the text anew can give one the number
-   * the other had.
+   * An anchor is the place in the file it was before. A chapter that is in a TXT twice has the same
+   * words in both copies, and dividing the text anew can give one the number the other had, so close
+   * to it that only an exact comparison tells.
    */
-  #stayed({ anchor }: Marking): boolean {
-    return this.#source?.format !== 'txt' || this.#away(anchor)(anchor) < MOVED;
+  #stayed({ anchor: { sectionIndex, startChar, progress } }: Marking): boolean {
+    if (this.#source?.format !== 'txt') return true;
+    const { at } = inTxt(this.#division, sectionIndex, startChar);
+    return Math.abs(progress * this.#division.at(-1)! - at) < 0.5;
   }
   #isHere(entry: Mounted, row: Marking): boolean {
     if (!this.#holds(entry, row)) return false;
@@ -364,12 +379,6 @@ export class ReaderNotes {
     // Until all of them have been looked at, what is known of the others is from the text before.
     return this.#placed ? !lost.has(row.id) && !unread.has(row.id) : this.#stayed(row);
   }
-  /** How far places are from where an anchor was in the book. */
-  #away =
-    ({ progress }: AnnotationAnchor) =>
-    ({ sectionIndex, startChar }: { sectionIndex: number; startChar: number }): number =>
-      Math.abs(this.#hooks.describe({ sectionIndex, charOffset: startChar }).progress - progress);
-
   #checkAll(): void {
     if (this.#source?.format === 'txt') this.#checkLater(CHECK_DELAY_MS);
     else this.refresh();
@@ -409,6 +418,7 @@ export class ReaderNotes {
     }
     const away: Annotation[] = [];
     const lost = new Set<string>();
+    const unsure = new Set<string>();
     /** Nothing is said about a passage as long as it could be in a section that cannot be read. */
     const unread = new Set<string>();
     const failing = new Set<number>();
@@ -435,8 +445,11 @@ export class ReaderNotes {
       search.unread.forEach((index) => failing.add(index));
       const moves = away.map(async (row, i) => {
         if (search.unread.length) return void unread.add(row.id);
-        const to = thePlace(search.found[i]!, this.#away(row.anchor));
-        if (!to) return void lost.add(row.id);
+        const to = thePlace(search.found[i]!, this.#canBe(row, search.inked));
+        if (!to) {
+          if (search.found[i]!.length) unsure.add(row.id);
+          return void lost.add(row.id);
+        }
         const { chapter, progress } = this.#hooks.describe({
           sectionIndex: to.sectionIndex,
           charOffset: to.startChar,
@@ -450,10 +463,22 @@ export class ReaderNotes {
     }
     this.#placed = true;
     this.#failed = failing;
-    this.#set({ lost, unread });
+    this.#set({ lost, unsure, unread });
     this.refresh();
     this.paint();
     if (unread.size && this.#tries < RETRIES) this.#checkLater(RETRY_MS * 3 ** this.#tries++);
+  }
+
+  /** Whether a passage that was looked for can be at a place, by where it was in the file. */
+  #canBe({ anchor }: Marking, inked: readonly number[]): (place: Found) => boolean {
+    const division = this.#division;
+    const was =
+      this.#source?.format === 'txt'
+        ? rememberedPlace(division, anchor.progress, anchor.startChar)
+        : null;
+    if (!was) return () => true;
+    return ({ sectionIndex, startChar }) =>
+      canBe(was, inTxt(division, sectionIndex, startChar), division, (i) => inked[i]!);
   }
 
   /**

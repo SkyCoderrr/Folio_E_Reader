@@ -172,7 +172,7 @@ export interface Found {
   startChar: number;
   endChar: number;
 }
-type Candidate = Evidence & { at: Found };
+export type Candidate = Evidence & { at: Found };
 
 /** Every place of the passage in one section. */
 function placesIn(text: ReadText, want: Wanted, sectionIndex: number): Candidate[] {
@@ -202,16 +202,18 @@ function likeliest(places: readonly Candidate[]): Found[] {
 }
 
 /**
- * Looks for passages in the whole book, in one pass, off the page: for each the places it could be
- * at. A section that cannot be read could hold the passage too, so as long as there are such sections
- * (`unread`) nothing is certain, and nobody should conclude that a passage is gone.
+ * Looks for passages in the whole book, in one pass, off the page: for each the places that look like
+ * it. A section that cannot be read could hold the passage too, so as long as there are such sections
+ * (`unread`) nothing is certain, and nobody should conclude that a passage is gone. `inked`: how many
+ * characters of each section are no white space.
  */
 export async function findPlaces(
   source: BookSource,
   wants: readonly Wanted[],
   signal: AbortSignal,
-): Promise<{ found: Found[][]; unread: number[] }> {
-  const places: Candidate[][] = wants.map(() => []);
+): Promise<{ found: Candidate[][]; inked: number[]; unread: number[] }> {
+  const found: Candidate[][] = wants.map(() => []);
+  const inked: number[] = [];
   const unread: number[] = [];
   const breathe = breather();
   for (let i = 0; i < source.sections.length; i++) {
@@ -219,22 +221,24 @@ export async function findPlaces(
     if (signal.aborted) break;
     try {
       const text = readText(await readSection(source, i));
-      wants.forEach((want, k) => places[k]!.push(...placesIn(text, want, i)));
+      inked[i] = text.chars.length;
+      wants.forEach((want, k) => found[k]!.push(...placesIn(text, want, i)));
     } catch (error) {
       console.warn(`[notes] section ${i}`, error);
       unread.push(i);
     }
   }
-  return { found: places.map(likeliest), unread };
+  return { found, inked, unread };
 }
 
 /**
- * The one place, or of several that look the same (a chapter that is in the file twice) the one that
- * is where the passage was in the whole book, `away` from it by next to nothing. Null when that does
- * not tell them apart either.
+ * The one place, of those where the passage `canBe` for all that is known of where it was (a chapter
+ * can be in the file twice). Null when none is left, or when several look the same: no guess is made.
  */
-export function thePlace(places: readonly Found[], away: (place: Found) => number): Found | null {
-  if (places.length < 2) return places[0] ?? null;
-  const [first, second] = places.map((at) => ({ at, far: away(at) })).sort((a, b) => a.far - b.far);
-  return first!.far * 4 < second!.far ? first!.at : null;
+export function thePlace(
+  places: readonly Candidate[],
+  canBe: (place: Found) => boolean = () => true,
+): Found | null {
+  const likely = likeliest(places.filter(({ at }) => canBe(at)));
+  return likely.length === 1 ? likely[0]! : null;
 }

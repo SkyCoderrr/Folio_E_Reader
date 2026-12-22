@@ -499,14 +499,16 @@ export class ReaderSession {
   }
   #goToNote(id: string, at: Locator | null): void {
     if (this.#disposed) return;
-    if (at) this.#goToPlace(at);
-    else
-      toast(
-        this.notes.getState().unread.has(id)
-          ? 'Part of the book could not be read, so this passage has not been found yet.'
+    if (at) return this.#goToPlace(at);
+    const { unread, unsure } = this.notes.getState();
+    toast(
+      unread.has(id)
+        ? 'Part of the book could not be read, so this passage has not been found yet.'
+        : unsure.has(id)
+          ? 'The words of this passage are also in other places, and which one you marked is no longer certain. You can read it in the Notes tab.'
           : 'This passage can’t be found in the text as it is now. Its note is in the Notes tab.',
-        { id: 'place' },
-      );
+      { id: 'place' },
+    );
   }
 
   /** Refine progress in place: the bridge reads the new weights without remounting or navigating. */
