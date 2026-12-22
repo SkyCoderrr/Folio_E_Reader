@@ -970,7 +970,7 @@ Example (`examples/stats_session_save.json`):
 
 ### `stats_query` · M8 · stable
 - **Args:** `StatsQueryArgs { fromDay, toDay }`: exact valid local YYYY-MM-DD dates, inclusive, fromDay <= toDay, at most 3660 days.
-- **Result:** `StatsQueryResult { days, books, totals }`. Days ascend and include zeros: `{ day, activeMs, chars }`. Books includes every current library book ordered by bookId, including zeros: `{ bookId, title, activeMs, chars, progress, lastReadAt, charsPerMin, finished }`. Counts and lastReadAt (latest fragment end, null without data) use only local_day rows in the range. Progress is current books.progress; finished means finished_at != null (current status, not limited to the range). charsPerMin is null until 300000 active ms in the range; otherwise use the latest 1800000 active ms in that range, proportionally trimming the oldest fragment. Ties order by endedAt then row id, latest first. The UI converts Latin speed by dividing by 5.5 and derives time-left using totalChars and progress. Totals `{ activeMs, chars }` sums days; unsafe aggregate integers reject with `DB_ERROR`.
+- **Result:** `StatsQueryResult { days, books, totals }`. Days ascend and include zeros: `{ day, activeMs, chars }`. Books includes every current library book ordered by bookId, including zeros: `{ bookId, title, activeMs, chars, progress, lastReadAt, charsPerMin, finished, charsLeft }`. Counts and lastReadAt (latest fragment end, null without data) use only local_day rows in the range. Progress is current books.progress; finished means finished_at != null (current status, not limited to the range). charsPerMin is null until 300000 active ms in the range; otherwise use the latest 1800000 active ms in that range, proportionally trimming the oldest fragment. Ties order by endedAt then row id, latest first. The UI converts Latin speed by dividing by 5.5 and derives time-left using charsLeft: total_chars minus the globalCharOffset of the saved position for an EPUB (progress also counts sections without text, which take no reading time), total_chars × (1 − progress) for a TXT or without that offset, 0 at progress 1, null while total_chars is null. Totals `{ activeMs, chars }` sums days; unsafe aggregate integers reject with `DB_ERROR`.
 - **Errors:** `INVALID_ARGUMENT`, plus the common DB gate. Consistent snapshot, no writes.
 
 Example (`examples/stats_query.json`):
@@ -1002,7 +1002,8 @@ Example (`examples/stats_query.json`):
         "progress": 0.2,
         "lastReadAt": 1794269100000,
         "charsPerMin": 300,
-        "finished": false
+        "finished": false,
+        "charsLeft": 12000
       }
     ],
     "totals": {
@@ -1032,7 +1033,7 @@ Example (`examples/book_set_total_chars.json`):
 - **Args:** `BookSetSectionCharsArgs { bookId, metrics }`. EPUB only. Full BLAKE3 hash (64 lowercase hex); 1..100000 section counts, each null or a nonnegative safe integer, safe total; fragment href keys 1..4096 UTF-8 bytes and safe nonnegative offsets. The hash must still match the managed file, otherwise INVALID_ARGUMENT; no stale cache is written.
 - **Result:** null. **Errors:** `INVALID_ARGUMENT`, `BOOK_NOT_FOUND`, `BOOK_FILE_MISSING`, `IO_ERROR`, plus common DB errors.
 - Atomically replaces the per-book cache and total_chars (null for partial counts). No position/progress change. Removal cascades to the cache.
-- `book_open.epubMetrics` is null for TXT; for EPUB it returns a matching cache or the current hash with empty sectionChars and offsets on a miss. Counts use the renderer's UTF-16 body-text definition. Failed sections remain null and are retried individually; successful measurements survive. A changed file hash invalidates all measurements. Cold measurement completes before the first renderer mount so progress never changes from bytes to characters within a reading session.
+- `book_open.epubMetrics` is null for TXT; for EPUB it returns a matching cache or the current hash with empty sectionChars and offsets on a miss. Counts use the renderer's UTF-16 body-text definition; a section with only white space counts 0. Failed sections remain null and are retried individually; successful measurements survive. A changed file hash invalidates all measurements. Cold measurement completes before the first renderer mount so progress never changes from bytes to characters within a reading session.
 - `book_open.statsSeed` contains lifetime activeMs/chars for this book only, plus charsPerMin over its latest 30 active minutes (proportionally clipped oldest interval), null before 5 active minutes. No sessions yields zeros/null. It uses the same speed calculation as stats_query.
 
 Example (`examples/book_set_section_chars.json`):

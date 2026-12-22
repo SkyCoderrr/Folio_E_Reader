@@ -6,7 +6,7 @@
 import type { Locator } from '@contract/types';
 import type { ResolvedHref } from '../../book/BookSource';
 import type { CompiledStyle } from '../../style/types';
-import { bookProgress, clamp, locateProgress } from './flowMath';
+import { beforeEnd, bookProgress, clamp, locateProgress, sectionWeights } from './flowMath';
 import type { FlowSlots, TextAnchor } from './flowSlots';
 import type { SectionFrame } from './sectionFrame';
 import {
@@ -134,15 +134,27 @@ export function textAnchorOf(a: Anchor): TextAnchor | null {
   return top === null ? null : { index: a.index, range: a.range, docY: top };
 }
 
-/** Weights of Locator.progress: the bridge's section chars once known, else the section sizes. */
-export function progressWeights(sizes: ArrayLike<number>, bridge?: LocatorBridge): ArrayLike<number> {
+/** CFI of the first text or picture of the view; null where it is not known. */
+export function anchorCfi(a: Anchor, bridge?: LocatorBridge): string | null {
+  return a.range && (bridge?.cfiFromRange?.(a.index, a.range) ?? null);
+}
+
+/** Text length per section, once the bridge knows it for this book. */
+function knownChars(sizes: ArrayLike<number>, bridge?: LocatorBridge): readonly number[] | null {
   const chars = bridge?.sectionChars?.();
-  return chars && chars.length === sizes.length ? chars : sizes;
+  return chars && chars.length === sizes.length ? chars : null;
+}
+
+/** Weights of Locator.progress: from the bridge's section chars once known, else the section sizes. */
+export function progressWeights(sizes: ArrayLike<number>, bridge?: LocatorBridge): ArrayLike<number> {
+  const chars = knownChars(sizes, bridge);
+  return chars ? sectionWeights(chars) : sizes;
 }
 
 /**
  * The one place a Locator (and its progress) is made (N2). `atEnd`: the view shows the end of the
- * book, so progress is 1 whatever character is first on screen (N1). Without a live range (section
+ * book, so progress is 1 whatever character is first on screen (N1), and never 1 anywhere else. An
+ * end without text names no picture either (cfi), see isBookEnd. Without a live range (section
  * not mounted) the offset is estimated from the anchor fraction when the section chars are known;
  * such a locator has no cfi and no snippet (locatorAttempts restores it by position).
  * `slots` only needs `frameAt` (FlowSlots, PagedFrames).
@@ -155,7 +167,7 @@ export function locatorOf(
   atEnd: boolean,
 ): Locator {
   const text = slots.frameAt(a.index)?.text();
-  const weights = progressWeights(sizes, bridge);
+  const chars = knownChars(sizes, bridge);
   let charOffset = 0;
   let snippet = '';
   let cfi: string | null = null;
@@ -163,17 +175,18 @@ export function locatorOf(
   if (a.range && text) {
     charOffset = a.charOffset = offsetOfBoundary(text, a.range.startContainer, a.range.startOffset);
     snippet = snippetAt(text, charOffset);
-    fraction = text.total > 0 ? charOffset / text.total : 0;
-    cfi = bridge?.cfiFromRange?.(a.index, a.range) ?? null;
-  } else if (weights !== sizes) {
-    charOffset = Math.round(fraction * Math.max(0, weights[a.index] ?? 0));
+    // In a section that counts as empty (a picture) the white space passed says nothing.
+    fraction = text.total > 0 && chars?.[a.index] !== 0 ? charOffset / text.total : 0;
+    cfi = anchorCfi(a, bridge);
+  } else if (chars) {
+    charOffset = Math.round(fraction * Math.max(0, chars[a.index] ?? 0));
   }
   return {
     sectionIndex: a.index,
-    cfi,
+    cfi: atEnd && !snippet ? null : cfi,
     charOffset,
     globalCharOffset: bridge?.globalCharOffset?.(a.index, charOffset) ?? null,
-    progress: atEnd ? 1 : bookProgress(weights, a.index, fraction),
+    progress: atEnd ? 1 : beforeEnd(bookProgress(progressWeights(sizes, bridge), a.index, fraction)),
     snippet,
   };
 }
@@ -181,10 +194,16 @@ export function locatorOf(
 /**
  * The other half of N1 (G-PM2): progress 1 is only ever made at the end of the book (locatorOf), so
  * a locator with progress 1 is restored as the end of the book, never as "this line at the top"
- * (which can land a part line short of the bottom and read 99%).
+ * (which can land a part line short of the bottom and read 99%). Older versions also saved a 1 for
+ * every picture after the last text of the book: a CFI with no text after it is such a picture.
  */
-export function isBookEnd(loc: Pick<Locator, 'progress'>): boolean {
-  return loc.progress >= 1;
+export function isBookEnd(loc: Pick<Locator, 'progress' | 'cfi' | 'snippet'>): boolean {
+  return loc.progress >= 1 && (!loc.cfi || !!loc.snippet);
+}
+
+/** A stored place whose progress of 1 is not the end (isBookEnd) gets one below it. */
+export function withoutFalseEnd(loc: Locator): Locator {
+  return loc.progress >= 1 && !isBookEnd(loc) ? { ...loc, progress: beforeEnd(1) } : loc;
 }
 
 /** Scroll positions within this of the bottom are the bottom (fractional device-pixel scrollTop). */

@@ -2,13 +2,17 @@ import type { Bookmark, Locator } from '@contract/types';
 
 /**
  * A picture has no characters: it shares its offset with the text below it and with the next
- * picture. Only the CFI tells them apart, where there is one (never in a TXT).
+ * picture. Only the CFI tells them apart, where there is one: never in a TXT, nor in a bookmark of
+ * the end of a book that closes with pictures. That end is a place of its own, unless the CFI of the
+ * picture shown there is known (Renderer.getAnchorCfi).
  */
-const samePlace = (a: Locator, b: Locator): boolean =>
-  (a.globalCharOffset !== null && b.globalCharOffset !== null
-    ? a.globalCharOffset === b.globalCharOffset
-    : a.sectionIndex === b.sectionIndex && a.charOffset === b.charOffset) &&
-  (a.cfi === null || b.cfi === null || a.cfi === b.cfi);
+export const samePlace = (a: Locator, b: Locator): boolean =>
+  a.cfi && b.cfi
+    ? a.cfi === b.cfi
+    : (a.globalCharOffset !== null && b.globalCharOffset !== null
+        ? a.globalCharOffset === b.globalCharOffset
+        : a.sectionIndex === b.sectionIndex && a.charOffset === b.charOffset) &&
+      (a.progress >= 1 === b.progress >= 1 || !!a.snippet || !!b.snippet);
 
 /**
  * The bookmarks of the page on screen: every one whose line is visible, so the bookmark button and

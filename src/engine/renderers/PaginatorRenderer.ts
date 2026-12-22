@@ -26,7 +26,7 @@ import type { BookSource } from '../book/BookSource';
 import type { FrameClock } from '../input/scrollAnimation';
 import type { CompiledStyle } from '../style/types';
 import { forwardCtrlWheel, forwardKey } from './flow/eventForward';
-import { isBookEnd, locatorAttempts, locatorOf, type Anchor, type LocatorBridge } from './flow/flowAnchor';
+import { anchorCfi, isBookEnd, locatorAttempts, locatorOf, type Anchor, type LocatorBridge } from './flow/flowAnchor';
 import { clamp } from './flow/flowMath';
 import type { SectionFrame } from './flow/sectionFrame';
 import { rangeAtOffset } from './flow/sectionText';
@@ -274,6 +274,11 @@ export class PaginatorRenderer implements Renderer {
     const frames = this.#frames;
     if (!frames || !this.#style || this.#base < 0) return { ...EMPTY };
     return this.#locatorAt(this.#anchor());
+  }
+
+  getAnchorCfi(): string | null {
+    if (!this.#frames || !this.#style || this.#base < 0) return null;
+    return anchorCfi(this.#anchor(), this.#opts.locatorBridge);
   }
 
   #locatorAt(a: Anchor): Locator {

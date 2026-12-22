@@ -1,6 +1,7 @@
 import type { Locator } from '@contract/types';
 import type { TocItem } from '../../../engine/book/BookSource';
-import { bookProgress, locateProgress } from '../../../engine/renderers/flow/flowMath';
+import { isBookEnd } from '../../../engine/renderers/flow/flowAnchor';
+import { beforeEnd, bookProgress, locateProgress } from '../../../engine/renderers/flow/flowMath';
 import { classifyToc, tocLabelAt, type TocPosition, type TocSpan } from '../../toc/tocModel';
 
 /** What naming a place in the book needs. */
@@ -53,9 +54,9 @@ export function locatorAt(weights: readonly number[], progress: number): Locator
 
 /** The progress of a remembered place in the current weights; the end of the book stays the end. */
 export function progressOf(weights: readonly number[], at: Locator): number {
-  if (at.progress >= 1) return 1;
+  if (isBookEnd(at)) return 1;
   const own = weights[at.sectionIndex] ?? 0;
-  return bookProgress(weights, at.sectionIndex, own > 0 ? at.charOffset / own : 0);
+  return beforeEnd(bookProgress(weights, at.sectionIndex, own > 0 ? at.charOffset / own : 0));
 }
 
 /**

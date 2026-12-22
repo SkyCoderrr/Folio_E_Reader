@@ -778,7 +778,7 @@ pub struct StatsDay { pub day: String, pub active_ms: u64, pub chars: u64 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct StatsBook { pub book_id: BookId, pub title: String, pub active_ms: u64, pub chars: u64, pub progress: f64, pub last_read_at: Option<UnixMs>, pub chars_per_min: Option<f64>, pub finished: bool }
+pub struct StatsBook { pub book_id: BookId, pub title: String, pub active_ms: u64, pub chars: u64, pub progress: f64, pub last_read_at: Option<UnixMs>, pub chars_per_min: Option<f64>, pub finished: bool, pub chars_left: Option<u64> }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

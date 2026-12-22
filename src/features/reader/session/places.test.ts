@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Bookmark, Locator } from '@contract/types';
+import { bookProgress, sectionWeights } from '../../../engine/renderers/flow/flowMath';
 import { buildTocSpans } from '../../toc/tocModel';
 import { bookmarksInView } from './bookmarksInView';
 import { EndOfBook } from './endOfBook';
@@ -75,7 +76,7 @@ describe('timeLeft', () => {
     timeLeft({
       charsPerMin: 100,
       position,
-      totalChars: 10_000,
+      sectionChars: weights,
       spans,
       reading: { currentKey, currentHref: null, currentChapterKey: null, percent: null },
     });
@@ -91,6 +92,31 @@ describe('timeLeft', () => {
     expect(left(at(0, 0), null)).toEqual({ chapter: null, book: '1 h 40 min left in book' });
     expect(left(at(2, 0), '3')).toEqual({ chapter: null, book: '30 min left in book' }); // the last chapter
     expect(left(at(2, 2900, { progress: 1 }), '3')).toEqual({ chapter: null, book: null });
+  });
+});
+
+describe('timeLeft in a book with pictures: they take no reading time', () => {
+  // Plates before three chapters of 30,000 characters, and plates after them.
+  const chars = [...Array<number>(10).fill(0), 30_000, 30_000, 30_000, ...Array<number>(40).fill(0)];
+  const chapters = buildTocSpans(
+    [10, 11, 12, 13].map((i) => ({ label: `${i}`, href: `${i}` })),
+    { resolve: Number, weights: sectionWeights(chars), chapterKey: String },
+  );
+  const left = (sectionIndex: number, share: number, currentKey: string | null) =>
+    timeLeft({
+      charsPerMin: 500,
+      position: { progress: bookProgress(sectionWeights(chars), sectionIndex, share) },
+      sectionChars: chars,
+      spans: chapters,
+      reading: { currentKey, currentHref: null, currentChapterKey: null, percent: null },
+    });
+  it('neither before, within nor after the text', () => {
+    expect(left(0, 0, null)).toEqual({ chapter: null, book: '3 h left in book' });
+    expect(left(10, 0, '0')).toEqual({ chapter: '1 h left in chapter', book: '3 h left in book' });
+    expect(left(12, 0.9, '2')).toEqual({ chapter: '6 min left in chapter', book: '6 min left in book' });
+  });
+  it('says nothing where only pictures are left', () => {
+    expect(left(20, 0, '3')).toEqual({ chapter: null, book: null });
   });
 });
 
@@ -127,6 +153,24 @@ it('two stacked pictures and the text below them are three places at one offset'
   expect(here('epubcfi(/6/4!/4/6/1:0)')).toEqual(['text']);
   expect(here('epubcfi(/6/4!/4/8)')).toEqual([]);
   expect(here(null)).toHaveLength(3); // no CFI to go by: the offset decides, as in a TXT
+});
+
+it('the end of a book that closes with pictures is not the picture before it', () => {
+  const cfi = 'epubcfi(/6/4!/4/2)';
+  const row = (id: string, extra: Partial<Locator>) => ({ id, locator: at(1, 0, { snippet: '', ...extra }) }) as Bookmark;
+  const rows = [row('picture', { cfi, progress: 0.9 }), row('end', { progress: 1 })];
+  const here = (extra: Partial<Locator>) => bookmarksInView(rows, at(1, 0, { snippet: '', ...extra }), () => false).map((r) => r.id);
+  expect(here({ progress: 1 })).toEqual(['end']);
+  expect(here({ cfi, progress: 0.9 })).toEqual(['picture']);
+});
+
+it('the last picture is the same place at the end, also in a bookmark of an older version', () => {
+  const cfi = 'epubcfi(/6/4!/4/2)';
+  const row = (id: string, extra: Partial<Locator>) => ({ id, locator: at(1, 0, { snippet: '', ...extra }) }) as Bookmark;
+  // The older version counted the white space around pictures: its offset in the book differs.
+  const rows = [row('old', { cfi, progress: 1 - Number.EPSILON, globalCharOffset: 1012 }), row('end', { progress: 1 }), row('other', { cfi: 'epubcfi(/6/4!/4/4)', progress: 1 - Number.EPSILON })];
+  const here = at(1, 0, { snippet: '', cfi, progress: 1, globalCharOffset: 1000 });
+  expect(bookmarksInView(rows, here, () => false).map((r) => r.id)).toEqual(['old', 'end']);
 });
 
 it('asks for the end panel only once the end is at rest', () => {

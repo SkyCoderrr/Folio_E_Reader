@@ -58,6 +58,8 @@ export interface Renderer {
   setStyle(css: CompiledStyle): Promise<void>;
   goTo(target: GoToTarget): Promise<void>;
   getLocator(): Locator;
+  /** CFI of what getLocator starts at, also at an end without text, where the locator has none. */
+  getAnchorCfi(): string | null;
   /** Visible line rectangle in browser viewport coordinates; null for unmounted/off-screen text. */
   getLocatorRect(locator: Locator): LocatorRect | null;
   /**
