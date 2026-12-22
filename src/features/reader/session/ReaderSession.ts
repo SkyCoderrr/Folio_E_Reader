@@ -20,7 +20,7 @@ import { chooseRenderer, createRenderer, type ScrollRenderer } from '../../../en
 import type { GoToTarget, LoadEvent, RelocateReason } from '../../../engine/renderers/Renderer';
 import { isBookEnd } from '../../../engine/renderers/flow/flowAnchor';
 import { measureEpubSections } from '../../../engine/book/epubMeasurements';
-import { searchMarks, type SearchHit } from '../../../engine/search';
+import { searchMarks, type SearchHit, type TextPoint } from '../../../engine/search';
 import { compileStyle } from '../../../engine/style/compileStyle';
 import { installKeyRouter, isActivationKey, keyOwner } from '../../../engine/input/keyRouter';
 import type { Scope } from '../../../engine/input/keymap';
@@ -36,19 +36,21 @@ import { useSettings, loadSettings, flushSettings } from '../../../state/setting
 import { notifySettingsError } from '../../../state/settingsNotice';
 import { overlays } from '../../../state/overlayStore';
 import { windowState } from '../../../ui/useWindowState';
-import type { SearchController } from '../../search/searchController';
+import type { BookSearch } from '../../search/searchController';
 import { hitInView, showHit } from '../../search/showHit';
 import { prepareTxtPreferences } from '../../txt/txtSettings';
 import {
   buildTocSpans,
   chapterKeyFor,
   classifyToc,
+  tocLabelAt,
   tocOrdinal,
   txtChapterKey,
   type TocBookInfo,
   type TocReading,
   type TocSpan,
 } from '../../toc/tocModel';
+import { ReferenceShelf } from '../../passages/reference';
 import { TWO_PAGES_TURN } from '../../settings/layoutCopy';
 import { ChapterMemory, type ChapterReadApi } from '../../toc/chapterMemory';
 import { sidebarModeFor } from '../../toc/sidebarMode';
@@ -59,7 +61,7 @@ import { watchFrames } from './frameWatch';
 import { closedHistories, JumpHistory, type JumpHistoryView } from './jumpHistory';
 import { openFailureCopy } from './openFailure';
 import { chapterAt, locatorAt, positionAt, progressOf } from './places';
-import { ReaderSearch } from './readerSearch';
+import { ReaderSearch, type SearchScope } from './readerSearch';
 import { isCjk, screenChars } from './screens';
 import { settleWithin } from './settle';
 import { NO_TIME_LEFT, timeLeft, type TimeLeft } from './timeLeft';
@@ -106,7 +108,7 @@ export interface ReaderState {
    */
   sidebar: { open: boolean; animate: boolean; tab: SidebarTab; focus: number; field: number };
   /** The search in this book; null until it is first opened. It lives on while the sidebar is closed. */
-  search: SearchController | null;
+  search: BookSearch | null;
   appearance: { open: boolean; byKey: boolean };
   pinned: boolean;
   /** The go-to-position popover (Ctrl+G, or a click on the percentage). */
@@ -150,6 +152,8 @@ const sameEstimates = (a: TimeLeft, b: TimeLeft) => a.chapter === b.chapter && a
 
 export class ReaderSession {
   readonly book: BookRecord;
+  /** The passage kept beside the page. */
+  readonly reference = new ReferenceShelf();
   #cb: ReaderSessionCallbacks;
   #openedData?: BookOpenResult;
   #host: HTMLElement;
@@ -223,6 +227,7 @@ export class ReaderSession {
       position: () => (this.#ready && this.#renderer ? this.#renderer.getLocator() : null),
       sectionChars: () => this.#sectionChars,
       colors: () => searchMarks(useSettings.getState().effectiveStyle.colors),
+      progressAt: (at) => this.placeOf(at).progress,
       changed: (search) => this.#set({ search }),
     });
     this.#tracker.configure(stats.enabled, stats.idleTimeoutSec * 1000);
@@ -309,6 +314,7 @@ export class ReaderSession {
     this.#stops.forEach((stop) => stop());
     this.#stops = [];
     this.#search.dispose();
+    this.reference.dispose();
     this.#teardownRenderer();
     this.#source?.destroy();
     this.#listeners.clear();
@@ -443,6 +449,7 @@ export class ReaderSession {
   /** A new source: title/TOC and byte-size progress placeholders until a cold EPUB is measured. */
   #useSource(source: BookSource, manifest: TxtManifest | null): void {
     this.#search.useSource(source);
+    this.reference.useSource(source);
     this.#source?.destroy();
     this.#source = source;
     this.#manifest = manifest;
@@ -515,6 +522,7 @@ export class ReaderSession {
       this.#autoChanged(state),
     );
     this.#ready = true;
+    this.#search.mounted();
     this.#set({ ready: true, effectivePages: renderer.getEffectivePagesPerView() });
     this.#visibility();
     this.#scheduleMarks();
@@ -733,18 +741,49 @@ export class ReaderSession {
 
   #hitOnPage = (hit: SearchHit): boolean => !!this.#renderer?.getLocatorRect(hit.locator);
   /** The search goes to a match, unless it can be read where it is. */
-  #goToHit = (hit: SearchHit): void => {
+  #goToHit = (hit: Pick<SearchHit, 'locator'>): void => this.#goToText(hit, true);
+  #goToText(hit: Pick<SearchHit, 'locator'>, stepping: boolean): void {
     const renderer = this.#renderer;
     if (!this.#ready || !renderer) return;
     this.#stopMotion();
     if (hitInView(renderer, hit, this.#host)) return;
-    this.#history.begin(renderer.getLocator(), true);
+    this.#history.begin(renderer.getLocator(), stepping);
     this.#travel(showHit(renderer, hit, this.#host), false);
-  };
+  }
   /** A row of the results: a panel that lies over the text makes way for the match. */
   openHit = (hit: SearchHit): void => {
     this.#state.search?.open(hit);
     this.#closeFloatingSidebar();
+  };
+
+  /** The place of the passage kept beside the page. */
+  goToPassage = (target: GoToTarget): void => {
+    if ('href' in target) this.navigate(target);
+    else {
+      this.#search.cancelStep();
+      this.#goToText({ locator: target }, false);
+    }
+    this.focusText();
+  };
+  /** Whether a passage can be read on the page shown, so that there is nothing to go to. */
+  showsPassage = (target: GoToTarget): boolean =>
+    this.#ready && !!this.#renderer && !('href' in target) &&
+    hitInView(this.#renderer, { locator: target }, this.#host);
+  /** The book as a quotation names it. */
+  credits = (): { title: string; author: string | null; language: string | null } => {
+    const { author, language } = this.#source?.metadata ?? {};
+    return {
+      title: this.#state.title,
+      author: this.book.author || author || null,
+      language: language || this.book.language,
+    };
+  };
+  /** Where a piece of text is: its chapter and its progress, null while they are not known for certain. */
+  placeOf = (at: TextPoint): { chapter: string | null; progress: number | null } => {
+    if (!this.#sectionChars || this.#state.measuring) return { chapter: null, progress: null };
+    const progress = progressOf(this.#sectionChars, { ...at, progress: 0 });
+    const { currentKey } = classifyToc(this.#state.spans, { ...at, progress });
+    return { chapter: currentKey && tocLabelAt(this.#state.toc, currentKey), progress };
   };
 
   /** The progress bar and the go-to field: a fraction of the book. */
@@ -949,13 +988,18 @@ export class ReaderSession {
     else this.showSidebar('contents', false);
   };
 
-  /** Ctrl+F, the toolbar, or `text` from the context menu: the cursor goes to the search field. */
-  openSearch = (byKey: boolean, text?: string): void => {
+  /**
+   * Ctrl+F, the toolbar, or `text` from the context menu: the cursor goes to the search field.
+   * `before`: only what comes before that place is searched (earlier mentions).
+   */
+  openSearch = (byKey: boolean, text?: string, before?: TextPoint): void => {
     if (!this.#source) return;
-    if (text !== undefined) this.#search.setQuery(text);
+    if (text !== undefined && before) this.#search.searchEarlier(text, before);
+    else if (text !== undefined) this.#search.searchBook(text);
     this.showSidebar('search', false);
     this.#setSidebar({ animate: !byKey, field: ++this.#fieldStamp });
   };
+  setSearchScope = (scope: SearchScope): void => this.#search.setScope(scope);
   /** The toolbar button. */
   toggleSearch = (): void => {
     const { open, tab } = this.#state.sidebar;
@@ -1001,8 +1045,10 @@ export class ReaderSession {
 
   /** A press on the text closes what lies over it; true = the press is consumed. */
   closePanelsOnPress = (): boolean => {
-    const sidebar = this.#closeFloatingSidebar();
-    if (!this.#state.appearance.open) return sidebar;
+    const reference = this.reference.getState().open;
+    this.reference.setOpen(false);
+    const closed = this.#closeFloatingSidebar() || reference;
+    if (!this.#state.appearance.open) return closed;
     this.closeAppearance(false);
     return true;
   };

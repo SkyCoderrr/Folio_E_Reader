@@ -27,6 +27,7 @@ import { EndOfBook } from './EndOfBook';
 import { JumpPill } from './JumpPill';
 import { FailedStatus, OpeningStatus } from './ReaderStatus';
 import { SearchTab } from './SearchTab';
+import { ReferencePanel } from '../passages/ReferencePanel';
 import { useBookParts } from './useBookParts';
 import { useSlow } from './useSlow';
 import chromeStyles from './ReaderChrome.module.css';
@@ -257,7 +258,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   const searchTab = useMemo(
     () =>
       session && search ? (
-        <SearchTab search={search} onOpen={session.openHit} onClose={session.closeSearch} focusStamp={searchField} />
+        <SearchTab session={session} search={search} focusStamp={searchField} />
       ) : null,
     [session, search, searchField],
   );
@@ -443,6 +444,9 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
         instant={state?.appearance.byKey ?? false}
         onClose={() => session?.closeAppearance()}
       />
+      {session && ready && !failed && (
+        <ReferencePanel session={session} host={host} pages={effectivePages} position={position} focusHome={focusHome} />
+      )}
       {parts.element}
       {state?.end && session && (
         <EndOfBook

@@ -1,8 +1,8 @@
 /**
- * Search in the open book, as far as the reading session is concerned: one SearchController per
- * book source (made when it is first needed), the highlights in the mounted sections, and what of
+ * Search in the open book, as far as the reading session is concerned: one controller for each scope
+ * and book source (made when it is first needed), the highlights in the mounted sections, and what of
  * them shows when. The controller outlives the sidebar, so closing and opening it again brings the
- * same search back.
+ * same search back. Both scopes share the query and the text that was read for it.
  *
  *  - 'all': the Search tab is open. Every match is marked, the current one more strongly.
  *  - 'current': a sidebar that lay over the text was closed after a match was opened. Only that
@@ -11,9 +11,11 @@
  */
 import type { BookSource } from '../../../engine/book/BookSource';
 import type { LoadEvent } from '../../../engine/renderers/Renderer';
-import { clearSearchHits, paintSearchHits, type MarkColors, type SearchHit } from '../../../engine/search';
-import { SearchController, type TextPosition } from '../../search/searchController';
+import { BookSearcher, clearSearchHits, paintSearchHits, type MarkColors, type SearchHit, type TextPoint } from '../../../engine/search';
+import { EarlierController } from '../../search/earlierController';
+import { SearchController, type BookSearch, type TextPosition } from '../../search/searchController';
 
+export type SearchScope = 'book' | 'earlier';
 type Shown = 'all' | 'current' | 'none';
 
 export interface ReaderSearchHooks {
@@ -23,14 +25,20 @@ export interface ReaderSearchHooks {
   sectionChars(): readonly number[] | null;
   /** The marks in the reading theme's colours. */
   colors(): MarkColors;
+  /** A place as a fraction of the book; null while that is not known. */
+  progressAt?(place: TextPoint): number | null;
   /** There is another controller now (or none). */
-  changed(controller: SearchController | null): void;
+  changed(controller: BookSearch | null): void;
 }
 
 export class ReaderSearch {
   readonly #hooks: ReaderSearchHooks;
   #source: BookSource | null = null;
-  #controller: SearchController | null = null;
+  #searcher: BookSearcher | null = null;
+  readonly #made: { book?: SearchController; earlier?: EarlierController } = {};
+  #scope: SearchScope = 'book';
+  /** The one of the present scope. */
+  #controller: BookSearch | null = null;
   #shown: Shown = 'none';
   /** The mounted section documents, and what is painted in each. */
   readonly #docs = new Map<number, { doc: Document; painted: string }>();
@@ -46,7 +54,43 @@ export class ReaderSearch {
     this.#source = source;
     if (query === undefined) return;
     this.#ensure();
+    // Earlier than what? That is known once the page is there again (mounted).
+    if (this.#scope === 'earlier') this.#made.earlier!.suspend(query);
+    else this.setQuery(query);
+  }
+
+  /** The text is on the page (again). */
+  mounted(): void {
+    if (this.#scope === 'earlier') this.#made.earlier?.resume();
+  }
+
+  /** What comes before the page shown, or the whole book, for the words that are typed already. */
+  setScope(scope: SearchScope): void {
+    if (scope === this.#scope) return;
+    const query = this.#controller?.getState().query ?? '';
+    this.#switchTo(scope);
+    if (scope === 'earlier') this.#made.earlier?.search(query);
+    else this.setQuery(query);
+  }
+
+  /** The words at `before` in what comes before them. */
+  searchEarlier(query: string, before: TextPoint): void {
+    this.#switchTo('earlier');
+    this.#made.earlier?.search(query, before);
+  }
+  /** The words anywhere. */
+  searchBook(query: string): void {
+    this.#switchTo('book');
     this.setQuery(query);
+  }
+  #switchTo(scope: SearchScope): void {
+    if (scope !== this.#scope) {
+      this.cancelStep();
+      this.#scope = scope;
+      this.#controller = null;
+    }
+    this.#ensure();
+    this.paint();
   }
 
   setQuery(query: string): void {
@@ -125,14 +169,21 @@ export class ReaderSearch {
     this.paint();
   }
 
-  #ensure(): SearchController | null {
-    if (this.#controller || !this.#source) return this.#controller;
-    const controller = new SearchController(this.#source, {
-      open: (hit) => this.#hooks.open(hit),
-      position: () => this.#hooks.position(),
-      sectionChars: () => this.#hooks.sectionChars(),
-    });
-    controller.subscribe(this.paint);
+  #ensure(): BookSearch | null {
+    const source = this.#source;
+    if (this.#controller || !source) return this.#controller;
+    const { open, position, sectionChars, progressAt } = this.#hooks;
+    const searcher = (this.#searcher ??= new BookSearcher(source, { sectionChars }));
+    const scope = this.#scope;
+    let controller: BookSearch | undefined = this.#made[scope];
+    if (!controller) {
+      controller =
+        scope === 'earlier'
+          ? (this.#made.earlier = new EarlierController(searcher, { open, position, progressAt }))
+          : (this.#made.book = new SearchController(source, { open, position, sectionChars, searcher }));
+      const own = controller;
+      own.subscribe(() => own === this.#controller && this.paint());
+    }
     this.#controller = controller;
     this.#hooks.changed(controller);
     return controller;
@@ -140,8 +191,11 @@ export class ReaderSearch {
 
   #drop(): void {
     this.#source = null;
+    this.#made.book?.dispose();
+    this.#made.earlier?.dispose();
+    this.#made.book = this.#made.earlier = undefined;
+    this.#searcher = null;
     if (!this.#controller) return;
-    this.#controller.dispose();
     this.#controller = null;
     this.paint();
     this.#hooks.changed(null);

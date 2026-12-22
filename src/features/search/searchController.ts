@@ -11,6 +11,7 @@ import {
   BookSearcher,
   foldQuery,
   isSearchable,
+  type Excerpt,
   type SearchHit,
   type SearchMatch,
   type SearchPaint,
@@ -19,6 +20,8 @@ import {
 export interface SearchGroup {
   /** Unique in the list. */
   key: string;
+  /** Earlier mentions: a match shown for itself. 'first' has no matches while it is looked for. */
+  role?: 'first' | 'latest';
   /** Chapter label; null before the first chapter or without a table of contents. */
   chapter: string | null;
   hits: readonly SearchHit[];
@@ -41,6 +44,31 @@ export interface SearchState {
   progress: number;
   /** Sections that could not be read. */
   failed: number;
+  /** Set when only the text before a place in the book is searched. */
+  earlier?: {
+    /** That place as a fraction of the book; null when there is none yet, or it is not known. */
+    before: number | null;
+    /** Nothing can be read before it. */
+    nothing: boolean;
+    /** It is where the selected words stand that are looked for. */
+    selected: boolean;
+  };
+}
+
+/** What the search panel and the reading session need of a search: SearchController, EarlierController. */
+export interface BookSearch {
+  getState(): SearchState;
+  subscribe(fn: () => void): () => void;
+  setQuery(query: string): void;
+  step(dir: 1 | -1): void;
+  cancelStep(): void;
+  open(hit: SearchHit): void;
+  showMore(dir: 1 | -1): void;
+  retry(): void;
+  paintFor(sectionIndex: number): Pick<SearchPaint, 'current' | 'others'> | null;
+  /** The whole paragraph of a match, no further than the search itself goes. */
+  paragraph(hit: SearchHit): Promise<Excerpt>;
+  dispose(): void;
 }
 
 export interface TextPosition {
@@ -56,9 +84,11 @@ export interface SearchControllerOptions {
   sectionChars?: () => readonly number[] | null;
   /** Default 1000. */
   maxListed?: number;
+  /** Shared with another search of the same book. */
+  searcher?: BookSearcher;
 }
 
-const IDLE: SearchState = {
+export const IDLE: SearchState = {
   query: '',
   status: 'idle',
   groups: [],
@@ -70,9 +100,15 @@ const IDLE: SearchState = {
   progress: 0,
   failed: 0,
 };
-const TYPING_MS = 160;
-const PUBLISH_MS = 100;
-const MAX_LISTED = 1000;
+export const TYPING_MS = 160;
+export const PUBLISH_MS = 100;
+export const MAX_LISTED = 1000;
+
+export const matchOf = ({ locator, length }: SearchHit): SearchMatch => ({
+  sectionIndex: locator.sectionIndex,
+  charOffset: locator.charOffset,
+  length,
+});
 
 const before = (a: TextPosition, b: TextPosition) =>
   a.sectionIndex < b.sectionIndex ||
@@ -90,7 +126,24 @@ function firstFrom(matches: readonly SearchMatch[], at: TextPosition): number {
   return lo;
 }
 
-export class SearchController {
+/** Appends to the last group in place of a rebuild: only that row group renders again. */
+export function addToGroups(groups: SearchGroup[], hits: readonly SearchHit[]): void {
+  let grown: SearchHit[] | null = null; // matches of the last group, once they are a new array
+  for (const hit of hits) {
+    const group = groups[groups.length - 1];
+    const prev = group?.hits[group.hits.length - 1];
+    const same =
+      prev &&
+      prev.tocKey === hit.tocKey &&
+      // Without a table of contents each section is a group of its own.
+      (hit.tocKey !== null || prev.locator.sectionIndex === hit.locator.sectionIndex);
+    if (!group || !same) groups.push({ key: hit.id, chapter: hit.chapter, hits: (grown = []) });
+    else if (!grown) groups[groups.length - 1] = { ...group, hits: (grown = [...group.hits]) };
+    grown!.push(hit);
+  }
+}
+
+export class SearchController implements BookSearch {
   readonly #searcher: BookSearcher;
   readonly #options: SearchControllerOptions;
   readonly #maxListed: number;
@@ -116,7 +169,8 @@ export class SearchController {
   #given = 0;
 
   constructor(source: BookSource, options: SearchControllerOptions) {
-    this.#searcher = new BookSearcher(source, { sectionChars: options.sectionChars });
+    this.#searcher =
+      options.searcher ?? new BookSearcher(source, { sectionChars: options.sectionChars });
     this.#options = options;
     this.#maxListed = options.maxListed ?? MAX_LISTED;
   }
@@ -197,6 +251,8 @@ export class SearchController {
         .map(({ charOffset, length }) => ({ charOffset, length })),
     };
   };
+
+  paragraph = (hit: SearchHit): Promise<Excerpt> => this.#searcher.paragraph(matchOf(hit));
 
   dispose(): void {
     this.#stop();
@@ -313,24 +369,9 @@ export class SearchController {
     }
   }
 
-  /** Appends to the last group in place of a rebuild: only that row group renders again. */
   #append(hits: readonly SearchHit[]): void {
-    let grown: SearchHit[] | null = null; // matches of the last group, once they are a new array
-    for (const hit of hits) {
-      const group = this.#groups[this.#groups.length - 1];
-      const prev = group?.hits[group.hits.length - 1];
-      const same =
-        prev &&
-        prev.tocKey === hit.tocKey &&
-        // Without a table of contents each section is a group of its own.
-        (hit.tocKey !== null || prev.locator.sectionIndex === hit.locator.sectionIndex);
-      if (!group || !same)
-        this.#groups.push({ key: hit.id, chapter: hit.chapter, hits: (grown = []) });
-      else if (!grown)
-        this.#groups[this.#groups.length - 1] = { ...group, hits: (grown = [...group.hits]) };
-      grown!.push(hit);
-      this.#hits.push(hit);
-    }
+    addToGroups(this.#groups, hits);
+    for (const hit of hits) this.#hits.push(hit);
   }
 
   #resolveStep(): void {

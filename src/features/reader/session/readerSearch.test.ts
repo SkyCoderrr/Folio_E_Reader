@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { BookSource } from '../../../engine/book/BookSource';
 import type { SearchHit } from '../../../engine/search';
-import type { SearchController } from '../../search/searchController';
+import type { BookSearch } from '../../search/searchController';
 import { ReaderSearch } from './readerSearch';
 
 const page = (body: string) => new DOMParser().parseFromString(`<body>${body}</body>`, 'text/html');
@@ -40,7 +40,7 @@ function mount(index: number, body: string) {
 }
 
 let search: ReaderSearch;
-let controller: SearchController | null;
+let controller: BookSearch | null;
 let color: string;
 const opened = vi.fn<(hit: SearchHit) => void>();
 beforeEach(() => {

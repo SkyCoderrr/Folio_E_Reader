@@ -11,7 +11,7 @@ import {
 } from '../renderers/flow/sectionText';
 import { BLOCK_BREAK, charWidth, FoldBuilder, hiddenBreaks, type Folded } from './fold';
 
-const BLOCKS = new Set(
+export const BLOCKS = new Set(
   (
     'address article aside blockquote body caption center dd details dialog div dl dt fieldset ' +
     'figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section summary ' +
@@ -19,7 +19,15 @@ const BLOCKS = new Set(
   ).split(' '),
 );
 /** Counted by charOffset but not shown on the reading line. */
-const UNREAD = new Set(['rt', 'rp', 'title', 'desc', 'metadata', 'annotation', 'annotation-xml']);
+export const UNREAD = new Set([
+  'rt',
+  'rp',
+  'title',
+  'desc',
+  'metadata',
+  'annotation',
+  'annotation-xml',
+]);
 const ELEMENT = 1;
 const TEXT = 3;
 
@@ -197,9 +205,11 @@ function clip(
   return { text: kept.join(''), cut: true };
 }
 
-export function excerptOf(index: SectionIndex, m: RawMatch): Excerpt {
+/** Nothing from the raw offset `limit` on is quoted. */
+export function excerptOf(index: SectionIndex, m: RawMatch, limit = Infinity): Excerpt {
   const end = m.start + m.length;
-  const [from, to] = blockAround(index, m);
+  const [from, stop] = blockAround(index, m);
+  const to = Math.max(end, Math.min(stop, limit));
   // A few hundred raw characters are always enough for one excerpt; paragraphs can be huge.
   const before = clip(
     readingText(index, Math.max(from, m.start - 600), m.start).trimStart(),
@@ -214,6 +224,23 @@ export function excerptOf(index: SectionIndex, m: RawMatch): Excerpt {
   return {
     before: before.cut ? `…${before.text.trimStart()}` : before.text,
     match: readingText(index, m.start, end),
-    after: after.cut ? `${after.text.trimEnd()}…` : after.text,
+    after:
+      after.cut || readingText(index, to, Math.min(stop, to + 1200)).trim()
+        ? `${after.text.trimEnd()}…`
+        : after.text,
+  };
+}
+
+/** The whole paragraph around a match, cut off at `limit`. */
+export function paragraphOf(index: SectionIndex, m: RawMatch, limit = Infinity): Excerpt {
+  const end = m.start + m.length;
+  const [from, stop] = blockAround(index, m);
+  const to = Math.max(end, Math.min(stop, limit));
+  const goesOn = readingText(index, to, stop).trim() !== '';
+  const after = readingText(index, end, to).trimEnd();
+  return {
+    before: readingText(index, from, m.start).trimStart(),
+    match: readingText(index, m.start, end),
+    after: goesOn ? `${after}…` : after,
   };
 }
