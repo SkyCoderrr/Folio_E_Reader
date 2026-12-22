@@ -5,7 +5,7 @@ import { Button } from '../../ui/Button';
 import { Segmented } from '../../ui/Segmented';
 import { bookPercent } from '../toc/bookPercent';
 import type { SearchGroup, SearchState } from './searchController';
-import { count, emptyText, statusText } from './searchStatus';
+import { count, earlierLabel, emptyText, idleHint, statusText } from './searchStatus';
 import styles from './search.module.css';
 
 export type SearchScope = 'book' | 'earlier';
@@ -31,10 +31,6 @@ export interface SearchPanelProps {
   focusStamp?: number;
 }
 
-const SCOPES: { value: SearchScope; label: string }[] = [
-  { value: 'book', label: 'Whole book' },
-  { value: 'earlier', label: 'Before this page' },
-];
 const PAGE_ROWS = 120;
 /** The groups cut to `max` matches; untouched groups keep their identity (memo). */
 function firstRows(groups: readonly SearchGroup[], max: number): readonly SearchGroup[] {
@@ -189,7 +185,10 @@ export function SearchPanel({
               label="Search in"
               fill
               value={scoped ? 'earlier' : 'book'}
-              options={SCOPES}
+              options={[
+                { value: 'book', label: 'Whole book' },
+                { value: 'earlier', label: earlierLabel(state) },
+              ]}
               onChange={onScopeChange}
             />
           </div>
@@ -238,11 +237,7 @@ export function SearchPanel({
         {status === 'idle' && (
           <div className={styles.empty}>
             <p className={styles.emptyTitle}>Find a word or phrase</p>
-            <p>
-              {scoped
-                ? 'Only what comes before this page is searched.'
-                : 'Capital letters and accents make no difference.'}
-            </p>
+            <p>{idleHint(state)}</p>
           </div>
         )}
         {empty && (

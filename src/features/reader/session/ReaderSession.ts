@@ -635,8 +635,8 @@ export class ReaderSession {
       this.#history.arrived(locator, before);
     } else if (reason === 'scroll') {
       this.#history.scrolled(locator);
-      this.#search.moved(this.#hitOnPage);
     }
+    this.#search.moved(reason, this.#hitOnPage);
     this.#publishHistory();
     this.#end.relocated(locator.progress >= 1);
     this.#scheduleMarks();
@@ -678,7 +678,7 @@ export class ReaderSession {
   navigate = (target: GoToTarget): void => {
     if (!this.#ready || !this.#renderer) return;
     this.#stopMotion();
-    this.#search.cancelStep();
+    this.#search.leave();
     this.#history.begin(this.#renderer.getLocator());
     this.#travel(this.#renderer.goTo(target), 'progress' in target && isBookEnd(target));
   };
@@ -722,7 +722,7 @@ export class ReaderSession {
     const renderer = this.#renderer;
     if (!this.#ready || !renderer) return;
     this.#scroller?.stop();
-    this.#search.cancelStep();
+    this.#search.leave();
     this.#history.begin(renderer.getLocator());
     this.#travel(renderer.goToSectionEdge(index, at), true);
   }
@@ -760,7 +760,7 @@ export class ReaderSession {
   goToPassage = (target: GoToTarget): void => {
     if ('href' in target) this.navigate(target);
     else {
-      this.#search.cancelStep();
+      this.#search.leave();
       this.#goToText({ locator: target }, false);
     }
     this.focusText();
@@ -805,7 +805,7 @@ export class ReaderSession {
   stepHistory = (direction: 'back' | 'forward'): void => {
     if (!this.#ready || !this.#renderer) return;
     this.#stopMotion();
-    this.#search.cancelStep();
+    this.#search.leave();
     const to = this.#history.step(direction, this.#renderer.getLocator());
     if (to) this.#travel(this.#renderer.goTo(to), isBookEnd(to));
   };

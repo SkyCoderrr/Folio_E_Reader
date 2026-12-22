@@ -52,6 +52,8 @@ export interface SearchState {
     nothing: boolean;
     /** It is where the selected words stand that are looked for. */
     selected: boolean;
+    /** It is where the page shown starts, so it can be called "this page". */
+    here: boolean;
   };
 }
 

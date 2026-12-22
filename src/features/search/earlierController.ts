@@ -1,9 +1,14 @@
 /**
  * State of the search panel when it looks for earlier mentions: the same query, but only in what
- * comes before one place in the book. That place is fixed when the search starts and stays the same
- * however the page moves or is laid out, so nothing that comes later is ever read, counted or named.
+ * comes before one place in the book, and nothing that comes later is ever read, counted or named.
  *
- * Its matches are numbered from the latest one backwards. The list has the first appearance on top,
+ * That place is where the page shown starts. It is taken again, also when it is further back,
+ * whenever words are typed, the reader goes elsewhere or the search is opened again; only reading
+ * on beside the open panel leaves the list as it is. Two searches keep their place instead: the one
+ * for selected words, and the one whose match the reader has gone to see. The panel names the place
+ * whenever it is not that of the page (`here`).
+ *
+ * The matches are held from the latest one backwards. The list has the first appearance on top,
  * then the latest one and what lies between, newest first; stepping goes down that list.
  */
 import {
@@ -42,6 +47,12 @@ export interface EarlierOptions {
 const isBefore = (a: TextPoint, b: TextPoint) =>
   a.sectionIndex < b.sectionIndex ||
   (a.sectionIndex === b.sectionIndex && a.charOffset < b.charOffset);
+const isSame = (a: TextPoint, b: TextPoint) =>
+  a.sectionIndex === b.sectionIndex && a.charOffset === b.charOffset;
+/** Not `push(...more)`: a single file can have more matches than a call takes arguments. */
+function append<T>(to: T[], more: readonly T[]): void {
+  for (const item of more) to.push(item);
+}
 const sameMatch = (a: SearchMatch, b: SearchMatch) =>
   a.sectionIndex === b.sectionIndex && a.charOffset === b.charOffset && a.length === b.length;
 
@@ -49,10 +60,17 @@ export class EarlierController implements BookSearch {
   readonly #searcher: BookSearcher;
   readonly #options: EarlierOptions;
   readonly #listeners = new Set<() => void>();
-  #state: SearchState = { ...IDLE, earlier: { before: null, nothing: false, selected: false } };
+  #state: SearchState = { ...IDLE, earlier: { before: null, nothing: false, selected: false, here: true } };
   /** Where the running or finished search stops. */
   #before: TextPoint | null = null;
   #selected = false;
+  /** It is where the page shown starts. */
+  #here = true;
+  /**
+   * The reader has left the place for a match of this search: still 'at' the match, or reading 'on'
+   * from there. Null: they never did, or went elsewhere since.
+   */
+  #away: 'at' | 'on' | null = null;
   #nothing = false;
   /** From the latest one backwards, without a gap. */
   #back: SearchMatch[] = [];
@@ -89,29 +107,83 @@ export class EarlierController implements BookSearch {
   search(query: string, before?: TextPoint): void {
     this.#before = before ?? this.#options.position();
     this.#selected = before !== undefined;
+    this.#here = !this.#selected;
+    this.#away = null;
     this.#clear();
     this.#set({ ...IDLE, query });
     this.#start(query, 0);
   }
 
-  /** Other words. They are looked for up to the page shown, if that is further on by now. */
+  /**
+   * Other words are looked for up to the page shown, or up to the same place as the last ones while
+   * the reader looks at a match of those.
+   */
   setQuery = (query: string): void => {
     const needle = foldQuery(query);
     if (needle && needle === this.#searched) {
       this.#set({ query }); // only case, accents or spaces changed: same matches
+      this.refresh();
       return;
     }
-    const here = this.#options.position();
-    if (here && (!this.#before || isBefore(this.#before, here))) this.#before = here;
     this.#selected = false;
+    if (this.#away !== 'at') {
+      this.#away = null;
+      this.#takePage();
+    }
     this.#start(query, TYPING_MS);
   };
+
+  /** The search is opened again, or the reader has gone elsewhere: up to the page shown by now. */
+  refresh(): void {
+    if (this.#selected || this.#away || !this.#takePage()) return;
+    if (this.#state.status === 'idle' || this.#state.status === 'short') this.#set({});
+    else this.#start(this.#state.query, 0);
+  }
+
+  /** The reader leaves for a place that is no match of this search. */
+  leave(): void {
+    this.cancelStep();
+    this.#away = null;
+  }
+
+  /** The page shown has changed, or what is known of the book. */
+  moved(visible: (hit: SearchHit) => boolean): void {
+    const page = this.#options.position();
+    const before = this.#before;
+    if (!page || !before) return;
+    const { active } = this.#state;
+    if (!isBefore(page, before)) this.#away = null; // back at the place, or past it
+    else if (this.#away === 'at' && !(active && visible(active))) this.#away = 'on';
+    this.#here = !this.#selected && isSame(page, before);
+    const { earlier } = this.#state;
+    if (earlier?.here !== this.#here || earlier.before !== this.#progress()) this.#set({});
+  }
+
+  /** Takes the start of the page shown as the place. False when it is that already. */
+  #takePage(): boolean {
+    const page = this.#options.position();
+    if (!page) return false;
+    const before = this.#before;
+    this.#before = page;
+    this.#here = true;
+    if (before && isSame(before, page)) return false;
+    // What stands after the new place goes at once, not when the first new match arrives.
+    if (before && isBefore(page, before)) {
+      this.#stop();
+      this.#clear();
+      const { query, status } = this.#state;
+      this.#set({ ...IDLE, query, status });
+    }
+    return true;
+  }
 
   /** The text was divided anew: the old place means nothing in it. Waits for `resume`. */
   suspend(query: string): void {
     this.#stop();
     this.#before = null;
     this.#selected = false;
+    this.#here = true;
+    this.#away = null;
     this.#clear();
     this.#set({ ...IDLE, query, status: foldQuery(query) ? 'searching' : 'idle' });
   }
@@ -140,6 +212,7 @@ export class EarlierController implements BookSearch {
 
   open = (hit: SearchHit): void => {
     this.cancelStep();
+    this.#away = 'at';
     this.#set({ active: hit, activeIndex: this.#indexOf(hit) });
     this.#options.open(hit);
   };
@@ -210,7 +283,7 @@ export class EarlierController implements BookSearch {
         if (signal.aborted) return;
         this.#head = batch.matches;
         this.#first = first;
-      } else this.#back.push(...batch.matches.reverse());
+      } else append(this.#back, batch.matches.reverse());
       await this.#fill(signal);
       if (signal.aborted) return;
       if (this.#back.length + this.#head.length && performance.now() - published > PUBLISH_MS) {
@@ -220,7 +293,7 @@ export class EarlierController implements BookSearch {
     }
     if (signal.aborted) return;
     // Both ends have met: now the first one is known for certain, and what follows it can be listed.
-    this.#back.push(...this.#head.reverse());
+    append(this.#back, this.#head.reverse());
     this.#head = [];
     this.#nothing = !text && !unread.size;
     if (!this.#first) {
@@ -249,11 +322,12 @@ export class EarlierController implements BookSearch {
     // The first one stands on top and is not listed again; it is the last of #back only at the end.
     const last = this.#back.at(-1);
     const end = this.#first && last && sameMatch(last, matchOf(this.#first)) ? -1 : undefined;
-    const next = this.#back.slice(1, end).slice(this.#rest.length, this.#room);
+    const to = Math.min(this.#back.length + (end ?? 0), 1 + this.#room);
+    const next = this.#back.slice(1 + this.#rest.length, to);
     if (!next.length) return;
     const hits = await this.#describe(next, signal);
     if (signal?.aborted) return;
-    this.#rest.push(...hits);
+    append(this.#rest, hits);
     addToGroups(this.#groups, hits);
   }
 
@@ -365,15 +439,18 @@ export class EarlierController implements BookSearch {
     this.#abort = null;
     this.cancelStep();
   }
+  #progress(): number | null {
+    return this.#before && (this.#options.progressAt?.(this.#before) ?? null);
+  }
   #set(patch: Partial<SearchState>): void {
-    const at = this.#before;
     this.#state = {
       ...this.#state,
       ...patch,
       earlier: {
-        before: at && (this.#options.progressAt?.(at) ?? null),
+        before: this.#progress(),
         nothing: this.#nothing,
         selected: this.#selected,
+        here: this.#here,
       },
     };
     this.#listeners.forEach((fn) => fn());

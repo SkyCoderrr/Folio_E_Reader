@@ -42,14 +42,16 @@ function mount(index: number, body: string) {
 let search: ReaderSearch;
 let controller: BookSearch | null;
 let color: string;
+let page0: { sectionIndex: number; charOffset: number } | null;
 const opened = vi.fn<(hit: SearchHit) => void>();
 beforeEach(() => {
   controller = null;
   color = 'red';
+  page0 = null;
   opened.mockClear();
   search = new ReaderSearch({
     open: opened,
-    position: () => null,
+    position: () => page0,
     sectionChars: () => null,
     colors: () => ({ current: color, others: color, underline: color }),
     changed: (c) => (controller = c),
@@ -133,9 +135,9 @@ it('a picked match stays marked alone until Escape, or until it is read past', a
   expect(search.dismissMark(() => false)).toBe(false); // nobody saw it: Escape is not used up
   expect(first.current()).toEqual([]);
   pick();
-  search.moved(() => true);
+  search.moved('scroll', () => true);
   expect(first.current()).toEqual(['fox']);
-  search.moved(() => false);
+  search.moved('scroll', () => false);
   expect(first.current()).toEqual([]);
 });
 
@@ -178,4 +180,28 @@ it('changes between the whole book and what comes before a place, with the words
   search.setScope('book');
   await done();
   expect(controller!.getState()).toMatchObject({ query: 'fox', count: 3 });
+});
+
+it('before this page: made again when the tab opens or the reader goes elsewhere, not for a hidden one', async () => {
+  const count = () => controller!.getState().count;
+  const go = (charOffset: number) => {
+    page0 = { sectionIndex: 1, charOffset };
+    search.leave();
+    search.moved('goto', () => false);
+  };
+  go(8);
+  search.show(true);
+  await find('fox');
+  search.setScope('earlier');
+  await done();
+  expect(count()).toBe(3);
+  go(0); // with the panel open
+  await done();
+  expect(count()).toBe(2);
+  search.show(false);
+  go(8);
+  expect(controller!.getState()).toMatchObject({ status: 'done', count: 2 });
+  search.show(true);
+  await done();
+  expect(count()).toBe(3);
 });

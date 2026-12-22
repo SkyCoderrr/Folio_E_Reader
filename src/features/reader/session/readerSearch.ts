@@ -10,7 +10,7 @@
  *  - 'none': the search was closed.
  */
 import type { BookSource } from '../../../engine/book/BookSource';
-import type { LoadEvent } from '../../../engine/renderers/Renderer';
+import type { LoadEvent, RelocateReason } from '../../../engine/renderers/Renderer';
 import { BookSearcher, clearSearchHits, paintSearchHits, type MarkColors, type SearchHit, type TextPoint } from '../../../engine/search';
 import { EarlierController } from '../../search/earlierController';
 import { SearchController, type BookSearch, type TextPosition } from '../../search/searchController';
@@ -99,8 +99,11 @@ export class ReaderSearch {
 
   /** The Search tab is on screen (or not): the marks come and go with it. */
   show(on: boolean): void {
-    if (on) this.#ensure();
-    else this.cancelStep();
+    if (on) {
+      this.#ensure();
+      // Now, before the sidebar changes how the page is laid out.
+      this.#earlier?.refresh();
+    } else this.cancelStep();
     this.#paintAs(on ? 'all' : 'none');
   }
 
@@ -115,6 +118,12 @@ export class ReaderSearch {
     this.#controller?.cancelStep();
   }
 
+  /** The reader goes to a place that is no match of the search. */
+  leave(): void {
+    this.cancelStep();
+    this.#made.earlier?.leave();
+  }
+
   /** Escape: takes away the mark left by keepCurrent. False when there was none to be seen. */
   dismissMark(visible: (hit: SearchHit) => boolean): boolean {
     const hit = this.#shown === 'current' && this.#controller?.getState().active;
@@ -123,10 +132,21 @@ export class ReaderSearch {
     return visible(hit);
   }
 
-  /** The reader moved: a match left marked has done its job once it is out of sight. */
-  moved(visible: (hit: SearchHit) => boolean): void {
-    const hit = this.#shown === 'current' && this.#controller?.getState().active;
-    if (hit && !visible(hit)) this.#paintAs('none');
+  /**
+   * The view has moved. Read on by hand, a match left marked has done its job once it is out of
+   * sight; gone elsewhere, an open search before "this page" is made for the new one.
+   */
+  moved(reason: RelocateReason | 'measured', visible: (hit: SearchHit) => boolean): void {
+    if (reason === 'scroll') {
+      const hit = this.#shown === 'current' && this.#controller?.getState().active;
+      if (hit && !visible(hit)) this.#paintAs('none');
+    } else if (reason !== 'goto' && reason !== 'measured') return;
+    this.#made.earlier?.moved(visible);
+    if (reason === 'goto' && this.#shown === 'all') this.#earlier?.refresh();
+  }
+  /** The search for earlier mentions, while it is the one in use. */
+  get #earlier(): EarlierController | undefined {
+    return this.#scope === 'earlier' ? this.#made.earlier : undefined;
   }
 
   /** Every renderer 'load' event: marks belong to the document. */
