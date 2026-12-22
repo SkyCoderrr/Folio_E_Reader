@@ -3,7 +3,7 @@
  * the open book and the Notes screen. A change is always made from the row the last write returned
  * (contract/commands.md: a change made from an older one is refused, never merged).
  */
-import type { Annotation, AnnotationAddArgs, AnnotationPatch, AnnotationsListResult } from '@contract/types';
+import type { Annotation, AnnotationAddArgs, AnnotationColor, AnnotationPatch, AnnotationsListResult } from '@contract/types';
 import { toast } from 'sonner';
 import {
   annotationAdd,
@@ -21,6 +21,8 @@ export type NoteChange =
 const rows = new Map<string, Annotation>();
 const listeners = new Set<(change: NoteChange) => void>();
 let queue: Promise<unknown> = Promise.resolve();
+/** The colour used last: the one a new highlight gets. Until one is used, that of the newest one. */
+let lastColor: AnnotationColor | null = null;
 
 /** After every write before it, whether that worked or not. */
 function enqueue<T>(write: () => Promise<T>): Promise<T> {
@@ -33,6 +35,10 @@ function tell(change: NoteChange): void {
   else rows.delete(change.row.id);
   listeners.forEach((fn) => fn(change));
 }
+/** In the order of the text (contract/commands.md, annotations_list). */
+export const inOrder = ({ anchor: a, id: x }: Annotation, { anchor: b, id: y }: Annotation): number =>
+  a.sectionIndex - b.sectionIndex || a.startChar - b.startChar || a.endChar - b.endChar || Number(x) - Number(y);
+
 const add = async (args: AnnotationAddArgs, was?: string): Promise<Annotation> => {
   const row = await annotationAdd(args);
   tell({ kind: 'put', row, ...(was ? { was } : {}) });
@@ -49,11 +55,17 @@ export const noteStore = {
     enqueue(async () => {
       const result = await annotationsList(bookId);
       for (const row of result.annotations) rows.set(row.id, row);
+      lastColor ??= result.annotations.reduce<Annotation | null>((a, b) => (a && a.createdAt > b.createdAt ? a : b), null)?.color ?? null;
       return result;
     }),
-  add: (args: AnnotationAddArgs): Promise<Annotation> => enqueue(() => add(args)),
-  update: (id: string, patch: AnnotationPatch): Promise<Annotation> =>
-    enqueue(async () => {
+  color: (): AnnotationColor => lastColor ?? 'amber',
+  add: (args: AnnotationAddArgs): Promise<Annotation> => {
+    lastColor = args.color;
+    return enqueue(() => add(args));
+  },
+  update: (id: string, patch: AnnotationPatch): Promise<Annotation> => {
+    if (patch.color) lastColor = patch.color;
+    return enqueue(async () => {
       const write = async (row: Annotation) => {
         const changed = await annotationUpdate(row, patch);
         tell({ kind: 'put', row: changed });
@@ -73,7 +85,8 @@ export const noteStore = {
         if ('note' in patch && now.note !== mine.note) throw error;
         return write(now);
       }
-    }),
+    });
+  },
   remove: (row: Annotation): Promise<void> =>
     enqueue(async () => {
       try {
@@ -88,9 +101,15 @@ export const noteStore = {
     enqueue(() => add({ bookId, anchor, quote, prefix, suffix, color, note, createdAt }, id)),
   /** Once the writes so far are done. */
   settled: (): Promise<void> => enqueue(async () => undefined),
+  /** Tests. */
+  reset: (): void => {
+    rows.clear();
+    listeners.clear();
+    lastColor = null;
+  },
 };
 
-const failed = (what: string, id: string) => (error: unknown) => {
+export const failed = (what: string, id: string) => (error: unknown) => {
   console.warn('[notes]', error);
   toast.error(what, { id });
 };

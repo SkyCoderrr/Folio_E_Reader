@@ -27,8 +27,8 @@ export interface BookmarkRowData {
   createdAt: string;
 }
 
-export type SidebarTabId = 'contents' | 'bookmarks' | 'search';
-const TAB_LABELS: Record<SidebarTabId, string> = { contents: 'Contents', bookmarks: 'Bookmarks', search: 'Search' };
+export type SidebarTabId = 'contents' | 'bookmarks' | 'notes' | 'search';
+const TAB_LABELS: Record<SidebarTabId, string> = { contents: 'Contents', bookmarks: 'Bookmarks', notes: 'Notes', search: 'Search' };
 
 export interface TocSidebarProps {
   open: boolean;
@@ -38,6 +38,8 @@ export interface TocSidebarProps {
   onTabChange: (tab: SidebarTabId, byKey?: boolean) => void;
   /** The Search tab's panel; it scrolls its own list. Without it there is no such tab. */
   search?: ReactNode;
+  /** The Notes tab's panel, on the same terms. */
+  notes?: ReactNode;
   toc: TocItem[];
   /** t24u: entry spans (chapter keys) and the reader's one current-chapter reading (#14). */
   spans: readonly TocSpan[];
@@ -78,7 +80,7 @@ export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
   const { open, tab, focusStamp = 0 } = p;
   const root = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const tabs = (Object.keys(TAB_LABELS) as SidebarTabId[]).filter((t) => t !== 'search' || p.search !== undefined);
+  const tabs = (Object.keys(TAB_LABELS) as SidebarTabId[]).filter((t) => (t !== 'search' && t !== 'notes') || p[t] !== undefined);
   useEffect(() => {
     if (!focusStamp) return;
     const el = root.current;
@@ -125,7 +127,7 @@ export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
       </div>
       <div
         ref={body}
-        className={tab === 'search' ? styles.searchBody : styles.body}
+        className={tab === 'search' || tab === 'notes' ? styles.searchBody : styles.body}
         role="tabpanel"
         id={`toc-panel-${tab}`}
         aria-labelledby={`toc-tab-${tab}`}
@@ -135,7 +137,7 @@ export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
         ) : tab === 'bookmarks' ? (
           <Bookmarks {...p} />
         ) : (
-          p.search
+          p[tab]
         )}
       </div>
     </aside>

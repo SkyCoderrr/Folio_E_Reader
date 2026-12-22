@@ -11,6 +11,8 @@ export interface ReaderMenuActions extends SelectionActions {
   onAppearance: () => void;
 }
 export interface ReaderMenuInfo extends SelectionInfo {
+  /** Entries for the highlight that was clicked, where no text is selected. */
+  highlightItems?: (context: ReaderContext) => MenuEntry[];
   /** The page already has a bookmark: the entry removes it. */
   bookmarked?: boolean;
   /** Shown beside the entries (current keybindings). */
@@ -27,6 +29,7 @@ export function readerMenuItems(
 ): MenuEntry[] {
   const keys = info.shortcuts ?? {};
   const items = selectionItems(ctx, act, info);
+  if (!ctx.selection) items.push(...(info.highlightItems?.(ctx) ?? []));
   const { image, link } = ctx;
   if (image) items.push({ label: 'View picture', onSelect: () => act.onViewImage(image) });
   if (link && EXTERNAL.test(link))

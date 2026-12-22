@@ -44,6 +44,8 @@ export interface BookInteractionHandlers {
   /** A link out of the book, or one that leads nowhere (ExternalLinkDialog tells them apart). */
   onExternalLink(url: string): void;
   onImage(image: ViewerImage): void;
+  /** A click on anything else in the text; true when something there answered it (a highlight). */
+  onText?(sectionIndex: number, x: number, y: number): boolean;
   /** `place`: what the menu belongs to; close it when that moves. */
   onContext(context: ReaderContext, place: Place): void;
 }
@@ -154,6 +156,7 @@ export function attachBookInteractions(
     const target = e.target as Element;
     const a = target.closest?.('a[href], area[href]');
     if (a) clickLink(e, a);
+    else if (e.detail > 0 && e !== resent && on.onText?.(index, e.clientX, e.clientY)) take(e);
     else clickPicture(e, target);
   });
   listen('dblclick', (e) => {

@@ -1,0 +1,110 @@
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import { Copy, Ellipsis, NotebookPen, Trash2 } from 'lucide-react';
+import type { Annotation } from '@contract/types';
+import { overlays, useOverlay } from '../../state/overlayStore';
+import { IconButton } from '../../ui/IconButton';
+import { useBookMove } from '../reader-parts/place';
+import type { Strip } from '../reader/session/readerNotes';
+import { useFocusReturn } from '../reader/useFocusReturn';
+import { placeBeside, type Spot } from './beside';
+import { ColorDots } from './ColorDots';
+import styles from './notes.module.css';
+
+/** Clear of the title bar, which comes down from the top edge, and of the edges. */
+const TOP_PX = 48;
+const EDGE_PX = 8;
+
+export interface MarkStripProps {
+  strip: Strip;
+  /** The highlight it was opened for; null: selected text. */
+  row: Annotation | null;
+  surface: RefObject<HTMLElement | null>;
+  focusHome: () => HTMLElement | null;
+  onPick(color: Annotation['color']): void;
+  onNote(): void;
+  onCopy(): void;
+  onRemove(): void;
+  onMore(at: { x: number; y: number }): void;
+  onClose(): void;
+}
+
+/**
+ * The bar at selected text or at a highlight. It takes no focus: the text stays selected and the
+ * reading keys keep working. Tab goes to it, the arrows move along it.
+ */
+export function MarkStrip({ strip, row, surface, focusHome, onPick, onNote, onCopy, onRemove, onMore, onClose }: MarkStripProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = useState<Spot | null>(null);
+  useFocusReturn(ref, focusHome);
+  useBookMove(strip.place, onClose);
+  useOverlay('reader.mark-strip', 'panel', true, onClose);
+  useEffect(() => overlays.subscribe(() => overlays.covering() && onClose()), [onClose]);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const page = surface.current?.getBoundingClientRect();
+    if (!el || !page) return;
+    setSpot(
+      placeBeside(strip.lines, { width: el.offsetWidth, height: el.offsetHeight }, {
+        left: page.left + EDGE_PX,
+        top: page.top + TOP_PX,
+        right: page.right - EDGE_PX,
+        bottom: page.bottom - EDGE_PX,
+      }),
+    );
+  }, [strip, surface, row?.note]);
+
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const buttons = [...e.currentTarget.querySelectorAll('button')];
+    const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const to = { ArrowRight: at + 1, ArrowLeft: at - 1, Home: 0, End: buttons.length - 1 }[e.key];
+    if (to === undefined || at < 0) return;
+    e.preventDefault();
+    buttons[(to + buttons.length) % buttons.length]!.focus();
+  };
+  const note = row?.note;
+  return (
+    <div
+      ref={ref}
+      className={styles.strip}
+      role="toolbar"
+      aria-label={row ? 'Highlight' : 'Selected text'}
+      data-tab-first=""
+      data-side={spot?.side}
+      style={spot ? { left: spot.left, top: spot.top } : { left: 0, top: 0, visibility: 'hidden' }}
+      onKeyDown={onKeyDown}
+      // The text keeps the focus, and with it the look of selected text.
+      onMouseDown={(e) => e.preventDefault()}
+    >
+      <div className={styles.stripBar}>
+        <ColorDots label="Highlight colour" value={row?.color ?? null} onPick={onPick} />
+        <span className={styles.divider} />
+        <IconButton label={note ? 'Edit note' : 'Add note'} action="annotation.note" onClick={onNote}>
+          <NotebookPen size={18} strokeWidth={1.5} aria-hidden />
+        </IconButton>
+        <IconButton label="Copy" shortcut={row ? undefined : 'Ctrl+C'} onClick={onCopy}>
+          <Copy size={18} strokeWidth={1.5} aria-hidden />
+        </IconButton>
+        {row && (
+          <IconButton label={note ? 'Remove highlight and note' : 'Remove highlight'} onClick={onRemove}>
+            <Trash2 size={18} strokeWidth={1.5} aria-hidden />
+          </IconButton>
+        )}
+        <IconButton
+          label="More"
+          aria-haspopup="menu"
+          onClick={(e) => {
+            const box = e.currentTarget.getBoundingClientRect();
+            onMore({ x: box.left, y: box.bottom + 4 });
+          }}
+        >
+          <Ellipsis size={18} strokeWidth={1.5} aria-hidden />
+        </IconButton>
+      </div>
+      {note && (
+        <p className={styles.stripNote} dir="auto" onClick={onNote}>
+          {note}
+        </p>
+      )}
+    </div>
+  );
+}

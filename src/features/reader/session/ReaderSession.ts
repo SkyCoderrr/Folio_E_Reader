@@ -12,6 +12,7 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
 import type { ActionId, Bookmark, BookOpenResult, BookRecord, EpubSectionChars, ErrorCode, Locator, Settings, TxtManifest, TxtPrefsPatch } from '@contract/types';
 import { toast } from 'sonner';
+import { noteMarks } from '../../../engine/annotations/colors';
 import { epubSource } from '../../../engine/book/epubSource';
 import { txtSource, createTxtLocatorBridge } from '../../../engine/book/txtSource';
 import type { BookSource, TocItem } from '../../../engine/book/BookSource';
@@ -51,6 +52,8 @@ import {
   type TocReading,
   type TocSpan,
 } from '../../toc/tocModel';
+import { noteEditor } from '../../notes/noteEditor';
+import { takeNoteVisit } from '../../notes/noteVisit';
 import { ReferenceShelf } from '../../passages/reference';
 import { TWO_PAGES_TURN } from '../../settings/layoutCopy';
 import { ChapterMemory, type ChapterReadApi } from '../../toc/chapterMemory';
@@ -63,6 +66,7 @@ import { closedHistories, JumpHistory, type JumpHistoryView } from './jumpHistor
 import { placeOnNewPages } from './newPages';
 import { openFailureCopy } from './openFailure';
 import { chapterAt, locatorAt, positionAt, progressOf } from './places';
+import { ReaderNotes } from './readerNotes';
 import { ReaderSearch, type SearchScope } from './readerSearch';
 import { isCjk, screenChars } from './screens';
 import { settleWithin } from './settle';
@@ -74,7 +78,7 @@ export interface Mark {
   left: number;
   top: number;
 }
-export type SidebarTab = 'contents' | 'bookmarks' | 'search';
+export type SidebarTab = 'contents' | 'bookmarks' | 'notes' | 'search';
 
 export interface ReaderState {
   title: string;
@@ -160,6 +164,8 @@ export class ReaderSession {
   readonly book: BookRecord;
   /** The passage kept beside the page. */
   readonly reference = new ReferenceShelf(() => this.openReference());
+  /** Highlights and notes. */
+  readonly notes: ReaderNotes;
   #cb: ReaderSessionCallbacks;
   #openedData?: BookOpenResult;
   #host: HTMLElement;
@@ -241,6 +247,23 @@ export class ReaderSession {
       colors: () => searchMarks(useSettings.getState().effectiveStyle.colors),
       progressAt: (at) => this.placeOf(at).progress,
       changed: (search) => this.#set({ search }),
+    });
+    const bridge = createLocatorBridge(0);
+    this.notes = new ReaderNotes(book.id, host, {
+      look: () => {
+        const { colors } = useSettings.getState().effectiveStyle;
+        return { marks: noteMarks(colors), ink: colors.text };
+      },
+      describe: (at) => {
+        const known = this.placeOf(at).progress;
+        const progress = known ?? progressOf(this.#weights(), { ...at, progress: 0 });
+        return { chapter: chapterAt(this.#state, { ...at, progress }), progress, sure: known !== null };
+      },
+      cfi: (index, range) => {
+        const cfi = book.format === 'epub' ? bridge.cfiFromRange?.(index, range) : null;
+        return cfi && cfi.length <= 4096 ? cfi : null;
+      },
+      shows: (at) => this.showsPassage(at),
     });
     this.#tracker.configure(stats.enabled, stats.idleTimeoutSec * 1000);
     this.#tracker.visibility(false);
@@ -327,6 +350,8 @@ export class ReaderSession {
     this.#stops = [];
     this.#search.dispose();
     this.reference.dispose();
+    this.notes.dispose();
+    void noteEditor.leave(this.book.id);
     this.#teardownRenderer();
     this.#source?.destroy();
     this.#listeners.clear();
@@ -372,6 +397,7 @@ export class ReaderSession {
       this.#savePosition().then(() => (placeSaved = true), note),
       flushSettings().catch(notifySettingsError),
       this.#tracker.flush().catch(note),
+      noteEditor.leave(this.book.id), // says itself what fails, and keeps it
       this.#bookmarksWritten(), // what fails, or takes longer, is reported by the write itself
     ]);
     if (!placeSaved) {
@@ -407,6 +433,7 @@ export class ReaderSession {
     this.#persistence = new PositionPersistence(this.book.id, undefined, this.#notify);
     this.#memory.start();
     this.#stops.push(this.#memory.subscribe(() => this.#set({ readKeys: this.#memory.getSnapshot() })));
+    void this.notes.load();
     const opened = this.#openedData ?? await invoke('book_open', { bookId: this.book.id });
     if (this.#disposed) return;
     const seed = opened.statsSeed;
@@ -443,6 +470,17 @@ export class ReaderSession {
     if (measurement) void this.#measure(measurement.source, measurement.cached)
       .catch((e) => console.warn('[reader] EPUB measurement', e));
     this.#applyTxtIfDirty();
+    void this.#visitNote();
+  }
+
+  /** The book was opened for one of its highlights: a jump, so Back leads to where the reader was. */
+  async #visitNote(): Promise<void> {
+    const id = takeNoteVisit(this.book.id);
+    if (!id) return;
+    const at = await this.notes.whenPlaced(id);
+    if (this.#disposed) return;
+    if (at) this.#goToPlace(at);
+    else toast('This passage can’t be found in the text as it is now. Its note is in the Notes tab.', { id: 'place' });
   }
 
   /** Refine progress in place: the bridge reads the new weights without remounting or navigating. */
@@ -458,6 +496,7 @@ export class ReaderSession {
     this.#history.rescale((at) => progressOf(weights, at));
     if (this.#ready && this.#renderer) this.#relocated(this.#renderer.getLocator(), 'measured');
     this.#tick();
+    this.notes.refresh();
     void invoke('book_set_section_chars', { bookId: this.book.id, metrics })
       .catch((e) => console.warn('[reader] save EPUB measurements', e));
   }
@@ -466,6 +505,7 @@ export class ReaderSession {
   #useSource(source: BookSource, manifest: TxtManifest | null): void {
     this.#search.useSource(source);
     this.reference.useSource(source);
+    this.notes.useSource(source);
     this.#source?.destroy();
     this.#source = source;
     this.#manifest = manifest;
@@ -513,6 +553,7 @@ export class ReaderSession {
       renderer.on('load', (event) => {
         this.#scheduleMarks();
         this.#search.loaded(event);
+        this.notes.loaded(event);
         this.#cb.onSection?.(event, source);
       }),
       renderer.on('pastEnd', () => this.#end.asked() && this.showEnd()),
@@ -539,6 +580,7 @@ export class ReaderSession {
     );
     this.#ready = true;
     this.#search.mounted();
+    this.notes.mounted();
     this.#set({ ready: true, effectivePages: renderer.getEffectivePagesPerView() });
     this.#visibility();
     this.#scheduleMarks();
@@ -548,6 +590,7 @@ export class ReaderSession {
 
   #teardownRenderer(): void {
     this.#ready = false;
+    this.notes.unmounted();
     this.#trip = null;
     this.#auto?.stop();
     this.#auto = null;
@@ -834,14 +877,23 @@ export class ReaderSession {
     this.#closeFloatingSidebar();
   };
 
+  #goToPlace(locator: Locator): void {
+    this.#search.leave();
+    this.#goToText({ locator }, false);
+  }
   /** The place of the passage kept beside the page. */
   goToPassage = (target: GoToTarget): void => {
     if ('href' in target) this.navigate(target);
-    else {
-      this.#search.leave();
-      this.#goToText({ locator: target }, false);
-    }
+    else this.#goToPlace(target);
     this.focusText();
+  };
+  /** A row of the Notes tab. One without a place in the text leads nowhere. */
+  openNote = (id: string): void => {
+    const at = this.notes.locatorOf(id);
+    this.notes.setOpened(id);
+    if (!at) return;
+    this.#goToPlace(at);
+    this.#closeFloatingSidebar();
   };
   /** Whether a passage can be read on the page shown, so that there is nothing to go to. */
   showsPassage = (target: GoToTarget): boolean =>
@@ -1335,6 +1387,12 @@ export class ReaderSession {
       case 'bookmark.toggle':
         this.toggleBookmark();
         break;
+      case 'annotation.highlight':
+        void this.notes.highlight();
+        break;
+      case 'annotation.note':
+        void this.notes.write();
+        break;
       case 'layout.toggleFlow':
         this.#toggleFlow();
         break;
@@ -1597,6 +1655,7 @@ export class ReaderSession {
     ) {
       this.#applyStyle();
       this.#search.paint(); // the accent marks the matches
+      this.notes.paint();
     }
     const renderer = this.#renderer;
     if (!this.#ready || !renderer) return; // a mount reads the latest values itself

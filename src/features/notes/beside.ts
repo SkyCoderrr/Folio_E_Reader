@@ -1,0 +1,56 @@
+/** Where something small goes that belongs to a passage and must not cover it. */
+
+/** A rectangle in the app window. */
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+export interface Spot {
+  left: number;
+  top: number;
+  side: 'above' | 'below' | 'right' | 'left';
+}
+
+const GAP_PX = 10;
+/** Between the thing and a line of the passage, at the least. */
+const AIR_PX = 4;
+const clamp = (v: number, min: number, max: number) => Math.max(min, Math.min(max, v));
+
+/**
+ * Above the first line of the passage, else below the last, else beside it. Null when there is no
+ * room anywhere (a whole page is selected). `lines` are its lines on screen, in reading order; with
+ * two pages they can stand in two columns.
+ */
+export function placeBeside(
+  lines: readonly Box[],
+  { width, height }: { width: number; height: number },
+  area: Box,
+): Spot | null {
+  const first = lines[0];
+  const last = lines.at(-1);
+  if (!first || !last) return null;
+  const centred = (line: Box) =>
+    clamp((line.left + line.right - width) / 2, area.left, area.right - width);
+  const level = clamp(last.bottom - height, area.top, area.bottom - height);
+  const spots: Spot[] = [
+    { side: 'above', left: centred(first), top: first.top - GAP_PX - height },
+    { side: 'below', left: centred(last), top: last.bottom + GAP_PX },
+    { side: 'right', left: Math.max(...lines.map((l) => l.right)) + GAP_PX, top: level },
+    { side: 'left', left: Math.min(...lines.map((l) => l.left)) - GAP_PX - width, top: level },
+  ];
+  const fits = ({ left, top }: Spot) =>
+    left >= area.left &&
+    top >= area.top &&
+    left + width <= area.right &&
+    top + height <= area.bottom &&
+    lines.every(
+      (l) =>
+        left + width + AIR_PX <= l.left ||
+        left - AIR_PX >= l.right ||
+        top + height + AIR_PX <= l.top ||
+        top - AIR_PX >= l.bottom,
+    );
+  return spots.find(fits) ?? null;
+}

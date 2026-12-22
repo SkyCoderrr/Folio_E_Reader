@@ -1,0 +1,115 @@
+import { useMemo, useRef, useSyncExternalStore } from 'react';
+import { Ellipsis } from 'lucide-react';
+import type { Annotation } from '@contract/types';
+import { Button } from '../../ui/Button';
+import { Menu } from '../../ui/Menu';
+import { useShortcut } from '../../ui/useShortcut';
+import { copyNotes, exportNotes } from '../notes/exportNotes';
+import { NoteFilterBar, NoteList, type NoteGroup } from '../notes/NoteList';
+import { countRows, filterNotes, isFiltered, NO_FILTER } from '../notes/noteText';
+import styles from '../notes/notes.module.css';
+import type { ReaderSession } from './session/ReaderSession';
+
+/** By chapter, in the order of the text; what has no place in it comes last. */
+function groupsOf(rows: readonly Annotation[], lost: ReadonlySet<string>): NoteGroup[] {
+  const groups: (NoteGroup & { rows: Annotation[] })[] = [];
+  for (const row of rows) {
+    if (lost.has(row.id)) continue;
+    const title = row.anchor.chapterTitle ?? 'Before the first chapter';
+    const last = groups.at(-1);
+    if (last?.title === title) last.rows.push(row);
+    else groups.push({ key: row.id, title, rows: [row] });
+  }
+  const away = rows.filter((r) => lost.has(r.id));
+  if (away.length)
+    groups.push({
+      key: 'lost',
+      title: 'Can’t be placed in the text now',
+      hint: 'The text was divided or decoded in another way since. They return to their places when it is found again.',
+      lost: true,
+      rows: away,
+    });
+  return groups;
+}
+
+/** The sidebar's Notes tab. */
+export function NotesTab({ session }: { session: ReaderSession }) {
+  const { status, rows, lost, filter, opened } = useSyncExternalStore(session.notes.subscribe, session.notes.getState);
+  const field = useRef<HTMLInputElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  const highlightKey = useShortcut('annotation.highlight');
+  const found = useMemo(() => filterNotes(rows, filter), [rows, filter]);
+  const groups = useMemo(() => groupsOf(found, lost), [found, lost]);
+  const { setFilter } = session.notes;
+
+  if (status === 'error')
+    return (
+      <div className={styles.empty} role="alert">
+        <p className={styles.emptyTitle}>Your highlights could not be read</p>
+        <p>They have not been changed.</p>
+        <Button onClick={() => void session.notes.load()}>Try again</Button>
+      </div>
+    );
+  if (status === 'loading') return null;
+  if (!rows.length)
+    return (
+      <div className={styles.empty}>
+        <p className={styles.emptyTitle}>No highlights yet</p>
+        <p>
+          Select text in the book and choose a colour
+          {highlightKey ? `, or press ${highlightKey}` : ''}. Notes are kept with highlights.
+        </p>
+      </div>
+    );
+  const narrowed = isFiltered(filter);
+  const book = { book: session.credits(), rows: found };
+  const these = narrowed ? ` these ${found.length.toLocaleString()}` : '';
+  return (
+    <section ref={panel} className={styles.panel} aria-label="Highlights and notes">
+      <NoteFilterBar
+        filter={filter}
+        onChange={setFilter}
+        field={field}
+        onDown={() => panel.current?.querySelector<HTMLElement>('[data-note-row]')?.focus()}
+        onEscape={() => session.closeSidebar(true)}
+      >
+        <span className={styles.count} role="status">
+          {narrowed ? `${found.length.toLocaleString()} of ${rows.length.toLocaleString()}` : countRows(rows)}
+        </span>
+        {found.length > 0 && (
+          <Menu
+            trigger={
+              <button type="button" className={styles.icon} aria-label="Export and copy" title="Export and copy">
+                <Ellipsis size={16} strokeWidth={1.5} aria-hidden />
+              </button>
+            }
+            items={[
+              { label: `Export${these} as Markdown…`, onSelect: () => void exportNotes([book]) },
+              { label: narrowed ? `Copy${these}` : 'Copy all', onSelect: () => void copyNotes([book]) },
+            ]}
+          />
+        )}
+      </NoteFilterBar>
+      <NoteList
+        className={styles.list}
+        groups={groups}
+        current={opened}
+        onLeaveUp={() => field.current?.focus()}
+        onOpen={(row) => session.openNote(row.id)}
+        onEdit={(row, from) => {
+          const box = from.closest('li')!.getBoundingClientRect();
+          void session.notes.edit(row.id, [box]);
+        }}
+        onRemove={(row) => void session.notes.remove(row.id)}
+      >
+        {!found.length && (
+          <div className={styles.empty}>
+            <p className={styles.emptyTitle}>Nothing found</p>
+            <p>No highlight or note matches.</p>
+            <Button onClick={() => setFilter(NO_FILTER)}>Show all</Button>
+          </div>
+        )}
+      </NoteList>
+    </section>
+  );
+}
