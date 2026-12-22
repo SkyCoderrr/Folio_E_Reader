@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import type { AnnotationCount, BookRecord } from '@contract/types';
 import { annotationsCount } from '../../ipc/commands';
 import { Button, Dialog, DialogClose } from '../../ui/kit';
+import { copyDraft } from '../notes/copyDraft';
 import { exportNotes } from '../notes/exportNotes';
 import { failed, noteStore } from '../notes/noteStore';
+import { noteEditor } from '../notes/noteEditor';
 import { countNotes } from '../notes/noteText';
 import { bookNoun } from './libraryModel';
 import styles from './dialogs.module.css';
@@ -28,6 +30,7 @@ export function RemoveBooksDialog({
   const highlights = sum('highlights');
   const written = sum('notes');
   const ids = books.map((b) => b.id).join();
+  const [unsaved] = useState(() => !!noteEditor.unsaved(books.map((b) => b.id))?.text.trim());
   useEffect(() => {
     let disposed = false;
     annotationsCount(ids.split(',')).then(
@@ -98,6 +101,14 @@ export function RemoveBooksDialog({
           </Button>
         </div>
       ) : null}
+      {unsaved && (
+        <div className={styles.notes}>
+          <p>A note you wrote could not be saved yet. It goes with {one ? 'the book' : 'them'}.</p>
+          <Button variant="secondary" onClick={() => void copyDraft()}>
+            Copy note
+          </Button>
+        </div>
+      )}
     </Dialog>
   );
 }

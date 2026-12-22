@@ -87,3 +87,12 @@ it('lets a short last chapter start at the top once it is measured', async () =>
   expect(layout.startY(2, 40)).toBeLessThanOrEqual(layout.totalHeight - 800);
   expect(layout.textEnd).toBeLessThan(layout.totalHeight);
 });
+it('says nothing of a chapter that was still loading when the book was closed', async () => {
+  let fail!: (e: Error) => void;
+  load.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+  const mounted = slots.ensureMounted(1);
+  slots.destroy();
+  fail(new Error('the source is gone'));
+  expect(await mounted).toBeNull();
+  expect(console.warn).not.toHaveBeenCalled();
+});

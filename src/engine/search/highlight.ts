@@ -27,6 +27,7 @@ export interface SearchPaint {
 export interface MarkColors {
   current: string;
   others: string;
+  /** The line under the current match, and the one over it. */
   underline: string;
   /** The text on the current match, and on the others. */
   ink: string;
@@ -63,7 +64,9 @@ export function searchMarks(theme: { background: string; text: string; accent: s
     const under = parseHex(mark)!;
     return toHex(readable(text, [under], 4.5, farthest(under)));
   };
-  return { current, others, underline: toHex(accent), ink: inkOn(current), othersInk: inkOn(others) };
+  const underFill = parseHex(current)!;
+  const line = readable(accent, [page, underFill], 3, farthest(underFill));
+  return { current, others, underline: toHex(line), ink: inkOn(current), othersInk: inkOn(others) };
 }
 
 interface HighlightWindow {
@@ -111,13 +114,14 @@ export function paintSearchHits(
   }
   const style = doc.createElementNS('http://www.w3.org/1999/xhtml', 'style');
   style.id = STYLE_ID;
-  // The colour of the text, also for links: it is the one the tints were made for. The underline
-  // marks the current match without relying on colour alone.
+  // The colour of the text, also for links: it is the one the tints were made for. The lines mark the
+  // current match without relying on colour alone. A line below is also how a highlight shows that it
+  // has a note (annotations/paint.ts), sometimes in nearly this colour: only a match has one above.
   const { others: faint, current: clear, underline, ink, othersInk } = paint.colors;
   style.textContent =
     `::highlight(${OTHERS}) { background-color: ${faint}; color: ${othersInk}; }\n` +
     `::highlight(${CURRENT}) { background-color: ${clear}; color: ${ink}; ` +
-    `text-decoration: underline 2px ${underline}; }`;
+    `text-decoration: underline overline 2px ${underline}; }`;
   // First in <head>: the renderers keep their own style elements last.
   (doc.head ?? doc.documentElement).prepend(style);
   return true;

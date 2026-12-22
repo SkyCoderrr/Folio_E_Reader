@@ -309,6 +309,8 @@ describe('paintSearchHits', () => {
     paintSearchHits(document, { current: { charOffset: 2, length: 7 }, colors });
     expect(text()).toEqual([['folio-search-current', ['e two t']]]);
     expect(document.querySelectorAll('#er-search')).toHaveLength(1);
+    // The line above is what the note of a highlight never has.
+    expect(document.querySelector('#er-search')!.textContent).toMatch(/current\) \{[^}]*underline overline/);
     clearSearchHits(document);
     expect(highlights.size).toBe(0);
     expect(document.querySelector('#er-search')).toBeNull();

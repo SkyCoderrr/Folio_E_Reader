@@ -86,7 +86,7 @@ let hooks: Partial<ReaderNotesHooks>;
 const open = async (...list: Annotation[]) => {
   rows = list;
   notes = new ReaderNotes('b'.repeat(32), surface, {
-    look: () => ({ marks: {} as never, ink: 'black' }),
+    colors: () => ({}) as never,
     describe: ({ sectionIndex }) => ({
       chapter: `Chapter ${sectionIndex}`,
       progress: sectionIndex / 2,
@@ -298,6 +298,22 @@ describe('highlights in a text that changes', () => {
     mount(1, ONE);
     expect(lastPaint(1)).toBeUndefined();
   });
+  it('are put in their new places in one go, however many there are', async () => {
+    const body = `<p>${Array.from({ length: 300 }, (_, i) => `word${i}.`).join(' ')}</p>`;
+    await open(...Array.from({ length: 300 }, (_, i) => marked(String(i + 1), 0, body, `word${i}.`)));
+    notes.useSource(source('txt', TWO, body));
+    mount(1, body);
+    notes.mounted();
+    painted.length = 0;
+    const told = vi.fn();
+    notes.subscribe(told);
+    await checked();
+    expect(ipc.annotationUpdate).toHaveBeenCalledTimes(300);
+    expect(notes.getState().rows.every((row) => row.anchor.sectionIndex === 1)).toBe(true);
+    expect(lastPaint(1)).toHaveLength(300);
+    expect(painted.length).toBeLessThan(4);
+    expect(told.mock.calls.length).toBeLessThan(6);
+  });
   it('are looked for before a book that was opened for one goes there', async () => {
     await open(marked('1', 0, ONE, 'He laughed.'));
     notes.useSource(source('txt', TWO, ONE));
@@ -442,6 +458,42 @@ describe('highlighting selected text', () => {
     await notes.write();
     expect(noteEditor.get()).toMatchObject({ row: { quote: 'cold day' } });
   });
+  describe('when the selected text is out of sight', () => {
+    let doc: Document;
+    const away = async (match: ReturnType<ReaderNotesHooks['match']>) => {
+      hooks = { match: () => match };
+      notes.dispose();
+      await open();
+      notes.useSource(source('epub', ONE));
+      notes.mounted();
+      doc = mount(0, ONE);
+      select(doc, 'It was');
+      const { prototype } = (doc.defaultView as unknown as { Range: typeof Range }).Range;
+      const line = (top: number) => [{ left: 10, top, right: 60, bottom: top + 20 }] as unknown as DOMRectList;
+      prototype.getClientRects = function (this: Range) {
+        return line(this.toString() === 'It was' ? -5000 : 100);
+      };
+    };
+    const cold = { sectionIndex: 0, charOffset: plain(ONE).indexOf('cold day'), length: 8 };
+    it('takes the match that is on the page, to colour it and to write about it', async () => {
+      await away(cold);
+      await notes.write();
+      expect(noteEditor.get()).toMatchObject({ quote: 'cold day' });
+      noteEditor.discard();
+      select(doc, 'It was');
+      await notes.highlight('green');
+      expect(notes.getState().rows).toMatchObject([{ quote: 'cold day' }]);
+    });
+    it('asks for a selection when there is no match either', async () => {
+      await away(null);
+      await notes.highlight('green');
+      await notes.write();
+      expect(ipc.annotationAdd).not.toHaveBeenCalled();
+      expect(noteEditor.get()).toBeNull();
+      expect(toast).toHaveBeenCalledTimes(2);
+      expect(toast).toHaveBeenCalledWith(expect.stringContaining('Select some text first'), expect.anything());
+    });
+  });
   it('leaves out of the quotation what a style hides', async () => {
     const body = '<p>Visible <span style="display:none">INVISIBLE </span>words\nhere.</p>';
     const doc = mount(0, body);
@@ -503,6 +555,40 @@ describe('highlighting selected text', () => {
     expect(notes.getState().strip).toBeNull();
     await vi.advanceTimersByTimeAsync(300);
     expect(notes.getState().strip).not.toBeNull();
+  });
+  it('stays with the note that is being written when it is asked for one again', async () => {
+    const doc = mount(0, ONE);
+    select(doc, 'It was');
+    await notes.highlight('green');
+    select(doc, 'bright cold');
+    await notes.write();
+    noteEditor.edit({ text: 'for the second' });
+    const { id } = noteEditor.get()!;
+    await notes.write(); // the focus is in the text
+    expect(noteEditor.get()).toMatchObject({ id, focus: 1 });
+    const card = document.body.appendChild(document.createElement('aside'));
+    card.dataset.noteCard = '';
+    const field = card.appendChild(document.createElement('textarea'));
+    field.focus();
+    select(doc, 'He laughed.');
+    await notes.write(); // it is in the note, and something is still selected
+    expect(noteEditor.get()).toMatchObject({ id, text: 'for the second' });
+    expect(ipc.annotationAdd).toHaveBeenCalledOnce();
+    // Saved, it is the highlight that was made last.
+    card.remove();
+    doc.getSelection()!.removeAllRanges();
+    await noteEditor.save();
+    await notes.write();
+    expect(noteEditor.get()).toMatchObject({ row: { note: 'for the second' } });
+  });
+  it('writes about the highlight made after a note was opened, not on that note', async () => {
+    const doc = mount(0, ONE);
+    select(doc, 'It was');
+    await notes.write();
+    select(doc, 'bright cold');
+    await notes.highlight('green');
+    await notes.write();
+    expect(noteEditor.get()).toMatchObject({ row: { quote: 'bright cold' } });
   });
   it('draws the passage a note is being written for, and nothing is saved yet', async () => {
     const doc = mount(0, ONE);

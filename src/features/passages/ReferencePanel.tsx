@@ -21,6 +21,7 @@ import { noteFontSize } from '../reader-parts/noteType';
 import type { ReaderSession } from '../reader/session/ReaderSession';
 import { useFocusReturn } from '../reader/useFocusReturn';
 import { bookPercent } from '../toc/bookPercent';
+import { clearOf, useNoteCard } from './clearOfNote';
 import { openingScroll } from './openingScroll';
 import type { Reference } from './reference';
 import { CARD_EDGE_PX, sideRoom } from './sideRoom';
@@ -89,6 +90,7 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
   useEffect(() => {
     if (beside && open) setOpen(false);
   }, [beside, open, setOpen]);
+  const note = useNoteCard();
   const inBar = surface.width > 0 && room.for === 'nothing';
   useEffect(() => setInBar(inBar), [inBar, setInBar]);
 
@@ -97,6 +99,13 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
     return room.for === 'tab' ? (
       <Tab right={surface.right} focusHome={focusHome} onOpen={session.openReference} />
     ) : null;
+  const over = {
+    right: surface.right + CARD_EDGE_PX,
+    width: Math.min(360, surface.width - 2 * CARD_EDGE_PX),
+  };
+  const right = window.innerWidth - over.right;
+  const clear =
+    note.box && clearOf(note.box, { left: right - over.width, right }, window.innerHeight);
   return (
     <Card
       key={id}
@@ -108,11 +117,10 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
       style={
         beside
           ? { right: surface.right + room.right, width: room.width }
-          : {
-              right: surface.right + CARD_EDGE_PX,
-              width: Math.min(360, surface.width - 2 * CARD_EDGE_PX),
-            }
+          : { ...over, ...(clear && { top: clear.top, maxHeight: `min(60%, ${clear.maxHeight}px)` }) }
       }
+      noteId={note.id}
+      clear={clear !== null}
       onFold={fold}
       focusHome={focusHome}
     />
@@ -159,6 +167,8 @@ function Card({
   floating,
   takesFocus,
   style,
+  noteId,
+  clear,
   onFold,
   focusHome,
 }: {
@@ -168,6 +178,9 @@ function Card({
   floating: boolean;
   takesFocus: boolean;
   style: CSSProperties;
+  /** The note that is being written, and whether the card has a place beside it. */
+  noteId: number | null;
+  clear: boolean;
   onFold: () => void;
   focusHome: () => HTMLElement | null;
 }) {
@@ -175,6 +188,8 @@ function Card({
   const body = useRef<HTMLDivElement>(null);
   const bodyRef = useScrollEdges(body);
   const reading = useSettings((s) => s.effectiveStyle);
+  // Where there is no room for both, the one opened last is on top.
+  const [noteBefore] = useState(noteId);
   useFocusReturn(card, focusHome);
   // A mention deep in a long paragraph: that line is what was kept, so the card opens at it, with
   // whole lines before it.
@@ -237,6 +252,7 @@ function Card({
       ref={card}
       className={styles.card}
       data-floating={floating || undefined}
+      data-raised={(floating && !clear && noteId !== null && noteId === noteBefore) || undefined}
       data-tab-first=""
       style={style}
       aria-label="Reference"

@@ -171,7 +171,7 @@ export function themeTokens(background: string, text: string, accent: string): T
   const close = fill(CLOSE, [s0], strong);
   const notes = Object.entries(noteMarks({ background, text })).flatMap(([name, { fill: tint, line }]) => [
     [`--note-${name}`, tint],
-    [`--note-${name}-line`, toHex(readable(parseHex(line)!, [...rows, parseHex(tint)!], MARK, strong))],
+    [`--note-${name}-line`, toHex(readable(parseHex(line)!, [...rows, ...pressed, ...selected, parseHex(tint)!], MARK, strong))],
   ]);
   const away = (c: { fill: Rgb; ink: Rgb }, t: number) => mix(c.fill, c.ink === WHITE ? BLACK : WHITE, t);
 

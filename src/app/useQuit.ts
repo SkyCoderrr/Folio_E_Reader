@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { toast } from 'sonner';
-import { noteEditor } from '../features/notes/noteEditor';
+import { copyDraft } from '../features/notes/copyDraft';
+import { DRAFT_TOAST, noteEditor } from '../features/notes/noteEditor';
 import { noteStore } from '../features/notes/noteStore';
 import { settleWithin } from '../features/reader/session/settle';
 import { invoke } from '../ipc/commands';
@@ -14,7 +15,6 @@ const SEEN_MS = 1000;
  */
 const PLACE_MS = 1500;
 const NOTES_MS = 2500;
-const TOAST = 'note-draft';
 
 /** What would be lost if Folio ended now, and what to say of it. */
 interface Unsaved {
@@ -24,6 +24,8 @@ interface Unsaved {
   key: string;
   text: string;
   undone: boolean;
+  /** Words of a draft: its book may not be open, and then nothing else shows them. */
+  words: boolean;
 }
 function unsaved(): Unsaved | null {
   const draft = noteEditor.changed() ? noteEditor.get() : null;
@@ -38,7 +40,7 @@ function unsaved(): Unsaved | null {
         ? 'Your note could not be saved. Copy it, or close Folio again to quit without it.'
         : 'What you removed could not be restored. Try again, or close Folio again to quit without it.';
   const key = JSON.stringify([saving, draft && [draft.id, draft.text], undone]);
-  return { saving, key, text, undone: undone.length > 0 };
+  return { saving, key, text, undone: undone.length > 0, words: !!draft?.text.trim() };
 }
 
 /** Closing the app. `saveRef`: saves what the open book has to save. */
@@ -66,7 +68,7 @@ export function useQuit(
     if (quitting.current) return;
     quitting.current = true;
     const mine = ++turn.current;
-    const tell = ({ key, text, saving, undone }: Unsaved) => {
+    const tell = ({ key, text, saving, undone, words }: Unsaved) => {
       if (told.current?.key !== key) told.current = { key, at: performance.now() };
       const stay = () => {
         turn.current++;
@@ -74,11 +76,12 @@ export function useQuit(
       };
       // The message that offers this lies behind the new one.
       const again = undone ? { label: 'Try again', onClick: noteStore.undoAgain } : undefined;
+      const copy = words ? { label: 'Copy note', onClick: () => void copyDraft() } : undefined;
       // Every option is named: the message may take the place of one that had others.
       (saving ? toast : toast.error)(text, {
-        id: TOAST,
-        duration: saving ? Infinity : undefined,
-        action: saving ? { label: 'Stay open', onClick: stay } : again,
+        id: DRAFT_TOAST,
+        duration: saving ? Infinity : words ? 10_000 : undefined,
+        action: saving ? { label: 'Stay open', onClick: stay } : (again ?? copy),
       });
     };
     /** It was only slow: closing goes on when it is saved. */
@@ -90,7 +93,7 @@ export function useQuit(
         const left = unsaved();
         if (left?.saving) continue;
         if (left) return tell(left);
-        toast.dismiss(TOAST);
+        toast.dismiss(DRAFT_TOAST);
         return quit();
       }
     };

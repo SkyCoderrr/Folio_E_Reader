@@ -3,6 +3,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { BookRecord } from '@contract/types';
+import { noteEditor } from '../notes/noteEditor';
 import { noteRow } from '../notes/testRows';
 import { RemoveBooksDialog } from './RemoveBooksDialog';
 
@@ -80,4 +81,22 @@ it('exports those of the books to be removed, and removes nothing yet', async ()
   expect(body).not.toContain('Not this');
   expect(onRemove).not.toHaveBeenCalled();
   expect(button('Remove 2 books')).toBeTruthy();
+});
+it('says that a note goes too that could not be saved, and copies it', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+  ipc.annotationsCount.mockResolvedValue([]);
+  await noteEditor.open({ row: noteRow('3', { bookId: A }) });
+  await show(books.slice(0, 1));
+  expect(text()).not.toContain('could not be saved');
+  await act(async () => root.render(null));
+  noteEditor.edit({ text: 'Only here' });
+  await show(books.slice(1));
+  expect(text()).not.toContain('could not be saved');
+  await act(async () => root.render(null));
+  await show(books.slice(0, 1));
+  expect(text()).toContain('A note you wrote could not be saved yet. It goes with the book.');
+  await act(async () => button('Copy note')!.click());
+  expect(writeText).toHaveBeenCalledWith('Only here');
+  noteEditor.discard();
 });

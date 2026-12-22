@@ -28,14 +28,17 @@ export function Popover({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const openedByKeyboard = useRef(false);
   const finalFocus = useCallback(
-    (closeType: string) =>
-      closeFocus({
+    (closeType: string) => {
+      const byKeyboard = openedByKeyboard.current;
+      openedByKeyboard.current = false; // the next time it may be opened from elsewhere (`open`)
+      return closeFocus({
         closeType,
         popup: popup.current,
         trigger: triggerRef.current,
-        openedByKeyboard: openedByKeyboard.current,
+        openedByKeyboard: byKeyboard,
         home: focusHome,
-      }),
+      });
+    },
     [focusHome],
   );
   useOverlay(useId(), 'modal', open ?? inner);

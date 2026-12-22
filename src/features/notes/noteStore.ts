@@ -32,12 +32,16 @@ const became = new Map<string, string>();
 const livesOn = (was: string, id: string): void => {
   if (was !== id) became.set(was, id);
 };
-const listeners = new Set<(change: NoteChange) => void>();
+/** What one step of the queue changed, all at once. */
+type Listener = (changes: readonly NoteChange[]) => void;
+const listeners = new Set<Listener>();
 let queue: Promise<unknown> = Promise.resolve();
 /** Writes that are asked for and not done. */
 let writes = 0;
 /** The colour used last: the one a new highlight gets. Until one is used, that of the newest one. */
 let lastColor: AnnotationColor | null = null;
+/** So often there is news of a long row of writes. */
+const NEWS_MS = 250;
 
 /** After every write before it, whether that worked or not. */
 function enqueue<T>(write: () => Promise<T>): Promise<T> {
@@ -55,12 +59,18 @@ function enqueueWrite<T>(write: () => Promise<T>): Promise<T> {
     }
   });
 }
+const publish = (changes: readonly NoteChange[]): void => {
+  if (changes.length) listeners.forEach((fn) => fn(changes));
+};
+/** The news of a long row of writes (moveAll), until they are told together. */
+let held: NoteChange[] | null = null;
 function tell(change: NoteChange): void {
   if (change.kind === 'put') {
     rows.set(change.row.id, change.row);
     if (change.was !== undefined) livesOn(change.was, change.row.id);
   } else rows.delete(change.row.id);
-  listeners.forEach((fn) => fn(change));
+  if (held) held.push(change);
+  else publish([change]);
 }
 /** The highlight as it is now, also when it was removed and made again: it has another id then. */
 function current(id: string): Annotation | undefined {
@@ -206,7 +216,7 @@ export interface Joined {
 }
 
 export const noteStore = {
-  subscribe(fn: (change: NoteChange) => void): () => void {
+  subscribe(fn: Listener): () => void {
     listeners.add(fn);
     return () => void listeners.delete(fn);
   },
@@ -253,6 +263,43 @@ export const noteStore = {
     if (patch.color) lastColor = patch.color;
     return enqueueWrite(() => change(id, patch, turn));
   },
+  /**
+   * New places for many highlights at once: a book can have thousands, and everyone who shows them
+   * would draw all of them again for each. Written in one go, with news of them now and then.
+   * `when` as in update. Returns the ids of those that could not be written.
+   */
+  moveAll: (
+    moves: readonly { id: string; anchor: AnnotationAnchor }[],
+    when: (row: Annotation) => boolean,
+  ): Promise<ReadonlySet<string>> =>
+    enqueue(async () => {
+      const failed = new Set<string>();
+      const tellHeld = () => {
+        const news = held ?? [];
+        held = [];
+        publish(news);
+      };
+      let told = performance.now();
+      held = [];
+      try {
+        for (const { id, anchor } of moves) {
+          try {
+            await change(id, { anchor }, { when });
+          } catch (error) {
+            console.warn('[notes] place', error);
+            failed.add(id);
+          }
+          if (performance.now() - told < NEWS_MS) continue;
+          tellHeld();
+          await new Promise((r) => setTimeout(r)); // the reader comes first
+          told = performance.now();
+        }
+      } finally {
+        tellHeld();
+        held = null;
+      }
+      return failed;
+    }),
   /** What was removed. */
   remove: (row: Annotation): Promise<Annotation> => enqueueWrite(() => take(row)),
   /** Undo of a removal: the same highlight, with the day it was made. */

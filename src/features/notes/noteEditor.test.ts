@@ -14,7 +14,7 @@ const { store, toast } = vi.hoisted(() => {
       get: vi.fn(),
       subscribe: (fn: (change: unknown) => void) => listeners.push(fn),
     },
-    toast: { error: vi.fn() },
+    toast: { error: vi.fn(), dismiss: vi.fn() },
   };
 });
 vi.mock('./noteStore', async (original) => ({
@@ -23,7 +23,7 @@ vi.mock('./noteStore', async (original) => ({
   tellJoined: vi.fn(),
 }));
 vi.mock('sonner', () => ({ toast }));
-const tell = (change: unknown) => store.listeners.forEach((fn) => fn(change));
+const tell = (change: unknown) => store.listeners.forEach((fn) => fn([change]));
 const add = addArgs(noteRow('1'));
 const dbError = { code: 'DB_ERROR', message: '' };
 
@@ -179,4 +179,20 @@ describe('writing a note', () => {
     tell({ kind: 'gone', row: noteRow('1') });
     expect(noteEditor.get()).toBeNull();
   });
+});
+it('goes with its book when that is removed, with the message about it, and blocks no other', async () => {
+  store.add.mockRejectedValue(dbError);
+  await noteEditor.open({ add });
+  expect(noteEditor.unsaved([add.bookId])).toBeNull(); // nothing was typed
+  noteEditor.edit({ text: 'kept' });
+  await noteEditor.leave(add.bookId);
+  const { id } = toast.error.mock.lastCall![1] as { id: string };
+  expect(noteEditor.unsaved(['other'])).toBeNull();
+  expect(noteEditor.unsaved(['other', add.bookId])).toMatchObject({ text: 'kept' });
+  noteEditor.forget(['other']);
+  expect(noteEditor.get()).not.toBeNull();
+  noteEditor.forget(['other', add.bookId]);
+  expect(noteEditor.get()).toBeNull();
+  expect(toast.dismiss).toHaveBeenCalledExactlyOnceWith(id);
+  expect(await noteEditor.free()).toBe(true);
 });

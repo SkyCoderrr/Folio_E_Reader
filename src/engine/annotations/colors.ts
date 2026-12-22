@@ -13,6 +13,8 @@ import { contrast, farthest, luminance, parseHex, readable, toHex, type Rgb } fr
 export interface NoteMark {
   /** Behind the text. */
   fill: string;
+  /** The text on it: in the colour the reader chose, unless that cannot be read on any tint. */
+  ink: string;
   /** The line under a highlight that has a note: 3:1 on the page and on the fill. */
   line: string;
 }
@@ -39,7 +41,15 @@ const LINE_CONTRAST = 3 * 1.01;
 /** As far as a tint goes past the page, away from the text, on a page the text is hard to read on. */
 const FURTHEST = 0.3;
 const STEP = 0.005;
-/** Where nothing makes the text readable (grey on white), a tint may cost this much of its contrast. */
+/**
+ * No step of lightness can be seen from black: the tints of a darker page are made as for this one.
+ * The green, the darkest of them, has 1.25:1 to a black page then.
+ */
+const DARKEST = 0.105;
+/**
+ * Where nothing makes the text readable (grey on white), a tint may cost this much of its contrast,
+ * and the text on it is written stronger.
+ */
 const KEEP = 0.85;
 
 export function noteMarks(theme: { background: string; text: string }): NoteMarks {
@@ -47,7 +57,7 @@ export function noteMarks(theme: { background: string; text: string }): NoteMark
   const text = parseHex(theme.text);
   if (!page || !text) throw new Error('A reading theme has #RRGGBB colours');
   const dark = luminance(page) < luminance(text) || (luminance(page) === luminance(text) && luminance(page) < 0.18);
-  const base = lightness(page);
+  const base = dark ? Math.max(DARKEST, lightness(page)) : lightness(page);
   const mark = ([shift, chroma, hue]: Tint): NoteMark => {
     // Toward the page, and past it if need be, until the text is readable: the further, the more.
     const away = Math.sign(shift);
@@ -64,8 +74,12 @@ export function noteMarks(theme: { background: string; text: string }): NoteMark
     };
     const best = contrast(text, at(steps));
     const fill = reaching(best >= TEXT_CONTRAST ? TEXT_CONTRAST : best * KEEP);
-    const ink = fromLch(dark ? 0.72 : 0.5, LINE_CHROMA, hue);
-    return { fill: toHex(fill), line: toHex(readable(ink, [page, fill], LINE_CONTRAST, farthest(fill))) };
+    const line = fromLch(dark ? 0.72 : 0.5, LINE_CHROMA, hue);
+    return {
+      fill: toHex(fill),
+      ink: toHex(readable(text, [fill], 4.5, farthest(fill))),
+      line: toHex(readable(line, [page, fill], LINE_CONTRAST, farthest(fill))),
+    };
   };
   const tints = dark ? ON_DARK : ON_LIGHT;
   return {

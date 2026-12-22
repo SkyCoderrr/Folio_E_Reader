@@ -83,6 +83,9 @@ function Card({ draft, focusHome, lines, layout }: CardProps & { draft: NoteDraf
     el.focus({ preventScroll: true });
     el.setSelectionRange(el.value.length, el.value.length);
   }, []);
+  useEffect(() => {
+    if (draft.focus) field.current?.focus({ preventScroll: true });
+  }, [draft.focus]);
   const again = useRef<() => void>(() => undefined);
   useEffect(() => {
     again.current = () => {
@@ -137,6 +140,7 @@ function Card({ draft, focusHome, lines, layout }: CardProps & { draft: NoteDraf
       ref={card}
       className={styles.card}
       style={style}
+      data-note-card=""
       data-note-color={color}
       aria-label={isNew ? 'New note' : 'Note'}
       onKeyDown={onKeyDown}

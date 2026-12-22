@@ -42,18 +42,19 @@ function mount(index: number, body: string) {
 let search: ReaderSearch;
 let controller: BookSearch | null;
 let color: string;
+let ink: string;
 let page0: { sectionIndex: number; charOffset: number } | null;
 const opened = vi.fn<(hit: SearchHit) => void>();
 beforeEach(() => {
   controller = null;
-  color = 'red';
+  color = ink = 'red';
   page0 = null;
   opened.mockClear();
   search = new ReaderSearch({
     open: opened,
     position: () => page0,
     sectionChars: () => null,
-    colors: () => ({ current: color, others: color, underline: color, ink: color, othersInk: color }),
+    colors: () => ({ current: color, others: color, underline: color, ink, othersInk: ink }),
     changed: (c) => (controller = c),
   });
   search.useSource(bookOf('<p>a fox and a fox</p>', '<p>one fox</p>'));
@@ -106,6 +107,11 @@ it('paints a remounted section again, and an unchanged one only once', async () 
   color = 'blue';
   search.paint();
   expect(first.set.mock.calls.length).toBeGreaterThan(times);
+  const before = first.set.mock.calls.length;
+  ink = 'green'; // only the text of the theme has another colour
+  search.paint();
+  expect(first.set.mock.calls.length).toBeGreaterThan(before);
+  expect(first.event.doc.querySelector('#er-search')!.textContent).toContain('color: green');
   first.frame.remove();
   const again = mount(0, '<p>a fox and a fox</p>');
   search.loaded(again.event);
@@ -204,4 +210,19 @@ it('before this page: made again when the tab opens or the reader goes elsewhere
   search.show(true);
   await done();
   expect(count()).toBe(3);
+});
+it('steps from anywhere while the search is open or its match is marked, and not after that', async () => {
+  search.loaded(mount(0, '<p>a fox and a fox</p>').event);
+  expect(search.step(1)).toBe(false);
+  search.show(true);
+  expect(search.step(1)).toBe(false); // nothing is asked for
+  await find('fox');
+  expect(search.step(1)).toBe(true);
+  search.show(false);
+  search.keepCurrent();
+  expect(search.step(1)).toBe(true);
+  expect(controller!.getState().activeIndex).toBe(1);
+  search.dismissMark(() => true);
+  expect(search.step(1)).toBe(false);
+  expect(controller!.getState().activeIndex).toBe(1);
 });

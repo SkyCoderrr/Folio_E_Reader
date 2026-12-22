@@ -62,11 +62,13 @@ export function NotesScreen({
   }, []);
   useEffect(() => {
     let disposed = false;
-    const stop = noteStore.subscribe((change) =>
+    const stop = noteStore.subscribe((changes) =>
       setRows((now) => {
-        const at = now.findIndex((r) => r.id === change.row.id);
-        if (change.kind === 'gone') return at < 0 ? now : now.toSpliced(at, 1);
-        return at < 0 ? [...now, change.row] : now.with(at, change.row);
+        const next = new Map(now.map((row) => [row.id, row]));
+        for (const { kind, row } of changes)
+          if (kind === 'gone') next.delete(row.id);
+          else next.set(row.id, row);
+        return [...next.values()];
       }),
     );
     void noteStore.list(null).then(

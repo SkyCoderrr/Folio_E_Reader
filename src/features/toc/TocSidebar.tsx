@@ -100,6 +100,7 @@ export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
     <aside
       ref={root}
       className={styles.sidebar}
+      data-reader-sidebar=""
       data-open={open}
       data-animate={p.animate}
       data-mode={p.mode ?? 'overlay'}

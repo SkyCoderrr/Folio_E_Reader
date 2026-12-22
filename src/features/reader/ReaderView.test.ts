@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import txtExample from '../../../contract/examples/txt_prepare.json';
 import openExample from '../../../contract/examples/book_open.json';
 import type { Bookmark, BookRecord } from '@contract/types';
@@ -18,6 +18,8 @@ import { useLibrary } from '../../state/libraryStore';
 import { epubSource } from '../../engine/book/epubSource';
 import * as epubMeasurements from '../../engine/book/epubMeasurements';
 import { overlays } from '../../state/overlayStore';
+import { noteEditor } from '../notes/noteEditor';
+import { noteRow } from '../notes/testRows';
 import { closedHistories } from './session/jumpHistory';
 import { unsavedPlaces } from '../../engine/locator';
 
@@ -1213,7 +1215,8 @@ it('honours pauseOnBlur=false, but the pause bus still pauses', async () => {
 it('hides the status pill after 1.5 seconds and shows it again on speed change', async () => {
   controlledFrames();
   await open();
-  vi.useFakeTimers();
+  // Not the frames: jsdom would never give one again, and Base UI waits for one to set the focus.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
     await key('KeyS');
     expect(container.textContent).toContain('Auto-scroll');
@@ -2508,6 +2511,96 @@ it.each([
   await act(async () => (resolve(), void (await new Promise((r) => setTimeout(r, 200)))));
   expect(container.querySelectorAll('[data-hit]')).toHaveLength(3);
   expect(mocks.goTo).toHaveBeenCalledTimes(opened);
+});
+
+it('F3 goes on through the matches after one was clicked, wherever the focus is, but not under a dialog', async () => {
+  window.innerWidth = 480; // the panel closes over the match, which stays marked
+  bookWithText();
+  await open();
+  await key('F3', { key: 'F3' });
+  await key('KeyF', { ctrlKey: true });
+  await typeQuery('fox');
+  await act(async () => container.querySelectorAll<HTMLElement>('[data-hit]')[0]!.click());
+  expect(sidebar().getAttribute('data-open')).toBe('false');
+  const places = () => mocks.goTo.mock.calls.map(([to]) => (to as Locator).sectionIndex);
+  expect(places()).toEqual([0]);
+  await key('F3', { key: 'F3' });
+  await key('F3', { key: 'F3', shiftKey: true });
+  expect(places()).toEqual([0, 1, 0]);
+  await act(async () => overlays.open({ id: 'x', kind: 'modal' }));
+  await key('F3', { key: 'F3' });
+  expect(places()).toHaveLength(3);
+  await act(async () => overlays.close('x'));
+  await key('KeyF', { ctrlKey: true });
+  await act(async () => void field()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'F3', code: 'F3', bubbles: true, cancelable: true })));
+  expect(places()).toHaveLength(4); // one step, not one of the panel and one of the reader
+});
+
+describe('Escape leads back to where the keyboard was', () => {
+  const note = () => document.querySelector<HTMLTextAreaElement>('[data-note-card] textarea');
+  const at = (el: () => Element | null) =>
+    act(() => vi.waitFor(() => (expect(el()).not.toBeNull(), expect(document.activeElement).toBe(el()))));
+  const press = (el: Element, k: string) =>
+    act(async () => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k, bubbles: true, cancelable: true })));
+  const goTo = () => document.querySelector<HTMLInputElement>('#reader-goto');
+  beforeEach(async () => {
+    window.innerWidth = 1280;
+    bookWithText();
+    await open();
+    await relocate({ sectionIndex: 0, charOffset: 0, progress: 0.1 });
+    await act(async () => noteEditor.open({ row: noteRow('1', { bookId: openExample.result.book.id }) }));
+    await act(async () => noteEditor.edit({ text: 'half a thou' }));
+    await at(note);
+  });
+  afterEach(() => act(async () => noteEditor.discard()));
+
+  it('from Go to into the note, also after a jump; and into the search field', async () => {
+    await key('KeyG', { ctrlKey: true });
+    await at(goTo);
+    await press(goTo()!, 'Escape');
+    expect(goTo()).toBeNull();
+    await at(note);
+    await key('KeyG', { ctrlKey: true });
+    await at(goTo);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(goTo(), '60');
+      goTo()!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press(goTo()!, 'Enter');
+    expect(mocks.goTo).toHaveBeenCalledOnce();
+    await at(note);
+    await key('KeyF', { ctrlKey: true });
+    await key('KeyG', { ctrlKey: true });
+    await at(goTo);
+    await press(goTo()!, 'Escape');
+    await at(field);
+    await key('KeyG', { ctrlKey: true });
+    await at(goTo);
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(goTo(), '70');
+      goTo()!.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await press(goTo()!, 'Enter');
+    await at(() => container.querySelector('.reader-mount')); // it goes there to read
+  });
+  it('from the sidebar into the note, which stays as it is', async () => {
+    await key('KeyF', { ctrlKey: true });
+    await at(field);
+    await inField('Escape');
+    await at(note);
+    // The sidebar was there before the note: Escape is still for where the focus is.
+    await key('KeyF', { ctrlKey: true });
+    await act(async () => note()!.focus());
+    await act(async () => noteEditor.discard());
+    await act(async () => noteEditor.open({ row: noteRow('1', { bookId: openExample.result.book.id }) }));
+    await act(async () => noteEditor.edit({ text: 'other' }));
+    await key('KeyB', { ctrlKey: true });
+    expect(document.activeElement!.closest('[data-reader-sidebar]')).not.toBeNull();
+    await key('Escape');
+    expect(sidebar().getAttribute('data-open')).toBe('false');
+    expect(noteEditor.get()).toMatchObject({ text: 'other', asking: false });
+    await at(note);
+  });
 });
 
 it('Contents replaces the search in the sidebar and closes when asked for again; the sidebar button closes either', async () => {

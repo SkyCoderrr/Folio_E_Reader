@@ -345,7 +345,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
           timeLeft={estimates ?? NO_TIME_LEFT}
           chapterAt={session.chapterAtProgress}
           onSeek={session.goToProgress}
-          goto={{ open: gotoOpen, onOpenChange: session.setGoto, places }}
+          goto={{ open: gotoOpen, onOpenChange: session.setGoto, places, focusHome: session.gotoHome }}
           focusHome={focusHome}
           onEnd={session.showEnd}
         />
