@@ -1,4 +1,4 @@
-import { useContext, type MouseEvent, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { invoke } from '../ipc/commands';
 import { CaptionButtons } from './CaptionButtons';
 import { IconButton } from './IconButton';
@@ -36,6 +36,13 @@ interface Props {
 
 const warn = (e: unknown) => console.warn('window command failed', e);
 
+/** Focusable only until focus moves on: a click on the bar must not focus it, or the reader's stays up. */
+function focusOnce(el: HTMLElement) {
+  el.tabIndex = -1;
+  el.addEventListener('blur', () => el.removeAttribute('tabindex'), { once: true });
+  el.focus({ preventScroll: true });
+}
+
 /** Frameless title bar: drag region, slots, caption buttons (PRD 6.8). */
 export function TitleBar({
   title,
@@ -50,6 +57,18 @@ export function TitleBar({
   const fullscreen = windowState?.fullscreen ?? false;
   const fullscreenKey = useShortcut('fullscreen.toggle');
   const native = useContext(TitleBarModeContext) === 'native';
+
+  // Full screen swaps the window buttons, and the focused one goes with them. Focus then belongs to
+  // the text in the reader (unless Settings covers it), and to the bar anywhere else.
+  const bar = useRef<HTMLElement>(null);
+  const wasFullscreen = useRef(fullscreen);
+  useLayoutEffect(() => {
+    if (wasFullscreen.current === fullscreen) return;
+    wasFullscreen.current = fullscreen;
+    if (document.activeElement !== document.body) return;
+    document.querySelector<HTMLElement>('[data-reading-surface]')?.focus({ preventScroll: true });
+    if (document.activeElement === document.body && bar.current) focusOnce(bar.current);
+  }, [fullscreen]);
 
   const onMouseDown = (e: MouseEvent<HTMLElement>) => {
     // React bubbles events from portals (menus, popovers) through the component tree, so a press on a
@@ -72,6 +91,7 @@ export function TitleBar({
 
   return (
     <header
+      ref={bar}
       className={styles.bar}
       data-inactive={windowState?.focused === false || undefined}
       onMouseDown={onMouseDown}

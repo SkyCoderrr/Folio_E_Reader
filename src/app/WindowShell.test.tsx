@@ -152,6 +152,26 @@ it('draws no caption buttons under the native title bar, but still offers the wa
   expect(ipc.fullscreen).toBe(false);
 });
 
+it('never drops focus when full screen swaps the window buttons', async () => {
+  await mount();
+  host.querySelector<HTMLElement>('[aria-label="Maximize"]')!.focus();
+  await key('F11');
+  expect(document.activeElement).toBe(host.querySelector('header'));
+  const exit = [...host.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Exit full screen'))!;
+  exit.focus();
+  const surface = document.createElement('div');
+  surface.tabIndex = -1;
+  surface.dataset.readingSurface = '';
+  host.append(surface);
+  await act(async () => exit.click());
+  expect(document.activeElement).toBe(surface);
+  expect(host.querySelector('header')!.hasAttribute('tabindex')).toBe(false); // a click cannot focus it
+  // Focus anywhere else stays where it is.
+  field().focus();
+  await key('F11', field());
+  expect(document.activeElement).toBe(field());
+});
+
 it('never shows the browser page menu, except on text fields', async () => {
   await mount();
   const menu = (target: Element) => {
