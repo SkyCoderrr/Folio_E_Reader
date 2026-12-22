@@ -78,6 +78,31 @@ impl Library {
                 }
             });
         }
+        // Repairs left over from earlier runs. They can take minutes, so nothing waits for them.
+        {
+            let (db, access, closing) = (db.clone(), access.clone(), closing.clone());
+            let journal = journal.clone();
+            std::thread::spawn(move || {
+                if db.available().is_err() {
+                    return;
+                }
+                if let Err(e) = crate::library_folder::resume(&db, &access, &closing) {
+                    log::error!("folder move: {e}");
+                }
+                let Some(journal) = journal else { return };
+                let swept = access.with_books(&[], || {
+                    journal
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .reconcile_all(&db)
+                });
+                if let Err(e) =
+                    swept.and_then(|_| covers::refresh(&db, &access, &journal, &closing))
+                {
+                    log::error!("library upkeep: {e}");
+                }
+            });
+        }
         Self {
             db,
             access,
@@ -91,14 +116,15 @@ impl Library {
             journal,
         }
     }
-    /// The caller holds with_idle; a failed staging cleanup must not strand an old-root journal.
+    /// The caller holds with_idle. Files that cannot be cleaned up now, for example on an
+    /// unplugged drive, stay in the journal with their folder and do not block the change.
     pub fn prepare_folder_change(&self) -> Result<(), AppError> {
         self.startup.clone()?;
         if let Some(journal) = &self.journal {
             journal
                 .lock()
                 .map_err(crate::storage::io_error)?
-                .ensure_clean(&self.db)?;
+                .reconcile_all(&self.db)?;
         }
         Ok(())
     }
@@ -308,7 +334,7 @@ fn run_accepted_job(
 mod batch2_tests {
     use super::*;
     #[test]
-    fn closing_stops_between_items_without_scanning_unrelated_library_files() {
+    fn closing_stops_between_items() {
         let temp = tempfile::tempdir().unwrap();
         let profile = crate::profile::Profile::resolve(
             Some(temp.path().join("profile").into_os_string()),
@@ -322,7 +348,6 @@ mod batch2_tests {
             std::fs::write(&path, format!("book {n}")).unwrap();
             paths.push(path.to_string_lossy().into_owned());
         }
-        crate::profile::LIBRARY_SCANS.with(|count| count.set(0));
         let closing = AtomicBool::new(false);
         let seen = std::cell::Cell::new(0);
         run_job_until(
@@ -343,6 +368,5 @@ mod batch2_tests {
         );
         assert_eq!(seen.get(), 1);
         assert_eq!(db.list().unwrap().len(), 1);
-        crate::profile::LIBRARY_SCANS.with(|count| assert_eq!(count.get(), 0));
     }
 }

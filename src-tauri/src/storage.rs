@@ -109,6 +109,53 @@ pub fn atomic_write(path: &Path, value: &serde_json::Value) -> Result<(), AppErr
     fs::rename(temporary, path).map_err(io_error)?;
     Ok(())
 }
+/// Rename that never replaces an existing file. On Windows the call returns only after the
+/// new name is on disk, so the caller may delete another copy next.
+pub(crate) fn rename_new(source: &Path, target: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows::{
+            Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW},
+            core::PCWSTR,
+        };
+        let wide =
+            |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
+        let (source, target) = (wide(source), wide(target));
+        unsafe {
+            MoveFileExW(
+                PCWSTR(source.as_ptr()),
+                PCWSTR(target.as_ptr()),
+                MOVEFILE_WRITE_THROUGH,
+            )
+        }
+        .map_err(|error| std::io::Error::from_raw_os_error(error.code().0 & 0xffff))
+    }
+    #[cfg(not(windows))]
+    {
+        fs::hard_link(source, target)?;
+        fs::remove_file(source)
+    }
+}
+/// Whether the file holds exactly the bytes a book id was made from.
+pub(crate) fn holds_book(path: &Path, id: &str) -> std::io::Result<bool> {
+    let mut hash = blake3::Hasher::new();
+    hash.update_reader(fs::File::open(path)?)?;
+    Ok(hash.finalize().to_hex()[..32] == *id)
+}
+/// Frees a managed name without losing what is there: a hash-shaped name alone does not
+/// prove that Folio wrote the file.
+pub(crate) fn set_aside(path: &Path) -> std::io::Result<()> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let mut stamp = crate::db::now();
+    let mut spare = path.with_file_name(format!("{name}.bak-{stamp}"));
+    while spare.try_exists()? {
+        stamp += 1;
+        spare = path.with_file_name(format!("{name}.bak-{stamp}"));
+    }
+    log::warn!("{} set aside as {}", path.display(), spare.display());
+    fs::rename(path, spare)
+}
 pub fn quarantine(path: &Path) -> Result<(), AppError> {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

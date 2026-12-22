@@ -91,11 +91,12 @@ pub(super) fn get(c: &Connection, db: &Database, id: &str) -> Result<BookRecord,
 }
 // Filesystem inspection must never run under the SQLite connection mutex.
 fn inspect(db: &Database, mut book: BookRecord) -> BookRecord {
-    book.file_missing = db
-        .managed_path(std::path::Path::new(&book.file_path))
-        .is_err()
-        || !std::path::Path::new(&book.file_path).is_file()
-        || std::fs::File::open(&book.file_path).is_err();
+    let path = std::path::Path::new(&book.file_path);
+    // A copy shorter than the imported book lost its end. Opening it would silently show part
+    // of the book; reported as missing, importing the book again restores it.
+    book.file_missing = db.managed_path(path).is_err()
+        || !std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() >= book.file_size)
+        || std::fs::File::open(path).is_err();
     if book
         .cover_path
         .as_ref()
@@ -153,6 +154,51 @@ impl Database {
             tx.commit().map_err(db_error)?;
             Ok(result)
         }).map(|book| inspect(self, book))
+    }
+    /// EPUBs without a cover that this version of the cover search has not seen.
+    pub(crate) fn books_without_cover(&self, scan: i64) -> Result<Vec<String>, AppError> {
+        self.with(|c| {
+            c.prepare("SELECT id FROM books WHERE format='epub' AND cover_rel_path IS NULL AND coalesce(json_extract(meta_json,'$.coverScan'),0)<?1 ORDER BY added_at DESC")
+                .map_err(db_error)?
+                .query_map([scan], |r| r.get(0))
+                .map_err(db_error)?
+                .collect::<Result<_, _>>()
+                .map_err(db_error)
+        })
+    }
+    pub(crate) fn set_cover_scan(&self, id: &str, found: bool, scan: i64) -> Result<(), AppError> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE books SET cover_rel_path=?2, meta_json=json_set(meta_json,'$.coverScan',?3) WHERE id=?1",
+                params![id, found.then(|| format!("library/covers/{id}.jpg")), scan],
+            )
+            .map_err(db_error)?;
+            Ok(())
+        })
+    }
+    /// Every change of a TXT setting builds a new set of section files. Keeps the one in use;
+    /// the caller holds the book's file lock.
+    pub(crate) fn drop_old_txt_caches(&self, manifest: &TxtManifest) {
+        let Some(current) = manifest
+            .sections
+            .first()
+            .and_then(|s| std::path::Path::new(&s.path).parent())
+        else {
+            return;
+        };
+        let book = self.profile.cache.join("txt").join(&manifest.book_id);
+        if current.parent() != Some(book.as_path()) {
+            return;
+        }
+        for entry in std::fs::read_dir(&book).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path != current
+                && self.managed_path(&path).is_ok()
+                && let Err(e) = std::fs::remove_dir_all(&path)
+            {
+                log::warn!("old TXT cache {}: {e}", path.display());
+            }
+        }
     }
     pub fn remove(&self, ids: &[String]) -> Result<LibraryRemoveResult, AppError> {
         if ids.is_empty() || ids.len() > 10000 {
@@ -277,5 +323,48 @@ impl Database {
             tx.commit().map_err(db_error)?;
             Ok(BookOpenResult { book: current, locator, txt_prefs, epub_metrics, stats_seed })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_the_txt_cache_in_use_is_kept() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = crate::profile::Profile::resolve(
+            Some(temp.path().join("profile").into_os_string()),
+            || panic!(),
+        )
+        .unwrap();
+        let db = Database::open(profile.clone(), profile.root.join("library"));
+        let id = "a".repeat(32);
+        let book = profile.cache.join("txt").join(&id);
+        let other = profile.cache.join("txt").join("b".repeat(32)).join("one");
+        for dir in [&book.join("one"), &book.join("two"), &other] {
+            std::fs::create_dir_all(dir).unwrap();
+            std::fs::write(dir.join("s0001.html"), "x").unwrap();
+        }
+        let mut manifest = TxtManifest {
+            book_id: id,
+            encoding: TxtEncoding::Utf8,
+            detected_encoding: TxtEncoding::Utf8,
+            lang: "en".into(),
+            total_chars: 1,
+            sections: vec![],
+        };
+        db.drop_old_txt_caches(&manifest);
+        assert!(book.join("one").exists());
+        manifest.sections.push(TxtSection {
+            index: 0,
+            title: "x".into(),
+            path: book.join("two/s0001.html").to_string_lossy().into_owned(),
+            start_char: 0,
+            chars: 1,
+        });
+        db.drop_old_txt_caches(&manifest);
+        assert!(!book.join("one").exists());
+        assert!(book.join("two/s0001.html").exists());
+        assert!(other.exists());
     }
 }

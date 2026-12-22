@@ -23,19 +23,84 @@ fn database_insert_failure_cleans_published_copy_cover_and_staging() {
         .collect();
     assert!(files.is_empty(), "owned files were left behind");
 }
+fn names(folder: &Path) -> Vec<String> {
+    let mut names: Vec<_> = fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap())
+        .filter(|e| e.file_type().unwrap().is_file())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
 #[test]
-fn unowned_hash_named_destination_is_never_overwritten_or_deleted() {
+fn unowned_hash_named_files_are_set_aside_never_overwritten_or_deleted() {
     let (temp, db) = database();
     let source = temp.path().join("source.txt");
     fs::write(&source, "source").unwrap();
     let id = blake3::hash(b"source").to_hex()[..32].to_string();
     fs::create_dir(db.library_dir()).unwrap();
-    let target = db.library_dir().join(format!("{id}.txt"));
-    fs::write(&target, "unowned").unwrap();
-    assert!(import::pipeline::item(&db, &mut Journal::load(&db).unwrap(), &source).is_err());
-    assert_eq!(fs::read(target).unwrap(), b"unowned");
+    for name in [format!("{id}.txt"), format!(".{id}.txt.part")] {
+        fs::write(db.library_dir().join(name), "unowned").unwrap();
+    }
+    let book = add(&db, &source);
+    assert_eq!(fs::read(&book.file_path).unwrap(), b"source");
     assert_eq!(fs::read(source).unwrap(), b"source");
-    assert!(db.list().unwrap().is_empty());
+    let names = names(&db.library_dir());
+    assert_eq!(names.len(), 3, "{names:?}");
+    for name in names.iter().filter(|n| **n != format!("{id}.txt")) {
+        assert!(name.contains(".bak-"), "{name}");
+        assert_eq!(fs::read(db.library_dir().join(name)).unwrap(), b"unowned");
+    }
+}
+#[test]
+fn books_left_by_a_lost_profile_can_be_imported_again() {
+    let (temp, db) = database();
+    let source = temp.path().join("source.txt");
+    fs::write(&source, "source").unwrap();
+    let first = add(&db, &source);
+    let profile = Profile::resolve(
+        Some(temp.path().join("fresh").into_os_string()),
+        || panic!(),
+    )
+    .unwrap();
+    let fresh = Database::open(profile, db.library_dir());
+    // A failed import must not take the found copy with it.
+    fresh.with(|c| c.execute_batch("CREATE TRIGGER fail_import BEFORE INSERT ON books BEGIN SELECT RAISE(ABORT,'test failure'); END;").map_err(e_reader_lib::db::db_error)).unwrap();
+    import::pipeline::item(&fresh, &mut Journal::load(&fresh).unwrap(), &source).unwrap_err();
+    assert_eq!(fs::read(&first.file_path).unwrap(), b"source");
+    fresh
+        .with(|c| {
+            c.execute_batch("DROP TRIGGER fail_import")
+                .map_err(e_reader_lib::db::db_error)
+        })
+        .unwrap();
+    // Even dropping the library folder's own file works.
+    let again = add(&fresh, Path::new(&first.file_path));
+    assert_eq!(again.file_path, first.file_path);
+    assert_eq!(names(&db.library_dir()), [format!("{}.txt", first.id)]);
+}
+#[test]
+fn a_truncated_copy_is_reported_and_importing_the_book_again_repairs_it() {
+    let (temp, db) = database();
+    let source = temp.path().join("source.txt");
+    fs::write(&source, "a complete book").unwrap();
+    let book = add(&db, &source);
+    // The second damage keeps the length, so only the content gives it away.
+    for (damaged, missing) in [("a comp", true), ("a complete b\0\0\0", false)] {
+        fs::write(&book.file_path, damaged).unwrap();
+        assert_eq!(db.get(&book.id).unwrap().file_missing, missing);
+        let (outcome, restored) =
+            import::pipeline::item(&db, &mut Journal::load(&db).unwrap(), &source).unwrap();
+        assert_eq!(outcome, ImportOutcome::Duplicate);
+        assert!(!restored.unwrap().file_missing);
+        assert_eq!(fs::read(&book.file_path).unwrap(), b"a complete book");
+        assert!(
+            names(&db.library_dir()).iter().any(|name| {
+                fs::read(db.library_dir().join(name)).unwrap() == damaged.as_bytes()
+            })
+        );
+    }
 }
 #[test]
 fn imported_assets_are_readable_but_settings_db_and_originals_stay_denied() {
@@ -151,6 +216,8 @@ fn folder_walk_does_not_follow_junctions() {
     let ImportEvent::Done(done) = events.last().unwrap() else {
         panic!()
     };
-    assert_eq!(done.total, 0);
+    // The junction found inside the folder is skipped, the one the user named is reported.
+    assert_eq!((done.total, done.added), (1, 0));
+    assert_eq!(done.failed[0].error.code, ErrorCode::IoError);
     assert!(outside.join("secret.txt").exists());
 }

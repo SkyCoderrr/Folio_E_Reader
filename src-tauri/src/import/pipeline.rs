@@ -2,6 +2,7 @@ use super::{covers, epub_meta, journal::Journal, txt_title, walk};
 use crate::{
     contract::*,
     db::{Database, NewBook, SAFE_INTEGER},
+    storage::{holds_book, set_aside},
 };
 use std::{
     fs::{self, File, OpenOptions},
@@ -128,22 +129,25 @@ fn process<R: Read>(
     }
     let id = hash.finalize().to_hex()[..32].to_owned();
     let part = db.library_dir().join(format!(".{id}.{format}.part"));
+    make_room(db, &part)?;
     journal.claim(db, &part, Some(&id), false)?;
     fs::rename(stage, &part).map_err(|e| walk::io(&part, "rename", e))?;
     check_closing(closing)?;
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    let (title, author, language, cover, metadata) = if format == "epub" {
+    let (title, author, language, metadata) = if format == "epub" {
         let meta = epub_meta::read(&part)?;
         (
             meta.title.unwrap_or_else(|| stem.to_string()),
             meta.author,
             meta.language,
-            meta.cover,
-            serde_json::json!({"restrictions":{"drm":meta.drm,"fixedLayout":meta.fixed}}),
+            serde_json::json!({
+                "restrictions":{"drm":meta.drm,"fixedLayout":meta.fixed},
+                "coverScan":covers::SCAN_VERSION,
+            }),
         )
     } else {
         let (title, author) = txt_title::read(&part, &stem);
-        (title, author, None, None, serde_json::json!({}))
+        (title, author, None, serde_json::json!({}))
     };
     check_closing(closing)?;
     let cover_stage = db
@@ -151,7 +155,7 @@ fn process<R: Read>(
         .covers
         .join(stage.file_name().expect("stage name"));
     let mut has_cover = false;
-    if let Some(bytes) = cover {
+    if format == "epub" {
         let destination = cover_stage.clone();
         // Cover failures, including unwritable/missing cover directories, are nonfatal.
         let result = (|| {
@@ -160,10 +164,10 @@ fn process<R: Read>(
             journal
                 .claim(db, &destination, None, false)
                 .map_err(|e| e.message)?;
-            covers::write(&bytes, &destination)
+            covers::extract(&part, &destination)
         })();
         match result {
-            Ok(()) => has_cover = true,
+            Ok(found) => has_cover = found,
             Err(e) => log::warn!("cover {id}: {e}"),
         }
     }
@@ -175,8 +179,15 @@ fn process<R: Read>(
     control.access.check_import(&id, control.revision)?;
     match db.get(&id) {
         Ok(book) => {
-            if book.file_missing {
-                let destination = Path::new(&book.file_path);
+            let destination = Path::new(&book.file_path);
+            // A copy that cannot be read right now may still be fine; leave it alone.
+            let damaged = !book.file_missing
+                && !holds_book(destination, &id).unwrap_or_else(|e| {
+                    log::warn!("cannot check {}: {e}", destination.display());
+                    true
+                });
+            if book.file_missing || damaged {
+                make_room(db, destination)?;
                 journal.claim(db, destination, Some(&id), true)?;
                 check_closing(closing)?;
                 fs::rename(&part, destination).map_err(|e| walk::io(destination, "rename", e))?;
@@ -187,10 +198,20 @@ fn process<R: Read>(
         Err(e) => return Err(e),
     }
     let destination = db.library_dir().join(format!("{id}.{format}"));
-    journal.claim(db, &destination, Some(&id), true)?;
-    fs::rename(&part, &destination).map_err(|e| walk::io(&destination, "rename", e))?;
+    db.managed_path(&destination)?;
+    // A copy from a lost profile or a failed removal is adopted as it is. It stays out of the
+    // journal: if this import fails, the file is still not ours to delete.
+    let adopted = destination.is_file()
+        && holds_book(&destination, &id).map_err(|e| walk::io(&destination, "read", e))?;
+    if !adopted {
+        make_room(db, &destination)?;
+        journal.claim(db, &destination, Some(&id), true)?;
+        fs::rename(&part, &destination).map_err(|e| walk::io(&destination, "rename", e))?;
+    }
     if has_cover {
         let destination = db.profile.covers.join(format!("{id}.jpg"));
+        // No book owns it, so it is a leftover thumbnail in the profile.
+        let _ = fs::remove_file(&destination);
         let result = journal
             .claim(db, &destination, Some(&id), true)
             .and_then(|_| {
@@ -219,6 +240,15 @@ fn process<R: Read>(
         metadata,
     })?;
     Ok((ImportOutcome::Added, Some(book)))
+}
+
+/// Moves an unexpected file out of the way of a generated name, never deleting it.
+fn make_room(db: &Database, path: &Path) -> Result<(), AppError> {
+    db.managed_path(path)?;
+    if path.try_exists().map_err(|e| walk::io(path, "read", e))? {
+        set_aside(path).map_err(|e| walk::io(path, "rename", e))?;
+    }
+    Ok(())
 }
 
 fn check_closing(closing: &AtomicBool) -> Result<(), AppError> {

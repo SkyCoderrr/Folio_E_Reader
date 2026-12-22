@@ -5,7 +5,6 @@ use e_reader_lib::{
     library_folder,
     profile::Profile,
     settings::{self, LoadedSettings},
-    storage::io_error,
 };
 use std::{
     fs,
@@ -55,7 +54,6 @@ fn change(
         path,
         moves,
         &db.profile.root.join("library"),
-        |_| Ok(()),
     )
 }
 #[test]
@@ -109,7 +107,7 @@ fn missing_file_is_a_per_book_failure_after_folder_commit() {
     assert!(db.get(ID).unwrap().file_missing);
 }
 #[test]
-fn rejects_invalid_protected_and_malformed_paths_before_grant() {
+fn rejects_invalid_protected_and_malformed_paths_without_changes() {
     let (_temp, db, mut settings) = fixture();
     let previous = settings.effective.clone();
     for path in [
@@ -129,7 +127,6 @@ fn rejects_invalid_protected_and_malformed_paths_before_grant() {
             Some(path),
             true,
             &db.profile.root.join("library"),
-            |_| panic!("invalid scope grant"),
         );
         assert_eq!(
             result.unwrap_err().code,
@@ -141,23 +138,11 @@ fn rejects_invalid_protected_and_malformed_paths_before_grant() {
     assert!(!db.profile.settings.exists());
 }
 #[test]
-fn scope_or_settings_failure_preserves_source_and_effective_root() {
+fn settings_failure_preserves_source_and_effective_root() {
     let (temp, db, mut settings) = fixture();
     book(&db);
     let old = db.library_dir();
     let dest = temp.path().join("books");
-    library_folder::change(
-        &db.profile,
-        &db,
-        &mut settings,
-        dest.to_str(),
-        true,
-        &db.profile.root.join("library"),
-        |_| Err(io_error("scope failure")),
-    )
-    .unwrap_err();
-    assert_eq!(db.library_dir(), old);
-    assert!(!db.get(ID).unwrap().file_missing);
     fs::create_dir(&db.profile.settings).unwrap();
     change(&db, &mut settings, dest.to_str(), true).unwrap_err();
     assert_eq!(db.library_dir(), old);
@@ -189,37 +174,6 @@ fn same_canonical_default_is_noop_without_settings_write() {
     assert_eq!(result.moved, 0);
     assert!(!db.profile.settings.exists());
     assert!(settings.effective.library.folder.is_none());
-}
-#[test]
-fn folder_grant_keeps_settings_database_and_originals_denied() {
-    let (temp, db, mut settings) = fixture();
-    book(&db);
-    let app = tauri::test::mock_app();
-    let scope =
-        tauri::scope::fs::Scope::new(&app, &tauri::utils::config::FsScope::AllowedPaths(vec![]))
-            .unwrap();
-    let dest = temp.path().join("books");
-    let original = temp.path().join("original.txt");
-    fs::write(&original, "original").unwrap();
-    library_folder::change(
-        &db.profile,
-        &db,
-        &mut settings,
-        dest.to_str(),
-        true,
-        &db.profile.root.join("library"),
-        |path| scope.allow_directory(path, true).map_err(io_error),
-    )
-    .unwrap();
-    assert!(scope.is_allowed(db.get(ID).unwrap().file_path));
-    for path in [
-        &db.profile.root,
-        &db.profile.settings,
-        &db.profile.database,
-        &original,
-    ] {
-        assert!(!scope.is_allowed(path));
-    }
 }
 #[test]
 fn imports_after_a_folder_change_use_the_new_root_and_clean_journal() {
@@ -311,6 +265,8 @@ fn folder_commit_uses_short_settings_section_and_preserves_concurrent_changes() 
     let mut snapshot = settings;
     let destination = temp.path().join("changed");
     let old_file = db.get(ID).unwrap().file_path;
+    // Another settings change made after the snapshot was taken.
+    live.lock().unwrap().effective.stats.enabled = false;
     let result = library_folder::change_with_commit(
         &db.profile,
         &db,
@@ -318,11 +274,6 @@ fn folder_commit_uses_short_settings_section_and_preserves_concurrent_changes() 
         destination.to_str(),
         true,
         &db.profile.root.join("library"),
-        |_| {
-            // Work outside the live settings critical section can acquire it freely.
-            live.try_lock().unwrap().effective.stats.enabled = false;
-            Ok(())
-        },
         |candidate| {
             assert!(Path::new(&old_file).exists(), "commit must precede moves");
             let mut settings = live.try_lock().unwrap();
@@ -356,4 +307,125 @@ fn choosing_custom_folder_does_not_require_the_default_root_to_be_valid() {
     assert_eq!(db.library_dir(), destination);
     assert!(!db.library_offline());
     assert!(settings.effective.library.folder.is_some());
+}
+
+/// A book as an import would store it, so that its content matches its id.
+fn real_book(db: &Database, text: &str) -> BookRecord {
+    let source = db.profile.root.with_file_name("source.txt");
+    fs::write(&source, text).unwrap();
+    let mut journal = e_reader_lib::import::journal::Journal::load(db).unwrap();
+    e_reader_lib::import::pipeline::item(db, &mut journal, &source)
+        .unwrap()
+        .1
+        .unwrap()
+}
+#[test]
+fn moving_back_after_a_half_finished_move_accepts_the_copy_that_never_left() {
+    let (temp, db, mut settings) = fixture();
+    let first = real_book(&db, "first");
+    let second = real_book(&db, "second");
+    let books = temp.path().join("books");
+    change(&db, &mut settings, books.to_str(), true).unwrap();
+    // An older version was killed here: the second book is complete only in the old folder.
+    fs::write(&second.file_path, "second").unwrap();
+    fs::write(db.get(&second.id).unwrap().file_path, "sec").unwrap();
+    assert!(db.get(&second.id).unwrap().file_missing);
+    let result = change(&db, &mut settings, None, true).unwrap();
+    assert_eq!((result.moved, result.failed.len()), (2, 0));
+    assert_eq!(fs::read(&first.file_path).unwrap(), b"first");
+    assert_eq!(fs::read(&second.file_path).unwrap(), b"second");
+    assert!(db.list().unwrap().iter().all(|b| !b.file_missing));
+    assert_eq!(fs::read_dir(&books).unwrap().count(), 0);
+}
+#[test]
+fn a_failed_settings_write_leaves_no_move_to_resume() {
+    let (temp, db, mut settings) = fixture();
+    book(&db);
+    fs::create_dir(&db.profile.settings).unwrap();
+    change(&db, &mut settings, temp.path().join("books").to_str(), true).unwrap_err();
+    assert!(!db.profile.root.join("folder-move.json").exists());
+}
+#[test]
+fn an_unplugged_library_drive_does_not_block_choosing_another_folder() {
+    let (temp, db, mut settings) = fixture();
+    // A drive letter without a drive, or on other systems just a folder that is gone.
+    let gone = (b'D'..=b'Y')
+        .rev()
+        .map(|letter| format!("{}:\\", letter as char))
+        .find(|drive| cfg!(windows) && !Path::new(drive).exists())
+        .map_or(temp.path().join("gone"), Into::into)
+        .join("lib");
+    let stage = gone.join(".import-1-1.tmp");
+    let committed = gone.join(format!("{ID}.txt"));
+    let journal = db.profile.root.join("import-journal.json");
+    fs::write(
+        &journal,
+        serde_json::json!([
+            {"path":stage,"book_id":null,"durable":false,"root":gone},
+            {"path":committed,"book_id":ID,"durable":true,"root":gone},
+            // Written by an older version.
+            {"path":stage,"book_id":null,"durable":false},
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    book(&db);
+    let mut offline = Database::open(db.profile.clone(), gone.clone());
+    offline.require_existing_library(true);
+    settings.library_dir = gone.clone();
+    let library = Library::start(offline, |_| {});
+    let books = temp.path().join("books");
+    library
+        .with_idle(|| {
+            library.prepare_folder_change()?;
+            change(&library.db, &mut settings, books.to_str(), false)
+        })
+        .unwrap();
+    library.close();
+    offline = Database::open(db.profile.clone(), books);
+    // Imports into the new folder work, and the old entries wait for the drive.
+    let source = temp.path().join("next.txt");
+    fs::write(&source, "next").unwrap();
+    let mut entries = e_reader_lib::import::journal::Journal::load(&offline).unwrap();
+    e_reader_lib::import::pipeline::item(&offline, &mut entries, &source).unwrap();
+    let kept: Vec<serde_json::Value> =
+        serde_json::from_slice(&fs::read(&journal).unwrap()).unwrap();
+    assert!(kept.iter().any(|e| e["path"] == serde_json::json!(stage)));
+}
+#[test]
+fn a_reconnected_folder_is_cleaned_but_keeps_every_book_the_library_knows() {
+    let (temp, db, _settings) = fixture();
+    book(&db);
+    let old = temp.path().join("old");
+    fs::create_dir(&old).unwrap();
+    let stage = old.join(".import-1-1.tmp");
+    let only_copy = old.join(format!("{ID}.txt"));
+    let foreign = old.join("notes.txt");
+    for file in [&stage, &only_copy, &foreign] {
+        fs::write(file, "x").unwrap();
+    }
+    let journal = db.profile.root.join("import-journal.json");
+    let entry = |path: &Path, id: Option<&str>| serde_json::json!({"path":path,"book_id":id,"durable":id.is_some(),"root":old});
+    fs::write(
+        &journal,
+        serde_json::json!([entry(&stage, None), entry(&only_copy, Some(ID))]).to_string(),
+    )
+    .unwrap();
+    let mut entries = e_reader_lib::import::journal::Journal::load(&db).unwrap();
+    assert!(stage.exists(), "other folders are left to reconcile_all");
+    entries.reconcile_all(&db).unwrap();
+    assert!(!stage.exists());
+    assert!(only_copy.exists());
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&fs::read(&journal).unwrap()).unwrap(),
+        serde_json::json!([])
+    );
+    // The folder of an entry does not make arbitrary names deletable.
+    fs::write(
+        &journal,
+        serde_json::json!([entry(&foreign, None)]).to_string(),
+    )
+    .unwrap();
+    assert!(e_reader_lib::import::journal::Journal::load(&db).is_err());
+    assert!(foreign.exists());
 }
