@@ -133,6 +133,7 @@ export default function ReaderPartsDemo() {
             onOpen={search.open}
             onStep={search.step}
             onRetry={search.retry}
+            onShowMore={search.showMore}
             onClose={() => host.current?.focus()}
           />
         )}

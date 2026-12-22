@@ -1,7 +1,10 @@
 /**
  * Full-text search over a BookSource, one section at a time, off the DOM: nothing is mounted and
- * nothing is navigated. Results come in reading order as they are found; the generator yields to
+ * nothing is navigated. Matches come in reading order as they are found; the generator yields to
  * input every few milliseconds and stops at once when its signal aborts.
+ *
+ * A common word has tens of thousands of matches in a long novel. All of them are found, as bare
+ * positions (SearchMatch); describe() adds the excerpt, chapter and locator to those that are shown.
  */
 import type { Locator } from '@contract/types';
 import type { BookSource } from '../book/BookSource';
@@ -22,9 +25,15 @@ import {
   indexSection,
   matchesIn,
   type Excerpt,
-  type RawMatch,
   type SectionIndex,
 } from './sectionIndex';
+
+/** Where a match is: UTF-16 offset in the section text (= Locator.charOffset) and length. */
+export interface SearchMatch {
+  sectionIndex: number;
+  charOffset: number;
+  length: number;
+}
 
 export interface SearchHit {
   /** Stable within the book: "section:offset". */
@@ -41,20 +50,16 @@ export interface SearchHit {
 
 export interface SearchBatch {
   sectionIndex: number;
-  /** Matches in this section, in reading order (possibly none). */
-  hits: SearchHit[];
+  /** All matches in this section, in reading order (possibly none). */
+  matches: SearchMatch[];
   /** Share of the book searched so far, 0..1. */
   progress: number;
   /** The section could not be read; its matches, if any, are missing. */
   failed: boolean;
-  /** The hit limit was reached: this is the last batch and the book has more matches. */
-  limited: boolean;
 }
 
 export interface SearchOptions {
   signal?: AbortSignal;
-  /** Default 1000. */
-  maxHits?: number;
 }
 
 export interface BookSearcherOptions {
@@ -62,12 +67,21 @@ export interface BookSearcherOptions {
   sectionChars?: () => readonly number[] | null;
 }
 
-export const MAX_HITS = 1000;
 /** Folded sections kept for the next query, in characters (about 12 bytes each). */
 const CACHE_CHARS = 3_000_000;
 const SLICE_MS = 8;
 
 const pause = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** Lets input in when the current slice of work is used up. */
+function breather(): () => Promise<void> {
+  let yieldAt = 0; // the first slice starts after a pause: the keystroke paints first
+  return async () => {
+    if (performance.now() < yieldAt) return;
+    await pause();
+    yieldAt = performance.now() + SLICE_MS;
+  };
+}
 
 interface Place {
   weights: readonly number[];
@@ -82,6 +96,8 @@ export class BookSearcher {
   readonly #offsets = new Map<string, number>();
   readonly #cache = new Map<number, SectionIndex>();
   #cached = 0;
+  /** The section read last, also when the cache is full: its matches are described next. */
+  #latest: { i: number; index: SectionIndex } | null = null;
 
   constructor(source: BookSource, options: BookSearcherOptions = {}) {
     this.#source = source;
@@ -93,61 +109,64 @@ export class BookSearcher {
     query: string,
     options: SearchOptions = {},
   ): AsyncGenerator<SearchBatch, void, void> {
-    const { signal, maxHits = MAX_HITS } = options;
+    const { signal } = options;
     const needle = foldQuery(query);
     if (!needle || !isSearchable(query)) return;
     const { sections } = this.#source;
     const sizes = sections.map((s) => s.size);
-    let left = maxHits;
-    let yieldAt = 0; // the first slice starts after a pause: the keystroke paints first
-    const breathe = async () => {
-      if (performance.now() < yieldAt) return;
-      await pause();
-      yieldAt = performance.now() + SLICE_MS;
-    };
+    const breathe = breather();
     for (let i = 0; i < sections.length; i++) {
       await breathe();
       if (signal?.aborted) return;
       const batch: SearchBatch = {
         sectionIndex: i,
-        hits: [],
+        matches: [],
         progress: i + 1 === sections.length ? 1 : bookProgress(sizes, i, 1),
         failed: false,
-        limited: false,
       };
       try {
         const index = await this.#index(i);
         if (signal?.aborted) return;
-        let place: Place | null = null;
-        for (const match of matchesIn(index, needle)) {
-          if (left === 0) {
-            batch.limited = true;
-            break;
-          }
-          left--;
-          await breathe(); // a common word has hundreds of matches in one section
-          if (signal?.aborted) return;
-          place ??= this.#place();
-          batch.hits.push(this.#hit(i, index, match, place));
-        }
+        for (const { start, length } of matchesIn(index, needle))
+          batch.matches.push({ sectionIndex: i, charOffset: start, length });
       } catch (error) {
         if (signal?.aborted) return;
         console.warn(`[search] section ${i}`, error);
         batch.failed = true;
       }
       yield batch;
-      if (batch.limited) return;
     }
+  }
+
+  /** What the list shows of these matches, in the same order. Rejects if a section is unreadable. */
+  async describe(matches: readonly SearchMatch[], signal?: AbortSignal): Promise<SearchHit[]> {
+    const hits: SearchHit[] = [];
+    const breathe = breather();
+    let index: SectionIndex | null = null;
+    let section = -1;
+    let place: Place | null = null;
+    for (const match of matches) {
+      await breathe();
+      if (match.sectionIndex !== section || !index) {
+        section = match.sectionIndex;
+        index = await this.#index(section);
+        place = null; // reading a section measures where its chapters start
+      }
+      if (signal?.aborted) break;
+      hits.push(this.#hit(match, index, (place ??= this.#place())));
+    }
+    return hits;
   }
 
   /** Frees the kept text; the searcher stays usable. */
   clear(): void {
     this.#cache.clear();
     this.#cached = 0;
+    this.#latest = null;
   }
 
   async #index(i: number): Promise<SectionIndex> {
-    const known = this.#cache.get(i);
+    const known = this.#latest?.i === i ? this.#latest.index : this.#cache.get(i);
     if (known) return known;
     const doc = await readSection(this.#source, i);
     const text = buildSectionText(doc);
@@ -157,6 +176,7 @@ export class BookSearcher {
       this.#cache.set(i, index);
       this.#cached += index.raw.length;
     }
+    this.#latest = { i, index };
     return index;
   }
 
@@ -174,14 +194,9 @@ export class BookSearcher {
     return { weights, spans };
   }
 
-  #hit(
-    section: number,
-    index: SectionIndex,
-    match: RawMatch,
-    { weights, spans }: Place,
-  ): SearchHit {
+  #hit(match: SearchMatch, index: SectionIndex, { weights, spans }: Place): SearchHit {
     const { raw } = index;
-    const { start, length } = match;
+    const { sectionIndex: section, charOffset: start, length } = match;
     const progress = Math.min(
       // 1 means "the end of the book" to the renderers, never "this line".
       1 - Number.EPSILON,
@@ -209,7 +224,7 @@ export class BookSearcher {
         snippet: exact ? snippet : '',
       },
       length,
-      excerpt: excerptOf(index, match),
+      excerpt: excerptOf(index, { start, length }),
       tocKey: key,
       chapter: key === null ? null : tocLabelAt(this.#source.toc, key),
     };

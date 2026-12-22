@@ -48,7 +48,99 @@ describe('SearchController', () => {
       ['Chapter 2', 2],
       ['Chapter 3', 1],
     ]);
-    expect(c.getState()).toMatchObject({ count: 4, activeIndex: -1, limited: false, failed: 0 });
+    expect(c.getState()).toMatchObject({ count: 4, activeIndex: -1, failed: 0 });
+  });
+
+  describe('with more matches than the list holds', () => {
+    // 20 sections with 10 matches each.
+    const LONG = Array.from({ length: 20 }, () => `<p>${'fox '.repeat(10)}</p>`);
+    const listed = (c: SearchController) => {
+      const { groups, listedFrom, listedCount, count, activeIndex } = c.getState();
+      const ids = groups.flatMap((g) => g.hits.map((h) => h.id));
+      expect(ids).toHaveLength(listedCount);
+      return { from: listedFrom, first: ids[0], last: ids.at(-1), count, activeIndex };
+    };
+    const at = (sectionIndex: number) => ({
+      maxListed: 20,
+      position: () => ({ sectionIndex, charOffset: 1 }),
+    });
+
+    it('Enter goes on from the reading position, wherever it is in the book', async () => {
+      const { c, opened, done } = setup(at(16), LONG);
+      c.setQuery('fox');
+      c.step(1);
+      await done();
+      await vi.waitFor(() => expect(opened).toEqual(['16:4']));
+      expect(listed(c)).toEqual({
+        from: 156,
+        first: '15:24',
+        last: '17:20',
+        count: 200,
+        activeIndex: 161,
+      });
+      expect(c.getState().active!.id).toBe('16:4');
+    });
+
+    it('steps through all of them, past both ends of the list and round the book', async () => {
+      const { c, opened, done } = setup(at(18), LONG);
+      c.setQuery('fox');
+      await done();
+      expect(listed(c)).toMatchObject({ from: 0, count: 200 });
+      const order: number[] = [];
+      const go = async (dir: 1 | -1, times: number) => {
+        for (let i = 0; i < times; i++) {
+          c.step(dir);
+          await vi.waitFor(() => expect(opened).toHaveLength(order.length + 1));
+          order.push(c.getState().activeIndex);
+        }
+      };
+      await go(1, 25);
+      expect(order).toEqual(Array.from({ length: 25 }, (_, i) => (181 + i) % 200));
+      order.length = opened.length = 0;
+      await go(-1, 30);
+      expect(order).toEqual(Array.from({ length: 30 }, (_, i) => (204 - i) % 200));
+    });
+
+    it('keys pressed while the list is on its way are not lost', async () => {
+      const { c, opened, done } = setup(at(10), LONG);
+      c.setQuery('fox');
+      await done();
+      c.step(1);
+      c.step(1);
+      c.step(1);
+      await vi.waitFor(() => expect(opened).toEqual(['10:12']));
+      expect(c.getState().activeIndex).toBe(103);
+    });
+
+    it('lists the later and the earlier ones on request', async () => {
+      const { c, opened, done } = setup({ maxListed: 20 }, LONG);
+      c.setQuery('fox');
+      await done();
+      c.showMore(1);
+      await vi.waitFor(() => expect(listed(c)).toMatchObject({ from: 20, first: '2:0' }));
+      c.showMore(-1);
+      await vi.waitFor(() => expect(listed(c)).toMatchObject({ from: 0, last: '1:36' }));
+      expect(opened).toEqual([]);
+    });
+
+    it('a new query drops a step that was still on its way', async () => {
+      const { c, opened, done } = setup(at(10), LONG);
+      c.setQuery('fox');
+      await done();
+      c.step(1);
+      c.setQuery('fo');
+      await done();
+      await new Promise((r) => setTimeout(r, 20));
+      expect(opened).toEqual([]);
+      expect(listed(c)).toMatchObject({ from: 0, count: 200, activeIndex: -1 });
+    });
+
+    it('paints matches that are not listed', async () => {
+      const { c, done } = setup({ maxListed: 20 }, LONG);
+      c.setQuery('fox');
+      await done();
+      expect(c.paintFor(19)!.others).toHaveLength(10);
+    });
   });
 
   it('Enter before the search has run goes to the next match from the reading position, then on and round', async () => {
@@ -195,17 +287,40 @@ describe('SearchPanel', () => {
     expect(box.querySelector('[role=status]')!.textContent).toBe('2 of 4');
   });
 
-  it('says when nothing was found, when the list is cut and when part of the book failed', async () => {
+  it('says when nothing was found and when part of the book failed', async () => {
     await show(await state('zebra'));
     expect(box.textContent).toContain('No matches for “zebra”');
     const s = await state();
-    const on = await show({ ...s, limited: true, failed: 2 });
-    expect(box.textContent).toContain('first 4 matches');
+    const on = await show({ ...s, failed: 2 });
     expect(box.textContent).toContain('2 sections of this book could not be searched');
     await act(async () =>
       [...box.querySelectorAll('button')].find((b) => b.textContent === 'Try again')!.click(),
     );
     expect(on.onRetry).toHaveBeenCalledOnce();
+  });
+
+  it('leads to the matches outside the list, and keeps the focus in it', async () => {
+    const onShowMore = vi.fn();
+    const button = (name: string) =>
+      [...box.querySelectorAll('button')].find((b) => b.textContent === name);
+    const s = await state();
+    await show(s, { onShowMore });
+    expect(button('Show later matches') ?? button('Show earlier matches')).toBeUndefined();
+    await show({ ...s, listedFrom: 1000, count: 2468 }, { onShowMore });
+    expect(box.textContent).toContain('Matches 1,001 to 1,004 of 2,468');
+    expect([...box.querySelectorAll('h3')].map((h) => h.textContent)).toEqual([
+      'Chapter 11+',
+      'Chapter 22',
+      'Chapter 31+',
+    ]);
+    const later = button('Show later matches')!;
+    later.focus();
+    await act(async () => later.click());
+    await act(async () => button('Show earlier matches')!.click());
+    expect(onShowMore.mock.calls.flat()).toEqual([1, -1]);
+    await show({ ...s, listedFrom: 2464, count: 2468 }, { onShowMore });
+    expect(button('Show later matches')).toBeUndefined();
+    expect(document.activeElement).toBe(rows()[0]);
   });
 
   it('renders a long list in pages, as far as the current match, with full counts', async () => {
@@ -228,7 +343,7 @@ describe('SearchPanel', () => {
     const s = await state();
     expect(statusText(s)).toBe('4 matches');
     expect(statusText({ ...s, count: 1 })).toBe('1 match');
-    expect(statusText({ ...s, count: 1000, limited: true })).toBe('1,000+ matches');
+    expect(statusText({ ...s, count: 4331, activeIndex: 1203 })).toBe('1,204 of 4,331');
     expect(statusText({ ...s, count: 0, status: 'searching' })).toBe('Searching…');
     expect(statusText({ ...s, count: 0, status: 'short' })).toBe('Type at least two letters');
   });

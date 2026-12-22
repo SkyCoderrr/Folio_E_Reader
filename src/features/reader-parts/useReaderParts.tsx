@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { BookSource } from '../../engine/book/BookSource';
 import type { LoadEvent } from '../../engine/renderers/Renderer';
-import { attachBookInteractions } from './bookInteractions';
+import { attachBookInteractions, attachSurfaceMenu, type NoteRequest } from './bookInteractions';
 import { copyText } from './clipboard';
 import { ExternalLinkDialog } from './ExternalLinkDialog';
-import { FootnotePopover, type AnchorRect, type NoteTheme } from './FootnotePopover';
+import { outsideUrl } from './externalUrl';
+import { FootnotePopover, type NoteTheme, type PendingNote } from './FootnotePopover';
 import { bookHref, type Footnote } from './footnotes';
 import { ImageViewer, type ViewerImage } from './ImageViewer';
+import { surfaceOf, useBookMove, type AnchorRect, type Place } from './place';
 import { ReaderContextMenu } from './ReaderContextMenu';
 import type { ReaderContext } from './readerContext';
 import { readerMenuItems, type ReaderMenuInfo } from './readerMenu';
@@ -28,8 +30,14 @@ export interface ReaderPartsOptions extends ReaderMenuInfo {
 }
 
 type Open =
-  | { kind: 'note'; note: Footnote; anchor: AnchorRect }
-  | { kind: 'menu'; context: ReaderContext }
+  | {
+      kind: 'note';
+      note: Footnote | PendingNote;
+      anchor: AnchorRect;
+      place: Place;
+      source: BookSource;
+    }
+  | { kind: 'menu'; context: ReaderContext; place: Place }
   | { kind: 'image'; image: ViewerImage }
   | { kind: 'link'; url: string };
 
@@ -43,29 +51,98 @@ export interface ReaderParts {
   element: ReactNode;
 }
 
+/** A note that takes longer than this to read says so. */
+const LOADING_MS = 250;
+
 /** All reader parts with one of them open at a time. */
 export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
   const [open, setOpen] = useState<Open | null>(null);
-  const [source, setSource] = useState<BookSource | null>(null);
   const latest = useRef(options);
   useEffect(() => {
     latest.current = options;
   });
-  const close = useCallback(() => setOpen(null), []);
-  const attach = useCallback(
-    (event: LoadEvent, book: BookSource) =>
-      attachBookInteractions(event, book, {
-        onNote: (note, anchor) => {
-          setSource(book);
-          setOpen({ kind: 'note', note, anchor });
-        },
-        onFollow: (href) => latest.current.onNavigate(href),
-        onExternalLink: (url) => setOpen({ kind: 'link', url }),
-        onImage: (image) => setOpen({ kind: 'image', image }),
-        onContext: (context) => setOpen({ kind: 'menu', context }),
-      }),
+
+  // A note is read from the book while the reader goes on. Whatever they do next (`turn` changes)
+  // or a marker that has left the page makes it, and the jump of a link that is no note, unwanted.
+  const turn = useRef(0);
+  const waiting = useRef(false); // for a note, with nothing on screen yet
+  const show = useCallback((next: Open | null) => {
+    turn.current++;
+    waiting.current = false;
+    setOpen(next);
+  }, []);
+  const close = useCallback(() => show(null), [show]);
+  useEffect(() => {
+    const act = () => {
+      if (!waiting.current) return;
+      waiting.current = false;
+      turn.current++;
+    };
+    const acts = ['keydown', 'pointerdown', 'reader-pointer-down'];
+    acts.forEach((type) => window.addEventListener(type, act, true));
+    return () => {
+      act();
+      acts.forEach((type) => window.removeEventListener(type, act, true));
+    };
+  }, []);
+  const showNote = useCallback(
+    ({ marker, place, note, href }: NoteRequest, source: BookSource) => {
+      show(null);
+      const mine = turn.current;
+      waiting.current = true;
+      /** Shows it at the marker; false when nobody waits for it any more. */
+      const put = (content: Footnote | PendingNote) => {
+        const anchor = turn.current === mine && place.shown() ? place.rect() : null;
+        if (anchor) setOpen({ kind: 'note', note: content, anchor, place, source });
+        waiting.current = false;
+        return anchor !== null;
+      };
+      const slow = setTimeout(() => {
+        if (turn.current === mine && !put({ marker, content: null })) turn.current++;
+      }, LOADING_MS);
+      void note.then((found) => {
+        clearTimeout(slow);
+        if (turn.current !== mine) return;
+        if (found) put(found);
+        else {
+          const here = place.shown();
+          close();
+          if (here) latest.current.onNavigate(href);
+        }
+      });
+    },
+    [show, close],
+  );
+
+  const surface = useRef<{ el: Element; off: () => void } | null>(null);
+  useEffect(
+    () => () => {
+      surface.current?.off();
+      surface.current = null;
+    },
     [],
   );
+  const attach = useCallback(
+    (event: LoadEvent, book: BookSource) => {
+      const onContext = (context: ReaderContext, place: Place) =>
+        show({ kind: 'menu', context, place });
+      const frame = event.doc.defaultView?.frameElement as HTMLIFrameElement | null | undefined;
+      const el = frame && surfaceOf(frame);
+      if (el && el !== surface.current?.el) {
+        surface.current?.off();
+        surface.current = { el, off: attachSurfaceMenu(el, onContext) };
+      }
+      return attachBookInteractions(event, book, {
+        onNote: (request) => showNote(request, book),
+        onFollow: (href) => latest.current.onNavigate(href),
+        onExternalLink: (url) => show({ kind: 'link', url }),
+        onImage: (image) => show({ kind: 'image', image }),
+        onContext,
+      });
+    },
+    [show, showNote],
+  );
+  useBookMove(open && 'place' in open ? open.place : null, close);
   const context = open?.kind === 'menu' ? open.context : null;
   const clicked = useLast(context);
   const copy = (text: string) =>
@@ -90,9 +167,13 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
 
   const { theme, focusHome } = options;
   const follow = (href: string, note: Footnote) => {
-    if (/^(?!blob:)[a-z][a-z\d+.-]*:/i.test(href)) return setOpen({ kind: 'link', url: href });
+    if (open?.kind !== 'note') return;
+    const url = outsideUrl(href);
+    if (url) return show({ kind: 'link', url });
+    const to = bookHref(open.source, note.sectionIndex, href.trim());
+    if (!open.source.resolveHref(to)) return show({ kind: 'link', url: href.trim() });
     close();
-    if (source) options.onNavigate(bookHref(source, note.sectionIndex, href));
+    options.onNavigate(to);
   };
   return {
     attach,

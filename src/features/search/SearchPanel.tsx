@@ -15,6 +15,8 @@ export interface SearchPanelProps {
   /** Escape in the field. */
   onClose?: () => void;
   onRetry?: () => void;
+  /** Lists the matches after (1) or before (-1) the listed ones: SearchController.showMore. */
+  onShowMore?: (dir: 1 | -1) => void;
   /** Focuses and selects the field whenever it changes (Ctrl+F pressed again); 0 = leave focus. */
   focusStamp?: number;
 }
@@ -40,6 +42,7 @@ export function SearchPanel({
   onStep,
   onClose,
   onRetry,
+  onShowMore,
   focusStamp = 0,
 }: SearchPanelProps) {
   const field = useRef<HTMLInputElement>(null);
@@ -48,15 +51,34 @@ export function SearchPanel({
   const activeId = active?.id ?? null;
 
   // Rows are added as the list is scrolled: a common word has a thousand of them.
-  const [rows, setRows] = useState({ query, max: PAGE_ROWS });
+  const { listedFrom, listedCount } = state;
+  const [rows, setRows] = useState({ query, listedFrom, max: PAGE_ROWS });
   const max = Math.max(
-    rows.query === query ? rows.max : PAGE_ROWS,
-    state.activeIndex + PAGE_ROWS / 2,
+    rows.query === query && rows.listedFrom === listedFrom ? rows.max : PAGE_ROWS,
+    state.activeIndex < listedFrom + listedCount
+      ? state.activeIndex - listedFrom + PAGE_ROWS / 2
+      : 0,
   );
   const groups = firstRows(state.groups, max);
   const more = () => {
-    if (max < state.count) setRows({ query, max: max + PAGE_ROWS });
+    if (max < listedCount) setRows({ query, listedFrom, max: max + PAGE_ROWS });
   };
+  // Matches before and after the listed ones (a common word has more than the list holds).
+  const earlier = listedFrom > 0;
+  const later = listedFrom + listedCount < state.count;
+
+  // The button that asked for another part of the list may be gone with it: its first row is next.
+  const asked = useRef(false);
+  const showMore = (dir: 1 | -1) => {
+    asked.current = true;
+    onShowMore?.(dir);
+  };
+  useEffect(() => {
+    if (!asked.current) return;
+    asked.current = false;
+    if (list.current) list.current.scrollTop = 0;
+    list.current?.querySelector<HTMLElement>('[data-hit]')?.focus();
+  }, [listedFrom]);
 
   useEffect(() => {
     if (!focusStamp) return;
@@ -197,19 +219,30 @@ export function SearchPanel({
             </p>
           </div>
         )}
+        {earlier && (
+          <div className={styles.note}>
+            <Button onClick={() => showMore(-1)}>Show earlier matches</Button>
+          </div>
+        )}
         {groups.map((g, i) => (
           <Group
             key={g.key}
             group={g}
             total={state.groups[i]!.hits.length}
+            // The chapter goes on outside the list: its number is not the whole of it.
+            cut={(earlier && i === 0) || (later && i === state.groups.length - 1)}
             activeId={activeId}
             onOpen={onOpen}
           />
         ))}
-        {status === 'done' && state.limited && max >= state.count && (
-          <p className={styles.note}>
-            These are the first {count(state.count)} matches. Add a word to narrow them down.
-          </p>
+        {later && status === 'done' && max >= listedCount && (
+          <div className={styles.note}>
+            <p>
+              Matches {count(listedFrom + 1)} to {count(listedFrom + listedCount)} of{' '}
+              {count(state.count)}
+            </p>
+            <Button onClick={() => showMore(1)}>Show later matches</Button>
+          </div>
         )}
         {status === 'done' && state.failed > 0 && (
           <div className={styles.note} role="alert">
@@ -233,20 +266,22 @@ const Group = memo(
   function Group({
     group,
     total,
+    cut,
     activeId,
     onOpen,
   }: {
     group: SearchGroup;
     total: number;
+    cut: boolean;
     activeId: string | null;
     onOpen: (hit: SearchHit) => void;
   }) {
     const title = group.chapter ?? `Section ${group.hits[0]!.locator.sectionIndex + 1}`;
     return (
-      <section className={styles.group} aria-label={title}>
+      <section aria-label={title}>
         <h3 className={styles.groupHead} title={title}>
           <span className={styles.groupTitle}>{title}</span>
-          <span className={styles.groupCount}>{total}</span>
+          <span className={styles.groupCount}>{cut ? `${total}+` : total}</span>
         </h3>
         <ul className={styles.hits}>
           {group.hits.map((h) => (
@@ -273,6 +308,7 @@ const Group = memo(
   (a, b) =>
     a.group === b.group &&
     a.total === b.total &&
+    a.cut === b.cut &&
     a.onOpen === b.onOpen &&
     (a.activeId === b.activeId ||
       !b.group.hits.some((h) => h.id === a.activeId || h.id === b.activeId)),

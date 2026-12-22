@@ -7,8 +7,10 @@ import {
   caretAt,
   offsetOfBoundary,
 } from '../../engine/renderers/flow/sectionText';
-import type { AnchorRect } from './FootnotePopover';
+import { readingBlocks } from '../../engine/search';
+import { outsideUrl } from './externalUrl';
 import type { ViewerImage } from './ImageViewer';
+import { hostRect, placeOf, type AnchorRect, type Place } from './place';
 
 export interface ReaderContext {
   /** Menu position in the app window. */
@@ -19,25 +21,35 @@ export interface ReaderContext {
   charOffset: number | null;
   /** Selected text, '' when nothing is selected. */
   selection: string;
+  /** The selection as the search reads it; '' when it runs over several paragraphs. */
+  searchText: string;
   image: ViewerImage | null;
-  /** Raw href of the link under the pointer. */
+  /** Link under the pointer: the address when it leads out of the book, else the raw href. */
   link: string | null;
 }
 
 const XLINK = 'http://www.w3.org/1999/xlink';
 const isElement = (n: unknown): n is Element => (n as Node | null)?.nodeType === 1;
 
+/** The <img> or the outermost <svg> `target` is part of. */
+export function pictureOf(target: EventTarget | null): Element | null {
+  if (!isElement(target)) return null;
+  if (target.localName === 'img') return target;
+  let svg = target.closest('svg');
+  while (svg?.parentElement?.closest('svg')) svg = svg.parentElement.closest('svg');
+  return svg;
+}
+
 /** The picture `target` belongs to: <img>, or an <svg> (a cover wrapper gives its inner image). */
 export function imageAt(target: EventTarget | null): ViewerImage | null {
-  if (!isElement(target)) return null;
-  if (target.localName === 'img') {
-    const img = target as HTMLImageElement;
+  const el = pictureOf(target);
+  if (!el) return null;
+  if (el.localName === 'img') {
+    const img = el as HTMLImageElement;
     const src = img.currentSrc || img.src;
     return safeSrc(src) ? { src, alt: img.alt.trim() } : null;
   }
-  let svg = target.closest('svg');
-  while (svg?.parentElement?.closest('svg')) svg = svg.parentElement.closest('svg');
-  if (!svg) return null;
+  const svg = el;
   const alt = (
     svg.getAttribute('aria-label') ??
     svg.querySelector('title')?.textContent ??
@@ -87,45 +99,147 @@ export function clickEnlarges(target: EventTarget | null): boolean {
   return Math.max(w, h) >= 240 && shown.width > 0 && w >= shown.width * 1.25;
 }
 
+/** Pictures smaller than this are ornaments. */
+const PICTURE_PX = 48;
+/** The picture `target` belongs to when it is big enough to look at. */
+export function pictureAt(target: EventTarget | null): Element | null {
+  const el = pictureOf(target);
+  const box = el?.getBoundingClientRect();
+  return el && box && Math.max(box.width, box.height) >= PICTURE_PX && imageAt(el) ? el : null;
+}
+
+/** Section numbers of the mounted book pages (attachBookInteractions). */
+const sections = new WeakMap<HTMLIFrameElement, number>();
+export const noteSection = (iframe: HTMLIFrameElement, index: number) =>
+  void sections.set(iframe, index);
+
+export interface PointedContext {
+  context: ReaderContext;
+  /** What the menu belongs to: it closes when this moves. */
+  place: Place;
+}
+
+/** A right-click (or a long press) on something in a book page. */
 export function readerContext(
   e: MouseEvent,
   iframe: HTMLIFrameElement,
   sectionIndex: number,
-): ReaderContext {
+): PointedContext {
   const doc = iframe.contentDocument!;
   const frame = iframe.getBoundingClientRect();
   const target = e.target;
-  const selected = doc.getSelection();
-  const range =
-    selected && !selected.isCollapsed && selected.rangeCount ? selected.getRangeAt(0) : null;
-  // Shift+F10 and the menu key: no pointer. Open at the selection, else at the top of the page.
-  const keyboard = e.button !== 2 && e.detail === 0 && e.clientX === 0 && e.clientY === 0;
-  const box = keyboard && range ? range.getBoundingClientRect() : null;
-  const x = box ? box.left : e.clientX;
-  const y = box ? box.bottom : e.clientY;
-  let at: { node: Node; offset: number } | null = null;
-  if (range) at = { node: range.startContainer, offset: range.startOffset };
-  else if (!keyboard) at = caretAt(doc, x, y);
-  const link = isElement(target) ? target.closest('a[href]') : null;
+  const range = selectedRange(doc);
+  const at = range
+    ? { node: range.startContainer, offset: range.startOffset }
+    : caretAt(doc, e.clientX, e.clientY);
   return {
-    x: frame.left + x,
-    y: frame.top + y,
-    sectionIndex,
-    charOffset: at ? offsetOfBoundary(buildSectionText(doc), at.node, at.offset) : null,
-    selection: range ? selected!.toString().trim() : '',
-    image: imageAt(target),
-    link: link?.getAttribute('href') ?? null,
+    context: {
+      x: frame.left + e.clientX,
+      y: frame.top + e.clientY,
+      sectionIndex,
+      charOffset: at ? offsetOfBoundary(buildSectionText(doc), at.node, at.offset) : null,
+      ...selectionOf(doc, range),
+      image: imageAt(target),
+      link: linkOf(target),
+    },
+    place: placeOf(isElement(target) ? target : doc.documentElement, iframe),
   };
 }
 
-/** Rectangle of an element of a book page in the app window (first line of a wrapped link). */
-export function hostRect(el: Element, iframe: HTMLIFrameElement): AnchorRect {
+/** Whether the menu was asked for with Shift+F10 or the menu key: no button then. */
+export const fromKeyboard = (e: MouseEvent): boolean => e.button < 0;
+
+/** Clear of the title bar that can cover the top of the page. */
+const TOP_PX = 64;
+const EDGE_PX = 24;
+
+/**
+ * The menu for the page as a whole: asked for by key, or beside the text. It opens at the focused
+ * link or the selection when they can be seen, else at `at` or the top of the page, and offers the
+ * largest picture on the page, which has no other keyboard path.
+ */
+export function pageContext(
+  surface: Element,
+  { target = null, at }: { target?: Element | null; at?: { x: number; y: number } } = {},
+): PointedContext | null {
+  const page = surface.getBoundingClientRect();
+  const inPage = (r: AnchorRect) =>
+    r.left <= page.right && r.right >= page.left && r.top <= page.bottom && r.bottom >= page.top;
+  const pages = [...surface.querySelectorAll('iframe')].filter(
+    (f) => sections.has(f) && f.contentDocument && inPage(f.getBoundingClientRect()),
+  );
+  const first = pages[0];
+  if (!first) return null;
+
+  const a = target?.closest('a[href]') ?? null;
+  const linkFrame = a && pages.find((f) => f.contentDocument === a.ownerDocument);
+  const link = a && linkFrame && inPage(hostRect(a, linkFrame)) ? hostRect(a, linkFrame) : null;
+  let selected: { iframe: HTMLIFrameElement; range: Range; box: AnchorRect } | null = null;
+  for (const iframe of pages) {
+    const range = selectedRange(iframe.contentDocument!);
+    const box = range && moved(range.getBoundingClientRect(), iframe);
+    if (range && box && inPage(box)) selected = { iframe, range, box };
+  }
+  const iframe = link ? linkFrame! : (selected?.iframe ?? first);
+  const doc = iframe.contentDocument!;
+  const range = selected?.iframe === iframe ? selected.range : null;
+  const box = link ?? (range ? selected!.box : null);
+  const spot = at ??
+    (box && { x: box.left, y: Math.min(box.bottom, page.bottom) }) ?? {
+      x: Math.max(page.left, first.getBoundingClientRect().left) + EDGE_PX,
+      y: page.top + TOP_PX,
+    };
+  return {
+    context: {
+      ...spot,
+      sectionIndex: sections.get(iframe)!,
+      charOffset: range
+        ? offsetOfBoundary(buildSectionText(doc), range.startContainer, range.startOffset)
+        : null,
+      ...selectionOf(doc, range),
+      image: imageAt(largestPicture(pages, page)),
+      link: link ? linkOf(a) : null,
+    },
+    place: placeOf(link ? a! : doc.documentElement, iframe),
+  };
+}
+
+function largestPicture(pages: HTMLIFrameElement[], page: DOMRect): Element | null {
+  let best: Element | null = null;
+  let most = 0;
+  for (const iframe of pages)
+    for (const el of iframe.contentDocument!.querySelectorAll('img, svg')) {
+      const r = moved(el.getBoundingClientRect(), iframe);
+      const width = Math.min(r.right, page.right) - Math.max(r.left, page.left);
+      const height = Math.min(r.bottom, page.bottom) - Math.max(r.top, page.top);
+      const seen = Math.max(0, width) * Math.max(0, height);
+      if (seen > most && pictureAt(el)) [best, most] = [el, seen];
+    }
+  return best;
+}
+
+const moved = (r: DOMRect, iframe: HTMLIFrameElement): AnchorRect => {
   const frame = iframe.getBoundingClientRect();
-  const r = el.getClientRects()[0] ?? el.getBoundingClientRect();
   return {
     left: frame.left + r.left,
     top: frame.top + r.top,
     right: frame.left + r.right,
     bottom: frame.top + r.bottom,
   };
+};
+function selectedRange(doc: Document): Range | null {
+  const s = doc.getSelection();
+  return s && !s.isCollapsed && s.rangeCount ? s.getRangeAt(0) : null;
+}
+function selectionOf(doc: Document, range: Range | null) {
+  if (!range) return { selection: '', searchText: '' };
+  const blocks = readingBlocks(doc, range);
+  return {
+    selection: doc.getSelection()!.toString().trim(),
+    searchText: blocks.length === 1 ? blocks[0]! : '',
+  };
+}
+function linkOf(target: EventTarget | null): string | null {
+  const raw = isElement(target) && target.closest('a[href]')?.getAttribute('href');
+  return raw ? (outsideUrl(raw) ?? raw) : null;
 }

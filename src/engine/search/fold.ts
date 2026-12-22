@@ -62,6 +62,12 @@ const ACCENTS = /(?![\u3099\u309a])(?=[\p{Script=Inherited}\p{Script=Hebrew}])\p
 const CLUSTER = /\s+|[\u1100-\u115f][\u1160-\u11a7]+[\u11a8-\u11ff]*|[\s\S][\p{M}\uff9e\uff9f]*/gu;
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u;
 
+/** Drops the source line breaks between two CJK characters: they are not shown (see add()). */
+export const hiddenBreaks = (raw: string): string =>
+  raw.replace(/\s*\n\s*/g, (space, at: number) =>
+    WIDE.test(raw[at - 1] ?? '') && WIDE.test(raw[at + space.length] ?? '') ? '' : space,
+  );
+
 const cache = new Map<string, string>();
 
 function foldCluster(raw: string): string {

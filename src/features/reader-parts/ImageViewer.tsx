@@ -7,6 +7,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
@@ -63,7 +64,6 @@ export function ImageViewer({
   const open = current !== null;
   const image = useLast(current);
   useOverlay(useId(), 'modal', open);
-  const popup = useRef<HTMLDivElement>(null);
   return (
     <Dialog.Root
       open={open}
@@ -72,24 +72,29 @@ export function ImageViewer({
       disablePointerDismissal
     >
       <Dialog.Portal>
-        <Dialog.Popup
-          ref={popup}
-          className={styles.viewer}
-          style={{ '--viewer-bg': background, '--viewer-fg': foreground } as CSSProperties}
-          aria-label={image?.alt ? `Picture: ${image.alt}` : 'Picture'}
-          initialFocus={popup}
-          finalFocus={() => focusHome?.() ?? true}
-        >
-          {image && <Stage key={image.src} image={image} onClose={onClose} />}
-        </Dialog.Popup>
+        {image && (
+          <Viewer
+            key={image.src}
+            image={image}
+            onClose={onClose}
+            focusHome={focusHome}
+            style={{ '--viewer-bg': background, '--viewer-fg': foreground } as CSSProperties}
+          />
+        )}
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) {
+function Viewer({
+  image,
+  onClose,
+  focusHome,
+  style,
+}: Pick<ImageViewerProps, 'onClose' | 'focusHome'> & { image: ViewerImage; style: CSSProperties }) {
+  /** Has the focus from the start and hears every key, also those of the toolbar buttons. */
+  const popup = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
-  const root = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState<Size | null>(null);
   const [failed, setFailed] = useState(false);
   const [room, setRoom] = useState<Room>({ width: 1, height: 1 });
@@ -206,9 +211,30 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
     run();
   };
 
+  // The second click of a double-click on the page lands here, on whatever is now under the pointer.
+  const opening = useRef(true);
+  const endOpening = (e: ReactMouseEvent) => {
+    if (opening.current && e.detail > 1) {
+      e.preventDefault();
+      e.stopPropagation();
+    } else opening.current = false;
+  };
+
+  // Not `disabled`: a button that turns itself off would drop the focus, and the keys with it.
+  const off = (when: boolean) => (when ? true : undefined);
   const percent = Math.round((image.vector ? view.scale / fit : view.scale) * 100);
   return (
-    <div ref={root} className={styles.root} onKeyDown={onKey}>
+    <Dialog.Popup
+      ref={popup}
+      className={styles.viewer}
+      style={style}
+      aria-label={image.alt ? `Picture: ${image.alt}` : 'Picture'}
+      initialFocus={popup}
+      finalFocus={() => focusHome?.() ?? true}
+      onKeyDown={onKey}
+      onClickCapture={endOpening}
+      onDoubleClickCapture={endOpening}
+    >
       <div
         ref={stage}
         className={styles.stage}
@@ -263,7 +289,7 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
         <IconButton
           label="Zoom out"
           shortcut="-"
-          disabled={!natural || isFit}
+          aria-disabled={off(!natural || isFit)}
           onClick={() => zoomTo((v) => v.scale / STEP)}
         >
           <ZoomOut size={20} strokeWidth={1.5} aria-hidden />
@@ -274,7 +300,7 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
         <IconButton
           label="Zoom in"
           shortcut="+"
-          disabled={!natural || view.scale >= maxScale(fit) * 0.999}
+          aria-disabled={off(!natural || view.scale >= maxScale(fit) * 0.999)}
           onClick={() => zoomTo((v) => v.scale * STEP)}
         >
           <ZoomIn size={20} strokeWidth={1.5} aria-hidden />
@@ -282,7 +308,7 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
         <IconButton
           label={isFit ? 'Enlarge' : 'Whole picture'}
           shortcut={isFit ? undefined : '0'}
-          disabled={!natural}
+          aria-disabled={off(!natural)}
           onClick={() => toggle()}
         >
           {isFit ? (
@@ -296,6 +322,6 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
           <X size={20} strokeWidth={1.5} aria-hidden />
         </IconButton>
       </div>
-    </div>
+    </Dialog.Popup>
   );
 }

@@ -3,8 +3,13 @@
  * Locator.charOffset indexes (buildSectionText); block boundaries, line breaks and text that is not
  * part of the reading line (ruby annotations, hidden notes) are marked on the side.
  */
-import { buildSectionText, sectionString, type SectionText } from '../renderers/flow/sectionText';
-import { BLOCK_BREAK, charWidth, FoldBuilder, type Folded } from './fold';
+import {
+  buildSectionText,
+  offsetOfBoundary,
+  sectionString,
+  type SectionText,
+} from '../renderers/flow/sectionText';
+import { BLOCK_BREAK, charWidth, FoldBuilder, hiddenBreaks, type Folded } from './fold';
 
 const BLOCKS = new Set(
   (
@@ -48,8 +53,39 @@ export function indexSection(
   text: SectionText = buildSectionText(doc),
 ): SectionIndex {
   const raw = sectionString(text);
-  const runs: Run[] = [];
+  const runs = readingRuns(doc, text);
   const fold = new FoldBuilder(raw.length);
+  for (const { start, end, gap } of runs) {
+    if (gap) fold.gap(gap, start);
+    fold.add(raw.slice(start, end), start);
+  }
+  return { raw, runs, folded: fold.done() };
+}
+
+/**
+ * The text of a range as the search reads it (no ruby readings, no hidden text), one string for
+ * each paragraph it touches. A match never runs across paragraphs, so only a single one can be
+ * looked up.
+ */
+export function readingBlocks(doc: Document, range: Range): string[] {
+  const text = buildSectionText(doc);
+  const from = offsetOfBoundary(text, range.startContainer, range.startOffset);
+  const to = offsetOfBoundary(text, range.endContainer, range.endOffset);
+  const source = { raw: sectionString(text), runs: readingRuns(doc, text) };
+  const blocks: string[] = [];
+  let start = from;
+  for (const r of source.runs) {
+    if (r.gap !== 'block' || r.start <= from) continue;
+    if (r.start >= to) break;
+    blocks.push(readingText(source, start, r.start));
+    start = r.start;
+  }
+  blocks.push(readingText(source, start, to));
+  return blocks.map((b) => b.trim()).filter(Boolean);
+}
+
+function readingRuns(doc: Document, text: SectionText): Run[] {
+  const runs: Run[] = [];
   let node = 0; // next entry of text.nodes; both walks are in document order
   let gap: Run['gap'] = null;
   const root = doc.body ?? doc.documentElement;
@@ -63,12 +99,10 @@ export function indexSection(
       if (!skipping && (UNREAD.has(el.localName) || el.hasAttribute('hidden'))) skipping = el;
     } else if (n.nodeType === TEXT && n === text.nodes[node]) {
       const start = text.starts[node]!;
-      const data = text.nodes[node]!.data;
+      const length = text.lengths[node]!;
       node++;
       if (!skipping) {
-        if (gap) fold.gap(gap, start);
-        fold.add(data, start);
-        runs.push({ start, end: start + data.length, gap });
+        runs.push({ start, end: start + length, gap });
         gap = null;
       }
     }
@@ -82,7 +116,7 @@ export function indexSection(
     }
     n = next;
   }
-  return { raw, runs, folded: fold.done() };
+  return runs;
 }
 
 /** Non-overlapping matches of a folded query, in reading order. */
@@ -100,13 +134,13 @@ export function* matchesIn(index: SectionIndex, query: string): Generator<RawMat
 
 const HIDDEN_CHARS = /[\u00ad\u200b\u2060\ufeff]/g;
 /** Reading text of the raw range [from, to), white space collapsed. */
-function readingText(index: SectionIndex, from: number, to: number): string {
+function readingText(index: Pick<SectionIndex, 'raw' | 'runs'>, from: number, to: number): string {
   let out = '';
   for (let i = firstRun(index.runs, from); i < index.runs.length; i++) {
     const r = index.runs[i]!;
     if (r.start >= to) break;
     if (r.gap && r.start > from) out += ' ';
-    out += index.raw.slice(Math.max(from, r.start), Math.min(to, r.end));
+    out += hiddenBreaks(index.raw.slice(Math.max(from, r.start), Math.min(to, r.end)));
   }
   return out.replace(HIDDEN_CHARS, '').replace(/\s+/g, ' ');
 }

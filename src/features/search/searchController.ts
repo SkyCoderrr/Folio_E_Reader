@@ -2,6 +2,9 @@
  * State of the in-book search panel: runs a BookSearcher for the typed query, groups what it finds
  * by chapter, and steps through the matches. Plain class (subscribe / getState), so the reader can
  * drive it from shortcuts while the panel is closed.
+ *
+ * Every match of the book is known and can be stepped to. The list holds a run of them (up to
+ * `maxListed`): the first ones, or those around the current match.
  */
 import type { BookSource } from '../../engine/book/BookSource';
 import {
@@ -9,6 +12,7 @@ import {
   foldQuery,
   isSearchable,
   type SearchHit,
+  type SearchMatch,
   type SearchPaint,
 } from '../../engine/search';
 
@@ -24,15 +28,17 @@ export interface SearchState {
   query: string;
   /** 'short': the query is one letter, which is not searched. */
   status: 'idle' | 'short' | 'searching' | 'done';
+  /** The listed matches: `listedCount` of them, from match number `listedFrom` (0-based). */
   groups: readonly SearchGroup[];
+  listedFrom: number;
+  listedCount: number;
+  /** All matches in the book found so far. */
   count: number;
-  /** Position of the current match in the list, 0-based; -1 = none opened yet. */
+  /** Number of the current match among all of them, 0-based; -1 = none opened yet. */
   activeIndex: number;
   active: SearchHit | null;
   /** 0..1 while searching. */
   progress: number;
-  /** More matches than the list holds. */
-  limited: boolean;
   /** Sections that could not be read. */
   failed: number;
 }
@@ -48,36 +54,59 @@ export interface SearchControllerOptions {
   /** Where the reader is now: the first Enter goes to the next match from here. */
   position?: () => TextPosition | null;
   sectionChars?: () => readonly number[] | null;
-  maxHits?: number;
+  /** Default 1000. */
+  maxListed?: number;
 }
 
 const IDLE: SearchState = {
   query: '',
   status: 'idle',
   groups: [],
+  listedFrom: 0,
+  listedCount: 0,
   count: 0,
   activeIndex: -1,
   active: null,
   progress: 0,
-  limited: false,
   failed: 0,
 };
 const TYPING_MS = 160;
 const PUBLISH_MS = 100;
+const MAX_LISTED = 1000;
 
 const before = (a: TextPosition, b: TextPosition) =>
   a.sectionIndex < b.sectionIndex ||
   (a.sectionIndex === b.sectionIndex && a.charOffset < b.charOffset);
 
+/** Number of the first match at or after `at`; the length when there is none. */
+function firstFrom(matches: readonly SearchMatch[], at: TextPosition): number {
+  let lo = 0;
+  let hi = matches.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (before(matches[mid]!, at)) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 export class SearchController {
   readonly #searcher: BookSearcher;
   readonly #options: SearchControllerOptions;
+  readonly #maxListed: number;
   readonly #listeners = new Set<() => void>();
   #state = IDLE;
-  /** Matches of the running or finished search; the published groups are built from them. */
+  /** All matches of the running or finished search. */
+  #matches: SearchMatch[] = [];
+  /** The listed ones, #matches[#from] and on; #groups is built from them. */
   #hits: SearchHit[] = [];
+  #from = 0;
   #groups: SearchGroup[] = [];
-  /** The folded query #hits belong to. */
+  /** Changes when the list starts elsewhere: what was being described for it is dropped. */
+  #listing = 0;
+  /** The list is being moved to another part of the matches, to open this one there (-1 = none). */
+  #moving: number | null = null;
+  /** The folded query #matches belong to. */
   #searched = '';
   #timer: ReturnType<typeof setTimeout> | undefined;
   #abort: AbortController | null = null;
@@ -87,6 +116,7 @@ export class SearchController {
   constructor(source: BookSource, options: SearchControllerOptions) {
     this.#searcher = new BookSearcher(source, { sectionChars: options.sectionChars });
     this.#options = options;
+    this.#maxListed = options.maxListed ?? MAX_LISTED;
   }
 
   getState = (): SearchState => this.#state;
@@ -104,7 +134,8 @@ export class SearchController {
     this.#stop();
     if (!needle || !isSearchable(query)) {
       this.#searched = '';
-      this.#hits = [];
+      this.#matches = [];
+      this.#list(0, []);
       this.#set({ ...IDLE, query, status: needle ? 'short' : 'idle' });
       return;
     }
@@ -125,8 +156,16 @@ export class SearchController {
 
   open = (hit: SearchHit): void => {
     this.#wanted = null;
-    this.#set({ active: hit, activeIndex: this.#hits.indexOf(hit) });
+    if (this.#moving !== null) this.#stayListed();
+    const at = this.#hits.indexOf(hit);
+    this.#set({ ...this.#listed(), active: hit, activeIndex: at < 0 ? -1 : this.#from + at });
     this.#options.open(hit);
+  };
+
+  /** Lists the matches after (1) or before (-1) the listed ones. */
+  showMore = (dir: 1 | -1): void => {
+    const from = this.#from + (dir > 0 ? this.#hits.length : -this.#maxListed);
+    if (from < this.#matches.length) void this.#moveList(Math.max(0, from), -1);
   };
 
   retry = (): void => {
@@ -135,15 +174,18 @@ export class SearchController {
 
   /** What to paint in a mounted section (null = nothing): pass to paintSearchHits. */
   paintFor = (sectionIndex: number): Pick<SearchPaint, 'current' | 'others'> | null => {
-    const { active, groups } = this.#state;
-    const inSection = groups
-      .flatMap((g) => g.hits)
-      .filter((h) => h.locator.sectionIndex === sectionIndex);
-    if (!inSection.length) return null;
-    const span = (h: SearchHit) => ({ charOffset: h.locator.charOffset, length: h.length });
+    const from = firstFrom(this.#matches, { sectionIndex, charOffset: 0 });
+    const to = firstFrom(this.#matches, { sectionIndex: sectionIndex + 1, charOffset: 0 });
+    if (from === to) return null;
+    const { active } = this.#state;
     return {
-      current: active?.locator.sectionIndex === sectionIndex ? span(active) : null,
-      others: inSection.map(span),
+      current:
+        active?.locator.sectionIndex === sectionIndex
+          ? { charOffset: active.locator.charOffset, length: active.length }
+          : null,
+      others: this.#matches
+        .slice(from, to)
+        .map(({ charOffset, length }) => ({ charOffset, length })),
     };
   };
 
@@ -159,48 +201,111 @@ export class SearchController {
     this.#wanted = wanted;
     const abort = (this.#abort = new AbortController());
     this.#searched = foldQuery(query);
-    this.#hits = [];
-    this.#groups = [];
-    let failed = 0;
+    this.#matches = [];
+    this.#list(0, []);
+    const unread = new Set<number>();
     let published = -Infinity;
-    const publish = (status: SearchState['status'], progress: number, limited: boolean) => {
+    const publish = (status: SearchState['status'], progress: number) => {
       published = performance.now();
       const { active } = this.#state;
-      const activeIndex = active
-        ? this.#hits.findIndex((h) => h.id === active.id && h.length === active.length)
-        : -1;
+      const activeIndex = active ? this.#indexOf(active) : -1;
       this.#set({
+        ...this.#listed(),
         status,
         progress,
-        limited,
-        failed,
+        failed: unread.size,
         activeIndex,
-        active: this.#hits[activeIndex] ?? null,
-        groups: [...this.#groups],
-        count: this.#hits.length,
+        active: activeIndex < 0 ? null : active,
       });
       this.#resolveStep();
     };
     this.#set({ status: 'searching', progress: 0 });
-    let last = { progress: 0, limited: false };
-    for await (const batch of this.#searcher.search(query, {
-      signal: abort.signal,
-      maxHits: this.#options.maxHits,
-    })) {
+    for await (const batch of this.#searcher.search(query, { signal: abort.signal })) {
       if (this.#abort !== abort) return;
-      if (batch.failed) failed++;
-      this.#append(batch.hits);
-      last = batch;
-      if (this.#hits.length && performance.now() - published > PUBLISH_MS)
-        publish('searching', batch.progress, false);
+      if (batch.failed) unread.add(batch.sectionIndex);
+      for (const match of batch.matches) this.#matches.push(match);
+      await this.#fillList(abort.signal);
+      if (this.#abort !== abort) return;
+      if (this.#matches.length && performance.now() - published > PUBLISH_MS)
+        publish('searching', batch.progress);
     }
     if (this.#abort !== abort) return;
-    this.#abort = null;
-    publish('done', 1, last.limited);
+    publish('done', 1);
+    // The current match was kept from the last query and is not among the first ones.
+    const { activeIndex } = this.#state;
+    if (activeIndex >= 0 && this.#moving === null && !this.#hits[activeIndex - this.#from])
+      await this.#moveList(this.#around(activeIndex), -1);
+  }
+
+  #indexOf(hit: SearchHit): number {
+    const i = firstFrom(this.#matches, hit.locator as TextPosition);
+    const match = this.#matches[i];
+    return match?.sectionIndex === hit.locator.sectionIndex &&
+      match.charOffset === hit.locator.charOffset &&
+      match.length === hit.length
+      ? i
+      : -1;
+  }
+
+  #listed = (): Pick<SearchState, 'groups' | 'listedFrom' | 'listedCount' | 'count'> => ({
+    groups: [...this.#groups],
+    listedFrom: this.#from,
+    listedCount: this.#hits.length,
+    count: this.#matches.length,
+  });
+  #list(from: number, hits: SearchHit[]): void {
+    this.#stayListed();
+    this.#from = from;
+    this.#hits = [];
+    this.#groups = [];
+    this.#append(hits);
+  }
+  /** Gives up on moving the list. */
+  #stayListed(): void {
+    this.#listing++;
+    this.#moving = null;
+  }
+  /** Where a list that shows match number `index` starts: more of it lies ahead than behind. */
+  #around = (index: number): number => Math.max(0, index - Math.floor(this.#maxListed / 4));
+
+  /** Describes the matches that follow the listed ones, while there is room. */
+  async #fillList(signal?: AbortSignal): Promise<void> {
+    if (this.#moving !== null) return; // the new list takes what is there when it is made
+    const listing = this.#listing;
+    const from = this.#from + this.#hits.length;
+    const next = this.#matches.slice(from, this.#from + this.#maxListed);
+    if (!next.length) return;
+    const hits = await this.#describe(next, signal);
+    if (listing === this.#listing && from === this.#from + this.#hits.length) this.#append(hits);
+  }
+
+  /** Lists the matches from number `from`, then opens match number `open` (-1 = none). */
+  async #moveList(from: number, open: number): Promise<void> {
+    const listing = ++this.#listing;
+    this.#moving = open;
+    const hits = await this.#describe(this.#matches.slice(from, from + this.#maxListed));
+    if (listing !== this.#listing) return;
+    this.#list(from, hits);
+    await this.#fillList(); // the search may have gone on meanwhile
+    if (listing + 1 !== this.#listing) return;
+    this.#set(this.#listed());
+    const hit = this.#hits[open - from];
+    if (open >= 0 && hit) this.open(hit);
+  }
+
+  /** Not in the list when their section cannot be read again (the file is gone). */
+  async #describe(matches: SearchMatch[], signal?: AbortSignal): Promise<SearchHit[]> {
+    try {
+      return await this.#searcher.describe(matches, signal);
+    } catch (error) {
+      console.warn('[search] matches', error);
+      return [];
+    }
   }
 
   /** Appends to the last group in place of a rebuild: only that row group renders again. */
   #append(hits: readonly SearchHit[]): void {
+    let grown: SearchHit[] | null = null; // matches of the last group, once they are a new array
     for (const hit of hits) {
       const group = this.#groups[this.#groups.length - 1];
       const prev = group?.hits[group.hits.length - 1];
@@ -209,33 +314,43 @@ export class SearchController {
         prev.tocKey === hit.tocKey &&
         // Without a table of contents each section is a group of its own.
         (hit.tocKey !== null || prev.locator.sectionIndex === hit.locator.sectionIndex);
-      if (group && same)
-        this.#groups[this.#groups.length - 1] = { ...group, hits: [...group.hits, hit] };
-      else this.#groups.push({ key: hit.id, chapter: hit.chapter, hits: [hit] });
+      if (!group || !same)
+        this.#groups.push({ key: hit.id, chapter: hit.chapter, hits: (grown = []) });
+      else if (!grown)
+        this.#groups[this.#groups.length - 1] = { ...group, hits: (grown = [...group.hits]) };
+      grown!.push(hit);
       this.#hits.push(hit);
     }
   }
 
   #resolveStep(): void {
     const dir = this.#wanted;
-    const { status, activeIndex, count } = this.#state;
     if (!dir || this.#timer !== undefined) return;
-    const done = status === 'done';
-    const hits = this.#hits.slice(0, count);
-    if (!hits.length) {
+    const done = this.#state.status === 'done';
+    const total = this.#matches.length;
+    if (!total) {
       if (done) this.#wanted = null;
       return;
     }
     let to: number;
-    if (activeIndex >= 0) to = activeIndex + dir;
+    // Enter again while the list is on its way to the last target: go on from that one.
+    const current = this.#moving !== null && this.#moving >= 0 ? this.#moving : this.#state.activeIndex;
+    if (current >= 0) to = current + dir;
     else {
       const here = this.#options.position?.() ?? { sectionIndex: 0, charOffset: 0 };
-      const ahead = hits.findIndex((h) => !before(h.locator, here));
-      if (ahead < 0 && !done) return; // the scan has not reached the reader yet
-      to = ahead < 0 ? (dir > 0 ? hits.length : hits.length - 1) : dir > 0 ? ahead : ahead - 1;
+      const ahead = firstFrom(this.#matches, here);
+      if (ahead === total && !done) return; // the scan has not reached the reader yet
+      to = dir > 0 ? ahead : ahead - 1;
     }
-    if ((to < 0 || to >= hits.length) && !done) return;
-    this.open(hits[(to + hits.length) % hits.length]!);
+    if ((to < 0 || to >= total) && !done) return;
+    this.#openAt((to + total) % total);
+  }
+
+  #openAt(index: number): void {
+    this.#wanted = null;
+    const hit = this.#moving === null ? this.#hits[index - this.#from] : undefined;
+    if (hit) this.open(hit);
+    else void this.#moveList(this.#around(index), index);
   }
 
   #clearTimer(): void {
@@ -247,6 +362,7 @@ export class SearchController {
     this.#abort?.abort();
     this.#abort = null;
     this.#wanted = null;
+    this.#stayListed();
   }
   #set(patch: Partial<SearchState>): void {
     this.#state = { ...this.#state, ...patch };

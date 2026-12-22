@@ -9,7 +9,9 @@ import {
   paintSearchHits,
   clearSearchHits,
   spanRange,
+  readingBlocks,
   type SearchHit,
+  type SearchMatch,
 } from '.';
 import { foldText } from './fold';
 
@@ -46,10 +48,11 @@ function bookOf(
   };
 }
 
-async function find(book: BookSource, query: string, options = {}): Promise<SearchHit[]> {
-  const out: SearchHit[] = [];
-  for await (const b of new BookSearcher(book).search(query, options)) out.push(...b.hits);
-  return out;
+async function find(book: BookSource, query: string): Promise<SearchHit[]> {
+  const searcher = new BookSearcher(book);
+  const out: SearchMatch[] = [];
+  for await (const b of searcher.search(query)) out.push(...b.matches);
+  return searcher.describe(out);
 }
 /** The raw text a hit covers, read back through the renderers' own offset code. */
 function covered(body: string, hit: SearchHit): string {
@@ -179,16 +182,15 @@ describe('BookSearcher', () => {
     expect(short!.excerpt).toEqual({ before: 'a ', match: 'needle', after: ' b' });
   });
 
-  it('stops at the limit and says so', async () => {
-    const batches = [];
-    for await (const b of new BookSearcher(
-      bookOf(['<p>ab ab</p>', '<p>ab ab ab</p>', '<p>ab</p>']),
-    ).search('ab', { maxHits: 4 }))
-      batches.push([b.hits.length, b.limited]);
-    expect(batches).toEqual([
-      [2, false],
-      [2, true],
-    ]);
+  it('finds every match of a common word, as positions; excerpts only for those asked for', async () => {
+    const searcher = new BookSearcher(bookOf(['<p>ab</p>', `<p>${'ab '.repeat(3000)}</p>`]));
+    const matches: SearchMatch[] = [];
+    for await (const b of searcher.search('ab')) matches.push(...b.matches);
+    expect(matches).toHaveLength(3001);
+    expect(matches[3000]).toEqual({ sectionIndex: 1, charOffset: 8997, length: 2 });
+    const [first, last] = await searcher.describe([matches[0]!, matches[3000]!]);
+    expect(first!.excerpt).toEqual({ before: '', match: 'ab', after: '' });
+    expect(last).toMatchObject({ id: '1:8997', length: 2, locator: { charOffset: 8997 } });
   });
 
   it('stops when aborted, between sections and while one is being read', async () => {
@@ -214,7 +216,7 @@ describe('BookSearcher', () => {
     const run = async () => {
       const out: unknown[] = [];
       for await (const b of searcher.search('ab'))
-        out.push([b.sectionIndex, b.hits.length, b.failed, b.progress === 1]);
+        out.push([b.sectionIndex, b.matches.length, b.failed, b.progress === 1]);
       return out;
     };
     const expected = [
@@ -243,6 +245,40 @@ describe('BookSearcher', () => {
     expect((await find(book, 'needle')).map((h) => h.locator.charOffset)).toEqual([2]);
     expect(load).toHaveBeenCalledOnce();
     expect(unload).toHaveBeenCalledOnce();
+  });
+});
+
+describe('readingBlocks', () => {
+  /** What a selection of the text from `from` to the end of `to` looks up, and what it finds. */
+  const select = async (body: string, from: string, to: string) => {
+    const doc = new DOMParser().parseFromString(page(body), 'text/html');
+    const text = buildSectionText(doc);
+    const raw = sectionString(text);
+    const range = rangeAtOffset(doc, text, raw.indexOf(from));
+    const end = rangeAtOffset(doc, text, raw.indexOf(to) + to.length - 1);
+    range.setEnd(end.startContainer, end.startOffset + 1);
+    const blocks = readingBlocks(doc, range);
+    return [blocks, blocks.length === 1 ? (await find(bookOf([body]), blocks[0]!)).length : 0];
+  };
+
+  it('leaves out ruby readings and hidden text, so that the selection is found', async () => {
+    const ruby = '<p>x<ruby>猴<rt>hóu</rt>王<rt>wáng</rt></ruby>在</p>';
+    expect(await select(ruby, '猴', '王')).toEqual([['猴王'], 1]);
+    expect(await select('<p>one <b hidden>no</b> two</p>', 'one', 'two')).toEqual([['one two'], 1]);
+  });
+  it('reads line breaks as the search does', async () => {
+    expect(await select('<p>漢字\n漢字 a\n b</p>', '漢', 'b')).toEqual([['漢字漢字 a b'], 1]);
+    expect(await select('<p>five<br>six</p>', 'five', 'six')).toEqual([['five six'], 1]);
+  });
+  it('gives one text for each paragraph', async () => {
+    const body = '<h1>Setting out</h1>\n<p>The party left</p>';
+    expect(await select(body, 'out', 'The')).toEqual([['out', 'The'], 0]);
+    // A triple click selects up to the start of the next paragraph.
+    const doc = new DOMParser().parseFromString(page(body), 'text/html');
+    const range = doc.createRange();
+    range.setStart(doc.querySelector('h1')!.firstChild!, 0);
+    range.setEnd(doc.querySelector('p')!, 0);
+    expect(readingBlocks(doc, range)).toEqual(['Setting out']);
   });
 });
 

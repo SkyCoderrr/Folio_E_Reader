@@ -13,16 +13,12 @@ import { useOverlay } from '../../state/overlayStore';
 import { Button } from '../../ui/Button';
 import { useBookPress } from './bookPress';
 import type { Footnote, NoteNode } from './footnotes';
+import type { AnchorRect } from './place';
 import { useLast } from './useLast';
 import styles from './parts.module.css';
 
-/** Viewport rectangle in the app window (not in the section iframe). */
-export interface AnchorRect {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
+/** A note that is still being read from the book. */
+export type PendingNote = Pick<Footnote, 'marker'> & { content: null };
 /** Reading colours and type, so the note reads like the page it belongs to. */
 export interface NoteTheme {
   background: string;
@@ -35,8 +31,8 @@ export interface NoteTheme {
 }
 export interface FootnotePopoverProps {
   /** null = closed. */
-  note: Footnote | null;
-  /** The marker that opened it. */
+  note: Footnote | PendingNote | null;
+  /** The marker that opened it. Close the popover when the marker moves (useBookMove). */
   anchor: AnchorRect | null;
   theme?: NoteTheme;
   onClose: () => void;
@@ -49,8 +45,12 @@ export interface FootnotePopoverProps {
 }
 
 const PAGE_KEYS = new Set(['PageDown', 'PageUp', 'ArrowLeft', 'ArrowRight']);
+const LINE_PX = 40;
 
-/** A note shown at its marker. Escape, a page key, a press on the page or Close dismisses it. */
+/**
+ * A note shown at its marker. Escape, a page key, a press on the page or Close dismisses it; the
+ * up and down arrows, Home and End move within a long one.
+ */
 export function FootnotePopover({
   note: current,
   anchor,
@@ -70,6 +70,19 @@ export function FootnotePopover({
   const title = useId();
 
   const onKey = (e: KeyboardEvent) => {
+    const lines: Record<string, number> = {
+      ArrowUp: -LINE_PX,
+      ArrowDown: LINE_PX,
+      Home: -Infinity,
+      End: Infinity,
+    };
+    const by = lines[e.key];
+    if (by !== undefined && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      e.preventDefault();
+      const el = body.current;
+      if (el) el.scrollTop = Math.min(el.scrollHeight, Math.max(0, el.scrollTop + by));
+      return;
+    }
     if (!PAGE_KEYS.has(e.key) && !(e.key === ' ' && e.target === popup.current)) return;
     e.preventDefault();
     const el = body.current;
@@ -138,17 +151,23 @@ export function FootnotePopover({
                     lineHeight: theme?.lineHeight,
                   }}
                 >
-                  {render(note.content, (href) => onLink?.(href, note))}
+                  {note.content ? (
+                    render(note.content, (href) => onLink?.(href, note))
+                  ) : (
+                    <p role="status">Loading note…</p>
+                  )}
                 </div>
-                <div className={styles.noteFoot}>
-                  <Button
-                    variant="ghost"
-                    className={styles.noteGo}
-                    onClick={() => onGoToNote(note)}
-                  >
-                    Go to note
-                  </Button>
-                </div>
+                {note.content && (
+                  <div className={styles.noteFoot}>
+                    <Button
+                      variant="ghost"
+                      className={styles.noteGo}
+                      onClick={() => onGoToNote(note)}
+                    >
+                      Go to note
+                    </Button>
+                  </div>
+                )}
               </>
             )}
           </Popover.Popup>

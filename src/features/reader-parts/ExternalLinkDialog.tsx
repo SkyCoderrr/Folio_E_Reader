@@ -66,7 +66,8 @@ function LinkDialog({
   };
 
   const mail = link.kind === 'mail';
-  const blocked = link.kind === 'blocked';
+  const missing = link.kind === 'missing';
+  const blocked = missing || link.kind === 'blocked';
   return (
     <Dialog
       open={open}
@@ -81,7 +82,9 @@ function LinkDialog({
       }
       description={
         blocked
-          ? 'Folio opens only web and email addresses. You can copy this one instead.'
+          ? missing
+            ? 'It does not lead to a page of this book. You can copy its address.'
+            : 'Folio opens only web and email addresses. You can copy this one instead.'
           : mail
             ? 'This book links to an email address. Your mail app will open.'
             : 'This book links to a website outside Folio.'

@@ -107,11 +107,6 @@
   /* a row brought into view clears the group heading above and the footer below */
   scroll-padding-block: 36px 40px;
 }
-.group {
-  /* Long lists: groups out of view are not laid out. */
-  content-visibility: auto;
-  contain-intrinsic-size: auto 240px;
-}
 .groupHead {
   position: sticky;
   top: 0;

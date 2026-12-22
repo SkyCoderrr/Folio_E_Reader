@@ -50,10 +50,11 @@ const textOf = (n: Node | null) => (n?.textContent ?? '').replace(/\s+/g, ' ').t
 function isRaised(a: Element): boolean {
   const only =
     a.children.length === 1 && textOf(a) === textOf(a.children[0]!) ? a.children[0]! : null;
-  const around = a.parentElement;
-  const candidates = [a, only, around && textOf(around) === textOf(a) ? around : null];
+  const candidates: Element[] = only ? [only, a] : [a];
+  // One <sup> can hold several markers: "<sup><a>1</a>, <a>2</a></sup>".
+  for (let p = a.parentElement; p && INLINE.has(p.localName); p = p.parentElement)
+    candidates.push(p);
   return candidates.some((el) => {
-    if (!el) return false;
     if (el.localName === 'sup') return true;
     const align = el.ownerDocument.defaultView?.getComputedStyle(el).verticalAlign ?? '';
     return align === 'super' || align === 'text-top' || parseFloat(align) > 0;
@@ -89,6 +90,28 @@ export function noteLinkKind(a: Element): 'note' | 'maybe' | null {
   if (!bracketed && !isRaised(a)) return null;
   // At the start of its paragraph it is the note's own number, which leads back to the text.
   return startsBlock(a) ? null : 'maybe';
+}
+
+/**
+ * The link a click at (x, y) in the section document is meant for. The enlarged hit area of a note
+ * marker lies over its neighbours ("[1][2]"), so among the links there it is the one whose text is
+ * nearest.
+ */
+export function linkAtPoint(hit: Element, x: number, y: number): Element {
+  let best = hit;
+  let least = Infinity;
+  for (const a of [hit, ...blockOf(hit).querySelectorAll('a[href]')]) {
+    const style = a.ownerDocument.defaultView?.getComputedStyle(a);
+    const px = (side: string) => parseFloat(style?.getPropertyValue(`padding-${side}`) ?? '') || 0;
+    for (const r of a.getClientRects()) {
+      if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      const dx = Math.max(r.left + px('left') - x, x - (r.right - px('right')), 0);
+      const dy = Math.max(r.top + px('top') - y, y - (r.bottom - px('bottom')), 0);
+      const far = Math.hypot(dx, dy);
+      if (far < least) [best, least] = [a, far];
+    }
+  }
+  return best;
 }
 
 /** The marker without brackets, for the popover title. */

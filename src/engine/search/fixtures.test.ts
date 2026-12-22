@@ -17,10 +17,11 @@ it.each([
 ] as const)('%s: %s', async (name, query, count, chapter) => {
   const file = new NodeFile([await readFile(`tests/fixtures/${name}`)], name) as unknown as File;
   const book = await epubSource(file, { viewport: { width: 1200, height: 800 } });
+  const searcher = new BookSearcher(book);
   const hits: SearchHit[] = [];
-  for await (const batch of new BookSearcher(book).search(query)) {
+  for await (const batch of searcher.search(query)) {
     expect(batch.failed).toBe(false);
-    hits.push(...batch.hits);
+    hits.push(...(await searcher.describe(batch.matches)));
   }
   expect(hits).toHaveLength(count);
   expect(hits.some((h) => h.chapter?.startsWith(chapter))).toBe(true);

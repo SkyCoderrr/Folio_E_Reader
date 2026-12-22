@@ -1,4 +1,5 @@
 import type { MenuEntry } from '../../ui/Menu';
+import { isSearchable } from '../../engine/search';
 import type { ReaderContext } from './readerContext';
 
 export interface ReaderMenuActions {
@@ -29,16 +30,15 @@ export function readerMenuItems(
 ): MenuEntry[] {
   const keys = info.shortcuts ?? {};
   const items: MenuEntry[] = [];
-  const { selection, image, link } = ctx;
+  const { selection, searchText, image, link } = ctx;
   if (selection)
     items.push({ label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => act.onCopy(selection) });
   // A whole paragraph is copied, not looked up.
-  const words = selection.replace(/\s+/g, ' ');
-  if (words && words.length <= MAX_SEARCH)
+  if (isSearchable(searchText) && searchText.length <= MAX_SEARCH)
     items.push({
       label: 'Search in book',
       shortcut: keys.search,
-      onSelect: () => act.onSearch(words),
+      onSelect: () => act.onSearch(searchText),
     });
   if (image) items.push({ label: 'View picture', onSelect: () => act.onViewImage(image) });
   if (link && EXTERNAL.test(link))
