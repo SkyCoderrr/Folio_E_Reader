@@ -573,3 +573,96 @@ fn importing_a_book_that_waits_in_an_old_folder_restores_it_at_once() {
     .unwrap();
     assert!(!Path::new(&old).exists() && Path::new(&again.file_path).exists());
 }
+fn add(db: &Database, source: &Path) -> BookRecord {
+    let mut journal = e_reader_lib::import::journal::Journal::load(db).unwrap();
+    let (_, book) = e_reader_lib::import::pipeline::item(db, &mut journal, source).unwrap();
+    book.unwrap()
+}
+fn resume(db: &Database) {
+    let closing = std::sync::atomic::AtomicBool::new(false);
+    library_folder::resume(db, &Default::default(), &closing, &mut false).unwrap();
+}
+fn unfinished(db: &Database, from: &[&Path], to: &Path, kept: &[&str]) {
+    fs::write(
+        db.profile.root.join("folder-move.json"),
+        serde_json::json!({"from":from,"to":to,"kept":kept}).to_string(),
+    )
+    .unwrap();
+}
+#[test]
+fn a_file_added_from_inside_the_library_folder_stays_when_the_library_moves() {
+    let (temp, db, mut settings) = fixture();
+    let first = db.library_dir();
+    fs::create_dir_all(&first).unwrap();
+    let id = blake3::hash(b"mine").to_hex()[..32].to_string();
+    let original = first.join(format!("{id}.txt"));
+    fs::write(&original, "mine").unwrap();
+    add(&db, &original);
+    let second = temp.path().join("second");
+    let result = change(&db, &mut settings, second.to_str(), true).unwrap();
+    assert_eq!((result.moved, result.failed.len()), (1, 0));
+    let copy = second.join(format!("{id}.txt"));
+    assert!(copy.exists() && original.exists());
+    assert!(!db.profile.root.join("folder-move.json").exists());
+    // The next move takes the copy along. Removal deletes it, and never the original.
+    let third = temp.path().join("third");
+    change(&db, &mut settings, third.to_str(), true).unwrap();
+    assert!(!copy.exists());
+    db.remove(&[id]).unwrap();
+    assert_eq!(fs::read_dir(&third).unwrap().count(), 0);
+    assert_eq!(fs::read(&original).unwrap(), b"mine");
+}
+#[test]
+fn a_book_added_from_the_old_folder_of_an_unfinished_move_keeps_its_file() {
+    for removed_first in [false, true] {
+        let (temp, db, _settings) = fixture();
+        fs::create_dir_all(db.library_dir()).unwrap();
+        let old = temp.path().join("old");
+        fs::create_dir(&old).unwrap();
+        let id = blake3::hash(b"mine").to_hex()[..32].to_string();
+        let original = old.join(format!("{id}.txt"));
+        fs::write(&original, "mine").unwrap();
+        unfinished(&db, &[&old], &db.library_dir(), &[]);
+        let copy = add(&db, &original).file_path;
+        if !removed_first {
+            resume(&db);
+            assert!(original.exists());
+        }
+        db.remove(&[id]).unwrap();
+        assert!(original.exists() && !Path::new(&copy).exists());
+    }
+}
+#[test]
+fn leaving_the_books_ends_the_say_of_an_earlier_move() {
+    let (temp, db, mut settings) = fixture();
+    let book = real_book(&db, "book");
+    let second = temp.path().join("second");
+    fs::create_dir(&second).unwrap();
+    let there = second.join(format!("{}.txt", book.id));
+    fs::write(&there, "book").unwrap();
+    change(&db, &mut settings, second.to_str(), true).unwrap();
+    // Another book did not make it, so the record is still there.
+    let first = Path::new(&book.file_path).parent().unwrap();
+    unfinished(&db, &[first], &second, &[&book.id]);
+    let third = temp.path().join("third");
+    change(&db, &mut settings, third.to_str(), false).unwrap();
+    db.remove(&[book.id]).unwrap();
+    assert!(Path::new(&book.file_path).exists() && there.exists());
+}
+#[test]
+fn copies_an_earlier_move_had_to_keep_also_survive_the_next_one() {
+    let (temp, db, mut settings) = fixture();
+    let book = real_book(&db, "book");
+    let second = temp.path().join("second");
+    fs::create_dir(&second).unwrap();
+    let there = second.join(format!("{}.txt", book.id));
+    fs::write(&there, "book").unwrap();
+    change(&db, &mut settings, second.to_str(), true).unwrap();
+    let first = Path::new(&book.file_path).parent().unwrap();
+    unfinished(&db, &[first], &second, &[&book.id]);
+    let third = temp.path().join("third");
+    let result = change(&db, &mut settings, third.to_str(), true).unwrap();
+    assert_eq!((result.moved, result.failed.len()), (1, 0));
+    assert!(!db.get(&book.id).unwrap().file_missing);
+    assert!(Path::new(&book.file_path).exists() && there.exists());
+}

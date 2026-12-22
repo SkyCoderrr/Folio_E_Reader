@@ -589,11 +589,18 @@ export interface FileError {
   bookId: BookId;
   message: string;
 }
+/** A book file that Folio did not make itself, or cannot tell: it may be the user's only copy. */
+export interface KeptFile {
+  bookId: BookId;
+  path: AbsPath;
+}
 export interface LibraryRemoveResult {
   /** Unique ids whose DB rows were deleted, in input order. */
   removedIds: BookId[];
   /** Copy/cover/cache cleanup failures, one aggregated error per book (rows remain removed). */
   fileErrors: FileError[];
+  /** Book files that were left where they are, for the user to be told. */
+  keptFiles: KeptFile[];
 }
 
 /** UTF-16 body-text measurements, bound to the full BLAKE3 file hash. */

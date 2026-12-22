@@ -32,7 +32,7 @@ fn book(db: &Database) -> BookRecord {
         file_name: "original.txt".into(),
         file_size: 4,
         cover: false,
-        metadata: json!({}),
+        metadata: json!({"ownFiles":[db.library_dir().join(format!("{ID}.txt"))]}),
     })
     .unwrap()
 }

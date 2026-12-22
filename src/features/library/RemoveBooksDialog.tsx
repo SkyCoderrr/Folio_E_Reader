@@ -24,7 +24,7 @@ export function RemoveBooksDialog({
         if (!open) onClose();
       }}
       title={`Remove ${bookNoun(books)}?`}
-      description={`This deletes Folio’s ${one ? 'copy of the book' : 'copies of these books'}, with ${one ? 'its' : 'their'} reading position, bookmarks, settings and reading statistics. The original ${one ? 'file you added stays where it is' : 'files you added stay where they are'}. This can’t be undone.`}
+      description={`This removes ${one ? 'the book' : 'these books'}, with ${one ? 'its' : 'their'} reading position, bookmarks, settings and reading statistics, and deletes ${one ? 'the copy' : 'the copies'} that Folio made. The original ${one ? 'file you added stays where it is' : 'files you added stay where they are'}. This can’t be undone.`}
       actions={
         <>
           <DialogClose>

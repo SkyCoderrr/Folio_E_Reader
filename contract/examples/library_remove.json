@@ -4,6 +4,7 @@
   },
   "result": {
     "removedIds": ["9b1e47c2a0d35f8e6c7b2a1d0e9f8a7b"],
-    "fileErrors": []
+    "fileErrors": [],
+    "keptFiles": []
   }
 }

@@ -7,12 +7,12 @@ use crate::{
     storage::holds_book,
 };
 pub use moves::resume;
-use moves::{Old, Pending, file_name, remains, settle};
+use moves::{Old, Pending, Rights, file_name, remains, settle};
 pub(crate) use moves::{fetch, leftovers, unmark_waiting};
 use std::{collections::HashSet, fs, io, path::Path, sync::atomic::AtomicBool};
 
 /// Whether two paths are spelled alike. Different spellings may still lead to one folder.
-fn same_path(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_path(a: &Path, b: &Path) -> bool {
     within(a, b) && within(b, a)
 }
 
@@ -100,15 +100,13 @@ pub fn change_with_commit(
     let between = earlier
         .as_ref()
         .filter(|e| e.covers(&previous) && e.covers(&destination));
-    let kept: Vec<_> = if moving {
-        arrived
-            .iter()
-            .filter(|id| between.is_none_or(|e| e.kept.contains(id)))
-            .cloned()
-            .collect()
-    } else {
-        earlier.iter().flat_map(|e| e.kept.clone()).collect()
-    };
+    // What an earlier move had to leave alone stays so: its folder can still be in `from`.
+    let mut kept: Vec<_> = earlier.iter().flat_map(|e| e.kept.clone()).collect();
+    if moving && between.is_none() {
+        kept.extend(arrived.iter().cloned());
+        kept.sort();
+        kept.dedup();
+    }
     // Books left by an unfinished move follow the library, also when only its name changes.
     let pending = (moving
         || renamed
@@ -146,6 +144,22 @@ pub fn change_with_commit(
     *settings = candidate;
     db.set_library_dir(destination.clone());
     db.require_existing_library(settings.effective.library.folder.is_some());
+    if renamed {
+        for book in &books {
+            let name = file_name(book);
+            let carried = db.own_files(&book.id).and_then(|mut own| {
+                if own.has(&previous.join(name)) {
+                    own.drop(&previous.join(name));
+                    own.add(&destination.join(name));
+                    db.set_own_files(&book.id, &own)?;
+                }
+                Ok(())
+            });
+            if let Err(e) = carried {
+                log::warn!("files of {}: {e}", book.id);
+            }
+        }
+    }
     if moving {
         // Again, right before anything is deleted: a folder may have come back meanwhile.
         let old = Old::look(&from, &destination).unwrap_or_else(|e| {
@@ -154,21 +168,26 @@ pub fn change_with_commit(
         });
         let mut unfinished = false;
         for book in books {
-            if kept.contains(&book.id) {
+            if kept.contains(&book.id) && arrived.contains(&book.id) {
                 result.moved += 1;
                 continue;
             }
             let target = destination.join(file_name(&book));
             let verified = arrived.contains(&book.id);
             let stop = AtomicBool::new(false);
-            match settle(db, &old, &target, &book.id, verified, &stop) {
+            let rights = Rights::of(db, &book.id, &kept).inspect_err(|_| unfinished = true);
+            let settled = rights.and_then(|rights| {
+                let settled = settle(db, &old, &target, &book.id, &rights, verified, &stop);
+                unfinished |= remains(&old, &target, &rights);
+                settled
+            });
+            match settled {
                 Ok(()) => result.moved += 1,
                 Err(error) => result.failed.push(FileError {
                     book_id: book.id,
                     message: error.message,
                 }),
             }
-            unfinished |= remains(&old, &target);
         }
         if !unfinished {
             Pending::clear(profile);
