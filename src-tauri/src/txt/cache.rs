@@ -1,6 +1,6 @@
 use super::{
     anchor::Prepared,
-    paragraphs::{Shape, sample, shape},
+    paragraphs::{sample, shape},
     *,
 };
 use crate::profile::{canonical_future, within};

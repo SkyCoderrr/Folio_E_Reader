@@ -10,7 +10,7 @@ export interface SlotGeometry {
   padTop: number;
   /** Space below the last slot. */
   padBottom: number;
-  /** Chapter separator height, drawn at the top of every slot except slot 0 and `continued` ones. */
+  /** Chapter separator height, drawn at the top of every slot except slot 0. */
   separatorPx: number;
 }
 
