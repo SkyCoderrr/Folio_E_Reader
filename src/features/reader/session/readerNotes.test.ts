@@ -113,8 +113,8 @@ const open = async (...list: Annotation[]) => {
     taken: () => false,
     ...hooks,
   });
-  const use = notes.useSource.bind(notes);
-  notes.useSource = (book) => use((shown = book));
+  const show = notes.useSource.bind(notes);
+  notes.useSource = (book) => show((shown = book));
   await notes.load();
 };
 const checked = async () => {
