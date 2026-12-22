@@ -660,6 +660,12 @@ unsafe extern "system" fn activation_proc(
                     return LRESULT(1);
                 }
             }
+            // Sign-out, restart, shutdown. Never refused or delayed; the page may have time to save.
+            WM_QUERYENDSESSION => {
+                if let Some(window) = WATCHED.with_borrow(Clone::clone) {
+                    let _ = window.emit(crate::contract::event::APP_SESSION_ENDING, ());
+                }
+            }
             WM_NCDESTROY => {
                 WATCHED.set(None);
                 let _ = RemoveWindowSubclass(hwnd, Some(activation_proc), ACTIVATION_ID);

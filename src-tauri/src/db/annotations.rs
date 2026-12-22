@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, params};
 const QUOTE_MAX: usize = 4000;
 const CONTEXT_MAX: usize = 64;
 const NOTE_MAX: usize = 20_000;
+const REPLACE_MAX: usize = 10_000;
 const COLUMNS: &str = "a.id,a.book_id,a.section_index,a.start_char,a.end_char,a.cfi,a.progress,a.chapter_title,a.quote,a.prefix,a.suffix,a.color,a.note,a.created_at,a.updated_at";
 const COLUMN_COUNT: usize = 15;
 
@@ -58,6 +59,16 @@ fn note(text: Option<String>) -> Result<Option<String>, AppError> {
         return Err(invalid("note", "Maximum 20000 UTF-16 units"));
     }
     Ok(text)
+}
+/// One of `add` of annotations_replace, with the errors of annotation_add.
+pub fn addition(value: &serde_json::Value) -> Result<AnnotationAddArgs, AppError> {
+    anchor(&value["anchor"])?;
+    color(&value["color"])?;
+    if value.get("note").is_none() {
+        return Err(invalid("note", "Expected string or null"));
+    }
+    serde_json::from_value(value.clone())
+        .map_err(|_| invalid("add", "Expected the arguments of annotation_add"))
 }
 #[derive(Default)]
 struct Patch {
@@ -125,6 +136,69 @@ fn read(row: &Row<'_>) -> rusqlite::Result<Annotation> {
         updated_at: row.get(14)?,
     })
 }
+/// What annotation_add may store; a blank note is none.
+fn checked(mut new: AnnotationAddArgs) -> Result<AnnotationAddArgs, AppError> {
+    validate_id(&new.book_id)?;
+    check_anchor(&new.anchor)?;
+    if new.quote.trim().is_empty() || units(&new.quote) > QUOTE_MAX {
+        return Err(invalid("quote", "Expected 1 to 4000 UTF-16 units of text"));
+    }
+    for (field, text) in [("prefix", &new.prefix), ("suffix", &new.suffix)] {
+        if units(text) > CONTEXT_MAX {
+            return Err(invalid(field, "Maximum 64 UTF-16 units"));
+        }
+    }
+    if new
+        .created_at
+        .is_some_and(|at| at.unsigned_abs() > SAFE_INTEGER)
+    {
+        return Err(invalid("createdAt", "Expected a safe integer"));
+    }
+    new.note = note(new.note)?;
+    Ok(new)
+}
+fn insert(c: &Connection, new: AnnotationAddArgs) -> Result<Annotation, AppError> {
+    let updated_at = now();
+    let created_at = new.created_at.unwrap_or(updated_at);
+    let (id, at) = (&new.book_id, &new.anchor);
+    c.execute(
+        "INSERT INTO annotations(book_id,section_index,start_char,end_char,cfi,progress,chapter_title,quote,prefix,suffix,color,note,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
+        params![id, at.section_index, at.start_char as i64, at.end_char as i64, at.cfi, at.progress, at.chapter_title, new.quote, new.prefix, new.suffix, color_name(new.color), new.note, created_at, updated_at],
+    )
+    .map_err(db_error)?;
+    Ok(Annotation {
+        id: c.last_insert_rowid().to_string(),
+        book_id: new.book_id,
+        anchor: new.anchor,
+        quote: new.quote,
+        prefix: new.prefix,
+        suffix: new.suffix,
+        color: new.color,
+        note: new.note,
+        created_at,
+        updated_at,
+    })
+}
+/// The row as it is, if it is still the one that was read.
+fn expect(c: &Connection, row: i64, id: &str, updated_at: i64) -> Result<Annotation, AppError> {
+    let annotation = c
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM annotations a WHERE a.id=?1"),
+            [row],
+            read,
+        )
+        .optional()
+        .map_err(db_error)?
+        .ok_or_else(|| gone(id))?;
+    if annotation.updated_at != updated_at {
+        return Err(AppError::new(
+            ErrorCode::AnnotationChanged,
+            "Annotation was changed since it was read",
+        )
+        .with_details(serde_json::json!({"annotation":annotation})));
+    }
+    Ok(annotation)
+}
 impl Database {
     /// A write that is on the disk when it returns. The connection runs with synchronous=NORMAL,
     /// where a power cut can undo the last commits: fine for positions and statistics, which come
@@ -187,45 +261,52 @@ impl Database {
         })
     }
     pub fn annotation_add(&self, new: AnnotationAddArgs) -> Result<Annotation, AppError> {
-        validate_id(&new.book_id)?;
-        check_anchor(&new.anchor)?;
-        if new.quote.trim().is_empty() || units(&new.quote) > QUOTE_MAX {
-            return Err(invalid("quote", "Expected 1 to 4000 UTF-16 units of text"));
-        }
-        for (field, text) in [("prefix", &new.prefix), ("suffix", &new.suffix)] {
-            if units(text) > CONTEXT_MAX {
-                return Err(invalid(field, "Maximum 64 UTF-16 units"));
-            }
-        }
-        if new
-            .created_at
-            .is_some_and(|at| at.unsigned_abs() > SAFE_INTEGER)
-        {
-            return Err(invalid("createdAt", "Expected a safe integer"));
-        }
-        let note = note(new.note)?;
+        let new = checked(new)?;
         self.write_through(|c| {
             super::repo::get(c, self, &new.book_id)?;
-            let updated_at = now();
-            let created_at = new.created_at.unwrap_or(updated_at);
-            let (id, at) = (&new.book_id, &new.anchor);
-            c.execute(
-                "INSERT INTO annotations(book_id,section_index,start_char,end_char,cfi,progress,chapter_title,quote,prefix,suffix,color,note,created_at,updated_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
-                params![id, at.section_index, at.start_char as i64, at.end_char as i64, at.cfi, at.progress, at.chapter_title, new.quote, new.prefix, new.suffix, color_name(new.color), note, created_at, updated_at],
-            )
-            .map_err(db_error)?;
-            Ok(Annotation {
-                id: c.last_insert_rowid().to_string(),
-                book_id: new.book_id,
-                anchor: new.anchor,
-                quote: new.quote,
-                prefix: new.prefix,
-                suffix: new.suffix,
-                color: new.color,
-                note,
-                created_at,
-                updated_at,
-            })
+            insert(c, new)
+        })
+    }
+    /// Highlights in place of others, all of them or none: what a reader wrote on the old ones is
+    /// at no time only in the memory of the app.
+    pub fn annotations_replace(
+        &self,
+        add: Vec<AnnotationAddArgs>,
+        remove: &[AnnotationVersion],
+    ) -> Result<Vec<Annotation>, AppError> {
+        for (field, length, least) in [("add", add.len(), 1), ("remove", remove.len(), 0)] {
+            if !(least..=REPLACE_MAX).contains(&length) {
+                return Err(invalid(field, "Expected at most 10000 annotations"));
+            }
+        }
+        let add = add
+            .into_iter()
+            .map(checked)
+            .collect::<Result<Vec<_>, _>>()?;
+        let book = add[0].book_id.clone();
+        if add.iter().any(|new| new.book_id != book) {
+            return Err(invalid("add", "Expected annotations of one book"));
+        }
+        let remove = remove
+            .iter()
+            .map(|old| Ok((rowid(&old.id)?, old)))
+            .collect::<Result<Vec<_>, AppError>>()?;
+        self.write_through(|c| {
+            let tx = c.transaction().map_err(db_error)?;
+            super::repo::get(&tx, self, &book)?;
+            for (row, old) in remove {
+                if expect(&tx, row, &old.id, old.expected_updated_at)?.book_id != book {
+                    return Err(invalid("remove", "Expected annotations of the same book"));
+                }
+                tx.execute("DELETE FROM annotations WHERE id=?1", [row])
+                    .map_err(db_error)?;
+            }
+            let added = add
+                .into_iter()
+                .map(|new| insert(&tx, new))
+                .collect::<Result<_, _>>()?;
+            tx.commit().map_err(db_error)?;
+            Ok(added)
         })
     }
     pub fn annotation_update(
@@ -238,22 +319,7 @@ impl Database {
         let change = patch(change)?;
         self.write_through(|c| {
             let tx = c.transaction().map_err(db_error)?;
-            let mut annotation = tx
-                .query_row(
-                    &format!("SELECT {COLUMNS} FROM annotations a WHERE a.id=?1"),
-                    [row],
-                    read,
-                )
-                .optional()
-                .map_err(db_error)?
-                .ok_or_else(|| gone(id))?;
-            if annotation.updated_at != expected_updated_at {
-                return Err(AppError::new(
-                    ErrorCode::AnnotationChanged,
-                    "Annotation was changed since it was read",
-                )
-                .with_details(serde_json::json!({"annotation":annotation})));
-            }
+            let mut annotation = expect(&tx, row, id, expected_updated_at)?;
             // Always later than before, also within one millisecond or after the clock was set back:
             // equal times would let a stale write through.
             annotation.updated_at = now().max(annotation.updated_at + 1);

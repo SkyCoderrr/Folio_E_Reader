@@ -783,6 +783,14 @@ pub struct AnnotationRemoveArgs { pub id: AnnotationId }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationVersion { pub id: AnnotationId, pub expected_updated_at: UnixMs }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationsReplaceArgs { pub add: Vec<AnnotationAddArgs>, pub remove: Vec<AnnotationVersion> }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AnnotationsCountArgs { pub book_ids: Vec<BookId> }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -885,6 +893,7 @@ pub struct BookSetTotalCharsArgs { pub book_id: BookId, pub total_chars: u64 }
 // ───────────── Event names ─────────────
 pub mod event {
     pub const APP_CLOSE_REQUESTED: &str = "app://close-requested";
+    pub const APP_SESSION_ENDING: &str = "app://session-ending";
     pub const APP_OPEN_FILES: &str = "app://open-files";
     pub const WINDOW_STATE_CHANGED: &str = "window://state-changed";
     pub const WINDOW_CAPTION_STATE: &str = "window://caption-state";

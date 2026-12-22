@@ -293,7 +293,53 @@ it('saves the note that is being written before it quits, and stays once when th
   expect(update).toHaveBeenCalledWith('1', { note: 'Typed' });
   expect(quits()).toBe(before);
   expect(document.body.textContent).toContain('close Folio again to quit without it');
+  // The native side ends the app in 3 s without an answer: this one keeps it open.
+  const kept = () => ipc.invoke.mock.calls.filter(([n]) => n === 'app_quit_cancel').length;
+  expect(kept()).toBe(1);
+  // The second click of a double click, or Alt+F4 held down, is no answer to the warning.
   await close();
-  expect(quits()).toBe(before + 1);
+  expect([quits(), kept()]).toEqual([before, 2]);
+  const now = performance.now();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(now + 2000);
+  // More was typed: that has not been spoken of.
+  noteEditor.edit({ text: 'Typed more' });
+  await close();
+  expect([quits(), kept()]).toEqual([before, 3]);
+  clock.mockReturnValue(now + 4000);
+  await close();
+  expect([quits(), kept()]).toEqual([before + 1, 3]);
+  clock.mockRestore();
   noteEditor.discard();
+});
+
+it('takes a close request that comes while the last one is being called off', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  vi.spyOn(noteStore, 'update').mockRejectedValue({ code: 'DB_ERROR', message: '' });
+  await start();
+  await noteEditor.open({ row: noteRow('1') });
+  noteEditor.edit({ text: 'Typed' });
+  const ask = () => ipc.listeners.get('app://close-requested')!(null);
+  let asked = 0;
+  const respond = ipc.invoke.getMockImplementation()!;
+  ipc.invoke.mockImplementation(async (name: string, args: unknown) => {
+    if (name !== 'app_quit_cancel') return respond(name, args);
+    if (!asked++) ask(); // before the first answer has come back
+    return null;
+  });
+  await act(async () => ask());
+  await settle();
+  expect(asked).toBe(2);
+  noteEditor.discard();
+});
+
+it('saves the note when Windows ends the session, and stays open', async () => {
+  const update = vi.spyOn(noteStore, 'update').mockResolvedValue(noteRow('1', { note: 'Typed' }));
+  await start();
+  await noteEditor.open({ row: noteRow('1') });
+  noteEditor.edit({ text: 'Typed' });
+  ipc.invoke.mockClear();
+  await act(async () => ipc.listeners.get('app://session-ending')!(null));
+  await settle();
+  expect(update).toHaveBeenCalledWith('1', { note: 'Typed' });
+  expect(ipc.invoke).not.toHaveBeenCalledWith('app_quit', {});
 });

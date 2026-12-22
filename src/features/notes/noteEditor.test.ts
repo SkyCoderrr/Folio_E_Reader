@@ -10,12 +10,17 @@ const { store, toast } = vi.hoisted(() => {
       add: vi.fn(),
       update: vi.fn(),
       join: vi.fn(),
+      get: vi.fn(),
       subscribe: (fn: (change: unknown) => void) => listeners.push(fn),
     },
     toast: { error: vi.fn() },
   };
 });
-vi.mock('./noteStore', () => ({ noteStore: store, tellJoined: vi.fn() }));
+vi.mock('./noteStore', async (original) => ({
+  ...(await original<object>()),
+  noteStore: store,
+  tellJoined: vi.fn(),
+}));
 vi.mock('sonner', () => ({ toast }));
 const tell = (change: unknown) => store.listeners.forEach((fn) => fn(change));
 const add = addArgs(noteRow('1'));
@@ -82,6 +87,38 @@ describe('writing a note', () => {
     await noteEditor.open({ row: noteRow('2') });
     expect(store.update).toHaveBeenLastCalledWith('1', { note: 'First' });
     expect(noteEditor.get()!.row!.id).toBe('2');
+  });
+  it('goes on with what was typed when the same note is asked for again', async () => {
+    const row = noteRow('1', { note: 'old' });
+    await noteEditor.open({ row });
+    noteEditor.edit({ text: 'old A' });
+    const { id } = noteEditor.get()!;
+    await noteEditor.open({ row });
+    expect(noteEditor.get()).toMatchObject({ text: 'old A' });
+    expect(noteEditor.get()!.id).not.toBe(id); // the card takes the keyboard again
+    expect(store.update).not.toHaveBeenCalled();
+  });
+  it('opens the note as it was saved last, not as the one who asks has it', async () => {
+    const row = noteRow('1', { note: 'old' });
+    const saved = noteRow('1', { note: 'old A', updatedAt: 50 });
+    await noteEditor.open({ row });
+    noteEditor.edit({ text: 'old A' });
+    let done!: (row: unknown) => void;
+    store.update.mockReturnValueOnce(new Promise((resolve) => (done = resolve)));
+    void noteEditor.save();
+    const again = noteEditor.open({ row }); // while it is being written
+    store.get.mockReturnValue(saved);
+    done(saved);
+    await again;
+    expect(noteEditor.get()).toMatchObject({ text: 'old A', row: saved });
+  });
+  it('keeps a note that came back with Undo while another one is typed', async () => {
+    await noteEditor.open({ row: noteRow('1') });
+    tell({ kind: 'put', row: noteRow('1', { note: 'back' }) });
+    expect(noteEditor.get()!.text).toBe('back');
+    noteEditor.edit({ text: 'typed' });
+    tell({ kind: 'put', row: noteRow('1', { note: 'and back' }) });
+    expect(noteEditor.get()!.text).toBe('and back\n\ntyped');
   });
   it('saves once however often it is asked to', async () => {
     await noteEditor.open({ add });

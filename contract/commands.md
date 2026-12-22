@@ -11,6 +11,7 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `book_set_section_chars` | M8 | stable | G8 | EPUB measurements |
 | `app_info` | M0 | stable | M0.1, M0.2 | §12.5 |
 | `app_quit` | M0 | stable | M0.6 | NAV-01 |
+| `app_quit_cancel` | M0 | stable | 0.11.0 | Unsaved notes |
 | `window_get_state` | M0 | stable | M0.6 | WIN-06 |
 | `window_minimize` | M0 | stable | M0.6 | WIN-06 |
 | `window_toggle_maximize` | M0 | stable | M0.6 | WIN-06, WIN-07 |
@@ -49,6 +50,7 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `annotation_add` | M5 | stable | 0.11.0 | Highlights and notes |
 | `annotation_update` | M5 | stable | 0.11.0 | Highlights and notes |
 | `annotation_remove` | M5 | stable | 0.11.0 | Highlights and notes |
+| `annotations_replace` | M5 | stable | 0.11.0 | Joined highlights |
 | `annotations_count` | M5 | stable | 0.11.0 | Highlights and notes |
 | `text_export` | M5 | stable | 0.11.0 | Export of notes |
 | `boss_get_status` | M7 | stable | M7.2 | WIN-03 |
@@ -60,7 +62,7 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `stats_query` | M8 | stable | M8.1a | ST-03…05 |
 | `book_set_total_chars` | M8 | stable | M8.1b | ST-01, ST-05 |
 
-Count: M0 12 · M1 3 · M2 4 · M3 9 · M4 3 · M5 11 · M7 5 · M8 4 = **51**.
+Count: M0 13 · M1 3 · M2 4 · M3 9 · M4 3 · M5 12 · M7 5 · M8 4 = **53**.
 
 ## General rules
 
@@ -127,9 +129,20 @@ Example (`examples/app_info.json`):
 - **Args:** none. **Returns:** `null`. The promise may never settle, because the process exits.
 - **Errors:** never rejects.
 - **Side effects:** best-effort saves `window-state.json`, unregisters the global shortcut, closes the DB and flushes logs within the shutdown budget, then exits with code 0. Does not emit `app://close-requested`.
-- **UI:** used by the custom close button, `Ctrl+Q` and the reply to `app://close-requested`. Bound flushing (`position_save`, pending settings write) and call it in `finally`, even on flush rejection. Native overlay pointer close uses the event handshake; keyboard/accessibility close uses this UI path. Cleanup is best-effort and errors are logged; it never rejects. Start the same single monotonic 3000 ms deadline on direct quit if one is not already active, stop accepting imports, and cancel/drain only within the remaining budget without blocking the UI thread. Timeout/session end may lose unacknowledged writes; acknowledged writes are the recovery basis.
+- **UI:** used by the custom close button, `Ctrl+Q` and the reply to `app://close-requested`. Bound flushing (`position_save`, pending settings write, the note being written) and call it even on flush rejection. The one exception is a note that could not be saved: see `app_quit_cancel`. Native overlay pointer close uses the event handshake; keyboard/accessibility close uses this UI path. Cleanup is best-effort and errors are logged; it never rejects. From here on closing cannot be called off. Start the same single monotonic 3000 ms deadline on direct quit if one is not already active, stop accepting imports, and cancel/drain only within the remaining budget without blocking the UI thread. Timeout/session end may lose unacknowledged writes; acknowledged writes are the recovery basis.
 
 Example (`examples/app_quit.json`):
+```json
+{ "args": {}, "result": null }
+```
+
+### `app_quit_cancel` · M0 · stable
+- **Args:** none. **Returns:** `null`. **Errors:** never rejects.
+- **Purpose:** the other answer to `app://close-requested`: the app stays open, because a note that is being written could not be saved. The 3000 ms deadline of that request ends with it, and later launches are handed over again. The next close request starts a new deadline. Without a pending request, or after `app_quit`, it does nothing to the shutdown.
+- **Window:** a window that is hidden, minimized or behind another one is shown (`boss://shown` with `source: "tray"` when it was hidden), because the tray menu and the taskbar can ask to close a window nobody sees.
+- **UI:** say why the app is still open, and how to close it all the same. A second close request for the same unsaved text is answered with `app_quit`.
+
+Example (`examples/app_quit_cancel.json`):
 ```json
 { "args": {}, "result": null }
 ```
@@ -1002,6 +1015,70 @@ Example (`examples/annotation_remove.json`):
     "id": "7"
   },
   "result": null
+}
+```
+
+### `annotations_replace` · M5 · stable
+- **Args:** `AnnotationsReplaceArgs { add, remove }`. `add`: 1–10000 `AnnotationAddArgs` with the limits of `annotation_add`. `remove`: 0–10000 `AnnotationVersion { id, expectedUpdatedAt }`. All of them belong to one book, else `INVALID_ARGUMENT`.
+- **Returns:** the stored annotations, in the order of `add`, each with a new id.
+- **One transaction:** everything is added and removed, or nothing is. For highlights that are joined into one (one added, the others removed), and for the Undo of that (the others added with their `createdAt`, the joined one removed).
+- **Errors:** `BOOK_NOT_FOUND`; `ANNOTATION_NOT_FOUND` or `ANNOTATION_CHANGED` for the first of `remove` that is gone or was changed since it was read. Nothing is written then.
+
+Example (`examples/annotations_replace.json`):
+```json
+{
+  "args": {
+    "add": [
+      {
+        "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
+        "anchor": {
+          "sectionIndex": 3,
+          "startChar": 14,
+          "endChar": 122,
+          "cfi": "epubcfi(/6/8!/4/4/1:0)",
+          "progress": 0.01,
+          "chapterTitle": "I. The Period"
+        },
+        "quote": "It was the best of times, it was the worst of times, it was the age of wisdom, it was the age of foolishness",
+        "prefix": "I. The Period ",
+        "suffix": ", it was the epoch of belief, it was the epoch of incredulity, i",
+        "color": "blue",
+        "note": "The whole book in one sentence.",
+        "createdAt": 1794268800000
+      }
+    ],
+    "remove": [
+      {
+        "id": "7",
+        "expectedUpdatedAt": 1794268860000
+      },
+      {
+        "id": "8",
+        "expectedUpdatedAt": 1794268900000
+      }
+    ]
+  },
+  "result": [
+    {
+      "id": "9",
+      "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
+      "anchor": {
+        "sectionIndex": 3,
+        "startChar": 14,
+        "endChar": 122,
+        "cfi": "epubcfi(/6/8!/4/4/1:0)",
+        "progress": 0.01,
+        "chapterTitle": "I. The Period"
+      },
+      "quote": "It was the best of times, it was the worst of times, it was the age of wisdom, it was the age of foolishness",
+      "prefix": "I. The Period ",
+      "suffix": ", it was the epoch of belief, it was the epoch of incredulity, i",
+      "color": "blue",
+      "note": "The whole book in one sentence.",
+      "createdAt": 1794268800000,
+      "updatedAt": 1794268920000
+    }
+  ]
 }
 ```
 

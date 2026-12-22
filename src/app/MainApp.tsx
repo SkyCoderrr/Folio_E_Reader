@@ -13,6 +13,7 @@ import { QuitContext } from './quitContext';
 import { LibraryDialogs, LibraryScreen } from './LibraryScreen';
 import { NotesScreen } from './NotesScreen';
 import { noteEditor } from '../features/notes/noteEditor';
+import { settleWithin } from '../features/reader/session/settle';
 import { cancelNoteVisit, visitNote } from '../features/notes/noteVisit';
 import { StartupScreen } from './StartupScreen';
 import { StatsScreen } from './StatsScreen';
@@ -27,6 +28,8 @@ const report = (e: unknown) => {
   console.warn(e);
   toast.error(errorCopy(e)); // #10: user copy, never the backend message
 };
+/** A second close counts once the warning could be read: a double click on the button is one close. */
+const SEEN_MS = 1000;
 export default function MainApp() {
   const [, layoutChanged] = useState(0);
   useEffect(() => watchKeyboardLayout(() => layoutChanged((v) => v + 1)), []);
@@ -64,33 +67,33 @@ export default function MainApp() {
   const [attempt, setAttempt] = useState(0);
   const saveRef = useRef<(() => Promise<void>) | null>(null);
   const quitting = useRef(false);
-  const draftWarned = useRef(false);
+  /** The unsaved note the reader was told about, as it was then. */
+  const draftWarned = useRef<{ id: number; text: string; at: number } | null>(null);
   const back = useCallback(() => useLibrary.getState().close(), []);
+  /** What may not be written yet. One that fails does not stop the others. */
+  const saveAll = useCallback(() => {
+    const failed = (e: unknown) => console.warn('Position flush failed', e);
+    return [saveRef.current?.().catch(failed), flushSettings().catch(failed), noteEditor.save()];
+  }, []);
   const quit = useCallback(() => {
     if (quitting.current) return;
     quitting.current = true;
     void (async () => {
-      // Native X / Alt+F4 and accessible caption activation share this bounded flush.
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([
-          Promise.all([saveRef.current?.(), flushSettings(), noteEditor.save()]),
-          new Promise<void>((resolve) => {
-            timer = setTimeout(resolve, 1500);
-          }),
-        ]);
-      } catch (e) {
-        console.warn('Position flush failed', e);
-      } finally {
-        clearTimeout(timer);
-      }
-      if (noteEditor.changed() && !draftWarned.current) {
+      // Native X / Alt+F4 and accessible caption activation share this bounded flush. The native
+      // side waits 3 s for the answer below, whichever it is, and then ends the app without one.
+      await settleWithin(1500, saveAll());
+      const draft = noteEditor.changed() ? noteEditor.get() : null;
+      const told = draftWarned.current;
+      const known = !!draft && told?.id === draft.id && told.text === draft.text;
+      if (draft && !(known && performance.now() - told.at > SEEN_MS)) {
         // Once: what was typed is worth a second close.
-        draftWarned.current = true;
-        quitting.current = false;
+        if (!known) draftWarned.current = { id: draft.id, text: draft.text, at: performance.now() };
         toast.error('Your note could not be saved. Copy it, or close Folio again to quit without it.', {
           id: 'note-draft',
         });
+        // Free before the native side is: a close request that comes next must not be missed.
+        quitting.current = false;
+        await invoke('app_quit_cancel', {});
         return;
       }
       await invoke('app_quit', {});
@@ -98,7 +101,7 @@ export default function MainApp() {
       quitting.current = false;
       report(e);
     });
-  }, []);
+  }, [saveAll]);
   /** A book asked for from outside (Explorer): the screen in front of it goes, an open book is saved. */
   const openFromOutside = useCallback((book: BookRecord) => {
     void (async () => {
@@ -121,6 +124,7 @@ export default function MainApp() {
     };
     void (async () => {
       keep(await listen('app://close-requested', quit));
+      keep(await listen('app://session-ending', () => void saveAll()));
       keep(await listen('tray://open-settings', openSettings));
       keep(
         await listen('tray://open-library', () => {
@@ -181,7 +185,7 @@ export default function MainApp() {
       disposed = true;
       stops.forEach((stop) => stop());
     };
-  }, [quit, back, openSettings, openFromOutside, attempt]);
+  }, [quit, saveAll, back, openSettings, openFromOutside, attempt]);
   useEffect(
     () =>
       installKeyRouter(window, {

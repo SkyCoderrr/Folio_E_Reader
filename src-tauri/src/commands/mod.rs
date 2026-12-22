@@ -38,6 +38,11 @@ pub fn app_quit(app: AppHandle) -> Result<(), AppError> {
     Ok(())
 }
 #[tauri::command]
+pub fn app_quit_cancel(app: AppHandle) -> Result<(), AppError> {
+    window::stay_open(&app);
+    Ok(())
+}
+#[tauri::command]
 pub fn app_take_open_files(files: State<'_, OpenFiles>) -> Result<Vec<String>, AppError> {
     Ok(files.take())
 }

@@ -1,5 +1,6 @@
 {
   "app://close-requested": [null],
+  "app://session-ending": [null],
   "app://open-files": [null],
   "library://changed": [null],
   "window://state-changed": [

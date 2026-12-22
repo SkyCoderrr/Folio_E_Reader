@@ -218,6 +218,7 @@ export function installDevBackend() {
       isTestProfile: true, isDebugBuild: true, titleBarMode: settings.window.titleBar,
     }),
     app_quit: () => null,
+    app_quit_cancel: () => null,
     window_get_state: () => win,
     window_minimize: () => null,
     window_toggle_maximize: () => (setWindow({ maximized: !win.maximized }), null),

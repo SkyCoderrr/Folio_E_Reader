@@ -323,6 +323,12 @@ fn txt_bookmark_and_later_examples() {
     example!("annotation_update", AnnotationUpdateArgs, Annotation);
     example!("annotation_remove", AnnotationRemoveArgs, ());
     example!(
+        "annotations_replace",
+        AnnotationsReplaceArgs,
+        Vec<Annotation>
+    );
+    example!("app_quit_cancel", EmptyArgs, ());
+    example!(
         "annotations_count",
         AnnotationsCountArgs,
         Vec<AnnotationCount>

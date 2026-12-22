@@ -54,8 +54,8 @@ Rust: `AppError { code: ErrorCode, message: String, details: Option<serde_json::
 | `TXT_DECODE_FAILED` | M4 | `txt_prepare`: with encoding `auto`, the content looks binary (more than rare NUL bytes that UTF-16 does not explain; commands.md, `txt_prepare`). Import: a new `.txt` file with such content; reported in `import://item.error`. | `{ bookId: string }`; none at import |
 | `TXT_REGEX_INVALID` | M4 | `txt_preview_split` or `txt_prefs_set`: the regex does not compile with fancy-regex or is > 1000 chars. | `{ message: string, position: number \| null }` |
 | `BOOKMARK_NOT_FOUND` | M5 | `bookmark_remove` with an unknown id. | `{ bookmarkId: string }` |
-| `ANNOTATION_NOT_FOUND` | M5 | `annotation_update` or `annotation_remove` with an unknown id. | `{ id: string }` |
-| `ANNOTATION_CHANGED` | M5 | `annotation_update`: `expectedUpdatedAt` is not the stored `updatedAt`. Nothing is written. | `{ annotation: Annotation }` (as stored now) |
+| `ANNOTATION_NOT_FOUND` | M5 | `annotation_update`, `annotation_remove` or `annotations_replace` with an unknown id. | `{ id: string }` |
+| `ANNOTATION_CHANGED` | M5 | `annotation_update` or `annotations_replace`: an `expectedUpdatedAt` is not the stored `updatedAt`. Nothing is written. | `{ annotation: Annotation }` (as stored now) |
 | `SHORTCUT_INVALID` | M7 | `boss_set_shortcut`: the chord does not match the grammar/boss rule or uses unsupported/ambiguous Windows tokens (settings.md §10). | `{ shortcut: string, reason: string }` |
 | `SHORTCUT_IN_USE` | M7 | OS hotkey registration failed because another app owns the chord (WIN-03, WIN-04). | `{ shortcut: string }` |
 | `SHORTCUT_REGISTER_FAILED` | M7 | OS hotkey registration failed for any other reason. | `{ shortcut: string, osMessage: string }` |

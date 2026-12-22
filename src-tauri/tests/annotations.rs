@@ -296,6 +296,121 @@ fn removal_can_be_undone_and_an_id_is_never_used_again() {
         );
     }
 }
+fn version(row: &Annotation) -> AnnotationVersion {
+    AnnotationVersion {
+        id: row.id.clone(),
+        expected_updated_at: row.updated_at,
+    }
+}
+#[test]
+fn highlights_are_replaced_all_of_them_or_none() {
+    let (_temp, db) = database();
+    book(&db, OTHER, "Emma", "other");
+    let add = |book: &str, at| db.annotation_add(passage(book, at)).unwrap();
+    let (a, b, c) = (
+        add(ID, place(0, 0, 4)),
+        add(ID, place(0, 6, 4)),
+        add(ID, place(0, 90, 4)),
+    );
+    let foreign = add(OTHER, place(0, 0, 4));
+    let before = all(&db);
+    let mut joined = passage(ID, place(0, 0, 10));
+    joined.created_at = Some(a.created_at);
+    let sql = |sql: &str| {
+        db.with(|c| {
+            c.execute_batch(sql).unwrap();
+            Ok(())
+        })
+        .unwrap()
+    };
+    let refused = |add: Vec<AnnotationAddArgs>, remove: &[AnnotationVersion]| {
+        let error = db.annotations_replace(add, remove).unwrap_err();
+        assert_eq!(all(&db), before, "{error}");
+        error
+    };
+    // The second removal fails, then the last insert.
+    sql(&format!(
+        "CREATE TRIGGER t BEFORE DELETE ON annotations WHEN OLD.id={} BEGIN SELECT RAISE(ABORT,'disk full'); END;",
+        b.id
+    ));
+    let both = [version(&a), version(&b)];
+    assert_eq!(
+        refused(vec![joined.clone()], &both).code,
+        ErrorCode::DbError
+    );
+    sql(
+        "DROP TRIGGER t; CREATE TRIGGER t BEFORE INSERT ON annotations WHEN NEW.start_char=6 BEGIN SELECT RAISE(ABORT,'disk full'); END;",
+    );
+    let parts = vec![joined.clone(), passage(ID, place(0, 6, 4))];
+    assert_eq!(refused(parts, &both).code, ErrorCode::DbError);
+    sql("DROP TRIGGER t;");
+    // One of them was changed, is gone, is named twice, or is in another book.
+    let stale = AnnotationVersion {
+        expected_updated_at: b.updated_at - 1,
+        ..version(&b)
+    };
+    let error = refused(vec![joined.clone()], &[version(&a), stale]);
+    assert_eq!(error.code, ErrorCode::AnnotationChanged);
+    assert_eq!(error.details, Some(json!({"annotation":b})));
+    let unknown = AnnotationVersion {
+        id: "999".into(),
+        expected_updated_at: 1,
+    };
+    let error = refused(vec![joined.clone()], &[version(&a), unknown]);
+    assert_eq!(error.code, ErrorCode::AnnotationNotFound);
+    assert_eq!(error.details, Some(json!({"id":"999"})));
+    let error = refused(vec![joined.clone()], &[version(&a), version(&a)]);
+    assert_eq!(error.code, ErrorCode::AnnotationNotFound);
+    for (add, remove) in [
+        (vec![], vec![version(&a)]),
+        (vec![joined.clone()], vec![version(&foreign)]),
+        (vec![joined.clone(), passage(OTHER, place(0, 0, 4))], vec![]),
+        (vec![passage(ID, place(0, 6, 0))], vec![version(&a)]),
+        (vec![joined.clone()], vec![version(&a); 10_001]),
+    ] {
+        assert_eq!(refused(add, &remove).code, ErrorCode::InvalidArgument);
+    }
+    assert_eq!(db.annotations_count(&[OTHER.into()]).unwrap().len(), 1);
+    // It works out, and back again.
+    let row = db
+        .annotations_replace(vec![joined], &both)
+        .unwrap()
+        .remove(0);
+    assert_eq!(row.created_at, a.created_at);
+    assert_eq!(all(&db), [row.clone(), c.clone()]);
+    let undo = [&a, &b].map(|old| AnnotationAddArgs {
+        created_at: Some(old.created_at),
+        ..passage(ID, old.anchor.clone())
+    });
+    let back = db
+        .annotations_replace(undo.into(), &[version(&row)])
+        .unwrap();
+    assert_eq!(all(&db), [back[0].clone(), back[1].clone(), c]);
+    assert_eq!(back[1].anchor, b.anchor);
+}
+#[test]
+fn what_annotations_replace_adds_is_checked_like_a_single_one() {
+    let good = serde_json::to_value(passage(ID, place(0, 0, 4))).unwrap();
+    let bad = |key: &str, value: Value| {
+        let mut one = good.clone();
+        one[key] = value;
+        field(annotations::addition(&one).map(|_| unreachable!()))
+    };
+    assert_eq!(
+        annotations::addition(&good).unwrap().note,
+        passage(ID, place(0, 0, 4)).note
+    );
+    assert_eq!(bad("anchor", json!({"startChar":1})), "anchor");
+    assert_eq!(bad("color", json!("red")), "color");
+    assert_eq!(bad("createdAt", json!(1.5)), "add");
+    assert_eq!(bad("extra", json!(1)), "add");
+    let mut one = good.clone();
+    one.as_object_mut().unwrap().remove("note");
+    assert_eq!(
+        field(annotations::addition(&one).map(|_| unreachable!())),
+        "note"
+    );
+}
 #[test]
 fn counts_name_only_books_that_would_lose_something_and_removal_takes_theirs() {
     let (_temp, db) = database();
@@ -399,6 +514,18 @@ fn what_the_user_wrote_is_synced_and_everything_else_stays_fast() {
         .unwrap();
     let full = |write: &str| (write.to_string(), 2);
     assert_eq!(seen, [full("add"), full("update"), full("remove")]);
+    let row = db.annotation_add(passage(ID, place(0, 0, 4))).unwrap();
+    sql("DELETE FROM seen");
+    db.annotations_replace(vec![passage(ID, place(0, 0, 9))], &[version(&row)])
+        .unwrap();
+    assert_eq!(between(), 1);
+    let least: i64 = db
+        .with(|c| {
+            Ok(c.query_row("SELECT min(mode) FROM seen", [], |r| r.get(0))
+                .unwrap())
+        })
+        .unwrap();
+    assert_eq!(least, 2);
     // The mode also comes back after a write that is refused or fails.
     let row = db.annotation_add(passage(ID, place(0, 0, 4))).unwrap();
     db.annotation_update(&row.id, 0, &patch).unwrap_err();

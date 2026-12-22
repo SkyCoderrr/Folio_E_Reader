@@ -11,6 +11,7 @@ import {
   annotationRemove,
   annotationsCount,
   annotationsList,
+  annotationsReplace,
   annotationUpdate,
   textExport,
 } from './commands';
@@ -33,10 +34,12 @@ it('sends the contract arguments, and the version a change was made from', async
   mockIPC(spy);
   await annotationsList(null);
   await annotationUpdate({ id: '7', updatedAt: 12 }, { note: null });
+  await annotationsReplace([example], [{ id: '7', updatedAt: 12 }]);
   await textExport('Emma.md', 'text');
   expect(spy.mock.calls).toEqual([
     ['annotations_list', { bookId: null }],
     ['annotation_update', { id: '7', expectedUpdatedAt: 12, patch: { note: null } }],
+    ['annotations_replace', { add: [example], remove: [{ id: '7', expectedUpdatedAt: 12 }] }],
     ['text_export', { suggestedName: 'Emma.md', text: 'text' }],
   ]);
 });
@@ -108,6 +111,40 @@ describe.each([
     const quote = { quote: 'x' } as AnnotationPatch;
     await expect(annotationUpdate(blue, quote)).rejects.toMatchObject(invalid('patch'));
     await expect(annotationUpdate(blue, {})).rejects.toMatchObject(invalid('patch'));
+  });
+
+  it('replaces all or nothing', async () => {
+    const [a, b, c] = [await add({ anchor: at(1) }), await add({ anchor: at(9) }), await add({ anchor: at(50) })];
+    const args = (over: object = {}) => ({ ...example, bookId, anchor: at(4), ...over });
+    const now = async () => (await annotationsList(bookId)).annotations;
+    const refused = async (call: Promise<unknown>, error: object) => {
+      await expect(call).rejects.toMatchObject(error);
+      expect(await now()).toEqual([a, b, c]);
+    };
+    const stale = { id: b.id, updatedAt: b.updatedAt - 1 };
+    const unknown = { id: '999', updatedAt: 1 };
+    await refused(annotationsReplace([args()], [a, stale]), {
+      code: 'ANNOTATION_CHANGED',
+      details: { annotation: b },
+    });
+    await refused(annotationsReplace([args()], [a, unknown]), {
+      code: 'ANNOTATION_NOT_FOUND',
+      details: { id: '999' },
+    });
+    await refused(annotationsReplace([args()], [a, a]), { code: 'ANNOTATION_NOT_FOUND' });
+    await refused(annotationsReplace([], [a]), invalid('add'));
+    await refused(annotationsReplace([args(), args({ quote: ' ' })], [a]), invalid('quote'));
+    await refused(annotationsReplace([args(), args({ color: 'red' })], [a]), invalid('color'));
+    await refused(annotationsReplace([args(), args({ note: undefined })], [a]), invalid('note'));
+    await refused(annotationsReplace([args(), args({ createdAt: 1.5 })], [a]), invalid('add'));
+    await refused(annotationsReplace([args(), args({ bookId: 'f'.repeat(32) })], [a]), invalid('add'));
+    await refused(annotationsReplace([args({ bookId: 'f'.repeat(32) })], [a]), { code: 'BOOK_NOT_FOUND' });
+    await refused(annotationsReplace([args()], [{ ...a, updatedAt: 0.5 }]), { code: 'IPC_ERROR' });
+    const [joined] = await annotationsReplace([args({ createdAt: 5 })], [a, b]);
+    expect(joined).toMatchObject({ createdAt: 5, anchor: at(4) });
+    expect(await now()).toEqual([joined, c]);
+    const back = await annotationsReplace([args({ anchor: at(1) }), args({ anchor: at(9) })], [joined!]);
+    expect(await now()).toEqual([...back, c]);
   });
 
   it('has the limits of the app', async () => {

@@ -7,7 +7,7 @@ import type { Annotation, AnnotationAddArgs, AnnotationColor } from '@contract/t
 import { toast } from 'sonner';
 import { errorCopy } from '../../ipc/errorCopy';
 import type { Box } from './beside';
-import { noteStore, tellJoined } from './noteStore';
+import { bothNotes, noteStore, tellJoined } from './noteStore';
 
 export interface NoteDraft {
   /** Another number for every note that is opened. */
@@ -96,9 +96,13 @@ export const noteEditor = {
     return true;
   },
   async open(what: Noted, near: readonly Box[] = []): Promise<void> {
+    // It is open already: what was typed goes on, with the keyboard in it again.
+    if (draft?.row && 'row' in what && draft.row.id === what.row.id && !draft.saving)
+      return void patch({ id: ++count, asking: false, near: near.length ? near : draft.near });
     if (!(await this.free())) return;
-    const row = 'row' in what ? what.row : null;
-    const { bookId, quote, note, color } = 'row' in what ? what.row : what.add;
+    // Its note may have been saved just now, by free().
+    const row = 'row' in what ? (noteStore.get(what.row.id) ?? what.row) : null;
+    const { bookId, quote, note, color } = row ?? (what as { add: AnnotationAddArgs }).add;
     set({
       id: ++count,
       bookId,
@@ -158,6 +162,15 @@ noteStore.subscribe((change) => {
     set({ ...draft, row: null, add, gone: row.id });
   } else if (change.was !== undefined && change.was === draft.gone && !draft.saving)
     set({ ...draft, row: change.row, add: null, gone: null });
-  else if (change.row.id === row?.id && !draft.saving)
-    patch({ row: change.row, ...(draft.color === row.color ? { color: change.row.color } : {}) });
+  else if (change.row.id === row?.id && !draft.saving) {
+    const { note, color } = change.row;
+    // A note that came back with Undo while this one is typed is not written over.
+    const untouched = noteOf(draft.text) === row.note;
+    const text = untouched ? (note ?? '') : (bothNotes(note, draft.text) ?? '');
+    patch({
+      row: change.row,
+      ...(note !== row.note ? { text } : {}),
+      ...(draft.color === row.color ? { color } : {}),
+    });
+  }
 });
