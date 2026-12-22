@@ -2,10 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { StatsPage } from './StatsPage';
 import { formatMinutes, formatSpeed, timeLeftMs } from './format';
-import { AutoScrollPill } from '../autoscroll/AutoScrollPill';
 
 const noop = () => {};
-const colors = { bg: 'rgb(1 1 1)', text1: 'rgb(2 2 2)', text2: 'rgb(3 3 3)', border: 'rgb(4 4 4)' };
 
 describe('StatsPage', () => {
   it('renders bars, totals and the book table', () => {
@@ -53,20 +51,7 @@ describe('StatsPage', () => {
   });
 });
 
-describe('AutoScrollPill', () => {
-  it('shows speed when running and Paused when paused', () => {
-    const run = renderToStaticMarkup(
-      <AutoScrollPill active paused={false} speedLabel="120%" colors={colors} />,
-    );
-    expect(run).toContain('120%');
-    expect(run).toContain('data-paused="false"');
-    const paused = renderToStaticMarkup(
-      <AutoScrollPill active paused speedLabel="120%" colors={colors} />,
-    );
-    expect(paused).toContain('Paused');
-    expect(paused).not.toContain('>120%<');
-  });
-
+describe('stats formats', () => {
   it('formats sub-minute durations, word speeds, time left and hides the unqualified average', () => {
     expect(formatMinutes(20_000)).toBe('< 1 min');
     expect(formatMinutes(0)).toBe('0 min');

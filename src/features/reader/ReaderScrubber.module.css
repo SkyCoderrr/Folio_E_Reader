@@ -1,0 +1,98 @@
+/* The whole 20 px strip takes the pointer; the line itself is 3 px and grows under it. */
+.scrubber {
+  position: relative;
+  height: 20px;
+  touch-action: none;
+  cursor: pointer;
+  outline: none;
+}
+.track {
+  position: absolute;
+  inset: 50% 0 auto;
+  height: 3px;
+  margin-top: -1px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--chrome-track);
+  transition: transform var(--dur-hover) var(--ease-out);
+}
+.scrubber:hover .track,
+.scrubber:focus-visible .track,
+.scrubber[data-dragging] .track {
+  transform: scaleY(1.67);
+}
+.fill {
+  height: 100%;
+  background: var(--chrome-accent);
+}
+/* A chapter start is a gap in the line: visible on the read and the unread part alike. */
+.tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--chrome-bg);
+}
+.thumb {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -5.5px 0 0 -6px;
+  border-radius: 50%;
+  background: var(--chrome-accent);
+  box-shadow: 0 0 0 2px var(--chrome-bg);
+  transform: scale(0.75);
+  transition: transform var(--dur-hover) var(--ease-out);
+}
+.scrubber:hover .thumb,
+.scrubber:focus-visible .thumb,
+.scrubber[data-dragging] .thumb {
+  transform: scale(1);
+}
+.scrubber:focus-visible .thumb {
+  outline: var(--focus-ring) solid var(--chrome-accent);
+  outline-offset: var(--focus-offset);
+}
+/* Where the reader still is while they look elsewhere. */
+.origin {
+  position: absolute;
+  top: 50%;
+  width: 2px;
+  height: 11px;
+  margin: -5px 0 0 -1px;
+  border-radius: 1px;
+  background: var(--chrome-text-2);
+}
+.preview {
+  position: absolute;
+  bottom: calc(100% + var(--space-2));
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  max-width: min(360px, 100%);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text-1);
+  box-shadow: var(--popover-shadow);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.previewChapter {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.previewPercent {
+  flex: none;
+  color: var(--text-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .track,
+  .thumb {
+    transition: none;
+  }
+}

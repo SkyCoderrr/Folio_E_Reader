@@ -1,0 +1,39 @@
+.book {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-4) 0 var(--space-5);
+}
+.cover {
+  flex: none;
+  width: 72px;
+  max-height: 112px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 0 0 1px var(--border);
+}
+.text {
+  min-width: 0;
+}
+.title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+  margin: 0;
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-body);
+  overflow-wrap: anywhere;
+}
+.detail {
+  margin: var(--space-1) 0 0;
+  color: var(--text-2);
+  line-height: var(--lh-body);
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

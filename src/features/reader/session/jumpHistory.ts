@@ -149,7 +149,10 @@ export class JumpHistory {
  */
 const closed = new Map<string, JumpSnapshot>();
 export const closedHistories = {
-  keep: (bookId: string, snapshot: JumpSnapshot): void => void closed.set(bookId, snapshot),
+  keep: (bookId: string, snapshot: JumpSnapshot): void => {
+    if (snapshot.back.length) closed.set(bookId, snapshot);
+    else closed.delete(bookId);
+  },
   take: (bookId: string): JumpSnapshot | undefined => closed.get(bookId),
   /** Tests. */
   reset: (): void => closed.clear(),

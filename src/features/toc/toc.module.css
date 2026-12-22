@@ -100,8 +100,10 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  /* bottom: clear the 28 px reader footer that overlays the sidebar's foot */
-  padding: var(--space-2) 0 calc(28px + var(--space-3));
+  /* bottom: clear the reader footer that overlays the sidebar's foot */
+  padding: var(--space-2) 0 calc(var(--reader-footer-h) + var(--space-3));
+  /* a row reached with the arrow keys is not scrolled to behind that footer */
+  scroll-padding-block: var(--space-2) calc(var(--reader-footer-h) + var(--space-3));
   /* thin, theme-tinted thumb (works on light and sepia presets too) */
   scrollbar-width: thin;
   scrollbar-color: color-mix(in srgb, var(--chrome-text-2, var(--text-2)) 30%, transparent)

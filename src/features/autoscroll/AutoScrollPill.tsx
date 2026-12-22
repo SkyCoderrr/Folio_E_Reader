@@ -1,42 +1,62 @@
-import type { CSSProperties } from 'react';
-import type { ChromeColors } from '../reader/ReaderChrome.colors';
+import { useRef } from 'react';
+import type { ActionId } from '@contract/types';
+import { Minus, Pause, Play, Plus, X } from 'lucide-react';
+import { useShortcuts } from '../../ui/useShortcut';
+import { useFocusReturn } from '../reader/useFocusReturn';
 import styles from './AutoScrollPill.module.css';
 
 export interface AutoScrollPillProps {
-  active: boolean;
   paused: boolean;
-  /** e.g. "120%" or "1.5×" — formatted by the caller. */
+  /** Formatted by the caller, in the unit Settings uses, e.g. "40 px/s". */
   speedLabel: string;
-  /** Omit for the app's dark shell colours (UI-02, 2026-11-10: only the reading surface follows the preset). */
-  colors?: Pick<ChromeColors, 'bg' | 'text1' | 'text2' | 'border'>;
+  onAction: (action: ActionId) => void;
+  /** The pointer or the focus is on the controls: they must not fade away under it. */
+  onHold: (held: boolean) => void;
+  focusHome: () => HTMLElement | null;
 }
 
-/** Status pill shown while auto-scroll runs (AS-03). Speed-key hint appears on hover/focus. */
-export function AutoScrollPill({ active, paused, speedLabel, colors }: AutoScrollPillProps) {
-  const style = colors
-    ? ({
-        '--pill-bg': colors.bg,
-        '--pill-text': colors.text1,
-        '--pill-text2': colors.text2,
-        '--pill-border': colors.border,
-      } as CSSProperties)
-    : undefined;
+/** Auto-scroll state and controls (AS-03), for the mouse as well as the keys. */
+export function AutoScrollPill({ paused, speedLabel, onAction, onHold, focusHome }: AutoScrollPillProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  const sc = useShortcuts();
+  useFocusReturn(ref, focusHome);
+  const button = (label: string, action: ActionId, key: ActionId, icon: React.ReactNode) => {
+    const shortcut = sc(key);
+    return (
+      <button
+        type="button"
+        className={styles.button}
+        aria-label={label}
+        title={shortcut ? `${label} (${shortcut})` : label}
+        onClick={() => onAction(action)}
+      >
+        {icon}
+      </button>
+    );
+  };
   return (
     <div
+      ref={ref}
       className={styles.pill}
-      style={style}
-      data-active={active}
-      data-paused={paused}
-      role="status"
-      aria-hidden={!active}
-      tabIndex={active ? 0 : -1}
+      role="group"
+      aria-label="Auto-scroll controls"
+      onPointerEnter={() => onHold(true)}
+      onPointerLeave={(e) => onHold(e.currentTarget.contains(document.activeElement))}
+      onFocus={() => onHold(true)}
+      onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && onHold(false)}
     >
-      <span className={styles.dot} aria-hidden="true" />
-      <span className={styles.label}>Auto-scroll</span>
-      <span className={styles.speed}>{paused ? 'Paused' : speedLabel}</span>
-      <span className={styles.hint}>
-        {paused ? 'Space resume' : 'Space pause · - slower · = faster'}
+      <span className={styles.status} role="status">
+        Auto-scroll <span className={styles.speed}>{paused ? 'Paused' : speedLabel}</span>
       </span>
+      {button('Slower', 'autoscroll.slower', 'autoscroll.slower', <Minus size={16} strokeWidth={1.5} aria-hidden />)}
+      {button(
+        paused ? 'Resume' : 'Pause',
+        'autoscroll.pause',
+        'autoscroll.pause',
+        paused ? <Play size={16} strokeWidth={1.5} aria-hidden /> : <Pause size={16} strokeWidth={1.5} aria-hidden />,
+      )}
+      {button('Faster', 'autoscroll.faster', 'autoscroll.faster', <Plus size={16} strokeWidth={1.5} aria-hidden />)}
+      {button('Stop auto-scroll', 'autoscroll.toggle', 'autoscroll.toggle', <X size={16} strokeWidth={1.5} aria-hidden />)}
     </div>
   );
 }
