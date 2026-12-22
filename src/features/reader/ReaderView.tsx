@@ -193,10 +193,10 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
                 ]
               : []),
             { label: 'Settings', shortcut: sc('settings.open'), onSelect: () => onSettings?.() },
-            { label: 'Search in book', shortcut: sc('search.open'), onSelect: () => session.openSearch(false) },
             { label: 'Appearance', shortcut: sc('appearance.toggle'), onSelect: () => session.toggleAppearance(false) },
             { label: 'Contents', shortcut: sc('toc.toggle'), onSelect: () => session.showSidebar('contents', false, true) },
             { label: 'Bookmarks', shortcut: sc('bookmarks.show'), onSelect: () => session.showSidebar('bookmarks', false) },
+            { label: 'Search in book', shortcut: sc('search.open'), onSelect: () => session.openSearch(false) },
             { label: bookmarked ? 'Remove bookmark' : 'Add bookmark', shortcut: sc('bookmark.toggle'), onSelect: session.toggleBookmark },
             { label: 'Go to position…', shortcut: sc('position.goto'), onSelect: () => session.setGoto(true) },
             ...(canGoBack !== null

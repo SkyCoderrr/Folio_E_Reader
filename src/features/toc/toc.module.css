@@ -145,10 +145,9 @@
   height: 32px;
 }
 .tree[data-long] .label {
-  -webkit-line-clamp: 1;
-  line-clamp: 1;
-  overflow-wrap: normal;
-  word-break: break-all;
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .item[data-current='true'] {
   background: var(--accent-tint);
@@ -201,7 +200,7 @@
   line-clamp: 2;
   overflow: hidden;
   min-width: 0;
-  padding-block: 6px;
+  margin-block: 6px; /* not padding: the first line cut off would show in it */
   overflow-wrap: anywhere;
 }
 

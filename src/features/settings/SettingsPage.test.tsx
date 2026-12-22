@@ -371,3 +371,15 @@ it('the preview ends on whole lines and shows both fonts at every size', () => {
   expect(sample(72, 3)).toEqual(['false', '1lh', '1lh']);
   act(() => void useSettings.getState().revertPreset());
 });
+
+it('with two pages the reading flow cannot be chosen, and says why', () => {
+  const settings = structuredClone(defaults) as unknown as Settings;
+  settings.reader.pagesPerView = 2;
+  const p = mount({ pane: 'reading', settings });
+  const group = host.querySelector('[aria-label="Reading flow"]')!;
+  expect(document.getElementById(group.getAttribute('aria-describedby')!)?.textContent).toMatch(/Two pages always turn like a book/);
+  const options = [...group.querySelectorAll('button')];
+  expect(options.map((b) => [b.disabled, b.getAttribute('aria-pressed')])).toEqual([[true, 'false'], [true, 'true']]);
+  click(options[0]);
+  expect(p.onPatch).not.toHaveBeenCalled();
+});
