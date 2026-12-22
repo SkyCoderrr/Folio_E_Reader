@@ -53,6 +53,7 @@ Contract 0.10.0 keeps settings schema version 1: existing files missing `chrome.
    - Wrong JSON type, unknown enum value, bad colour, bad path → the default for that key.
    - A number out of range → clamped to the nearest bound. An integer key with a fraction → rounded half away from zero, then clamped. For "0 or range" keys (`layout.maxLineWidthEm`, `cursor.autoHideDelayMs`): ≤ 0 → 0; between 0 and the minimum → the minimum; above the maximum → the maximum.
    - `txt.chapterRegex` that does not compile, or is longer than 1000 chars → the default.
+   - `txt.chapterRegex` equal to the default of an earlier release (every value is written, chosen or not) → the current default.
    - `keybindings`: unknown action ids (including retired section-stepping ids) are dropped from the effective object. Invalid chords are dropped. Duplicates are removed. Only the first 3 chords are kept.
    - `presets`: invalid entries and entries with duplicate ids are dropped.
    - `styleOverrides`: invalid or unknown keys are dropped. Empty sub-objects are removed.

@@ -41,7 +41,7 @@
     },
     "autoscroll": { "speed": 40, "step": 10, "pauseOnBlur": true },
     "txt": {
-      "chapterRegex": "^[ \\t　]*(?:第[0-9０-９零〇一二三四五六七八九十百千万两]+[章回节節卷集部篇](?:[ \\t　:：·.、-].*)?|卷[0-9０-９一二三四五六七八九十百千]+.*|(?:Chapter|CHAPTER)\\s+(?:\\d+|[IVXLCDM]+)\\b.*|序章|序言|楔子|引子|尾声|尾聲|后记|後記|番外.*)[ \\t　]*$",
+      "chapterRegex": "^[ \\t　]*(?:(?:正文|[☆★◆■【［\\[])、?[ \\t　]*)*(?:第[ \\t　]*[0-9０-９零〇一二三四五六七八九十百千万两兩.~-]+[ \\t　]*(?:[章回话話](?:[ \\t　:：·.、—（(《【「】］\\]第-].*|[^0-9０-９零〇一二三四五六七八九十百千万两兩的中里裡是合回。，！？](?:[^。]*[^。，,、；;])?)?|[节節卷集部篇幕](?:[ \\t　:：·.、—（(《【「】］\\]第-].*)?)|(?:卷|番外[篇卷]?)[0-9０-９零〇一二三四五六七八九十百千万两兩]+(?:[ \\t　:：·.、—（(《【「】］\\]第-].*|[^0-9０-９零〇一二三四五六七八九十百千万两兩的中里裡是合回。，！？](?:[^。]*[^。，,、；;])?)?|(?:番外[篇卷]?|[序终終]章|最[终終]章|序[言幕]?|[前引]言|引子|楔子|尾[声聲]|[后後][记記]|大[结結]局)(?:[ \\t　:：·.、—（(《【「】］\\]第-].*)?|(?:CHAPTER|PART|BOOK|VOLUME)\\s+[\\dA-Z].*|Chapter\\s+\\d+\\b.*|(?:Chapter|Part|Book|Volume)\\s+(?:\\d+|[IVXLCDM]+|One|Two|Three|Four|Five|Six|Seven|Eight|Nine|Ten|Eleven|Twelve|[A-Z][a-z]+(?:teen|ty))\\b(?:[ \\t]*[^ \\t,;a-z].*)?|(?:Prologue|PROLOGUE|Epilogue|EPILOGUE|Preface|PREFACE|Introduction|INTRODUCTION)(?:[ \\t]*[.:—–-].*)?)[ \\t　]*$",
       "headingMaxChars": 40,
       "fallbackChunkChars": 10000,
       "paragraphMode": "auto"

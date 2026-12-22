@@ -44,6 +44,25 @@ it.each(['zh-Hans', 'zh-Hant', 'en'])(
   },
 );
 
+it('lists a chapter in several sections once', () => {
+  const book = txtSource(
+    {
+      ...manifest,
+      sections: [
+        manifest.sections[0]!,
+        { ...manifest.sections[0]!, index: 1, startChar: 5, continued: true },
+        { ...manifest.sections[1]!, index: 2 },
+      ],
+    },
+    { title: 'Book' },
+  );
+  expect(book.sections).toHaveLength(3);
+  expect(book.toc.map((t) => [t.label, book.resolveHref(t.href)?.index])).toEqual([
+    ['第一章', 0],
+    ['第二章', 2],
+  ]);
+});
+
 it('fetches asset protocol URLs in Tauri and balances concurrent blob loads', async () => {
   const convert = vi.fn((path: string) => `asset:${path}`);
   Object.assign(window, { __TAURI_INTERNALS__: { convertFileSrc: convert } });

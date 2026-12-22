@@ -71,7 +71,10 @@ export function txtSource(manifest: TxtManifest, metadata: BookMetadata): BookSo
     format: 'txt',
     metadata: { ...metadata, language: manifest.lang },
     sections,
-    toc: manifest.sections.map((s, index) => ({ label: s.title, href: sections[index].id })),
+    // A long chapter comes in several sections; the contents list it once.
+    toc: manifest.sections.flatMap((s, index) =>
+      s.continued ? [] : [{ label: s.title, href: sections[index].id }],
+    ),
     resolveHref(href) {
       const [path, fragment] = href.split('#');
       const index = byId.get(path) ?? -1;

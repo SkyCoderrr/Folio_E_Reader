@@ -55,6 +55,7 @@ pub fn load(
         fixed["bossKey"]["shortcut"] = json!("Ctrl+Alt+B");
     }
     fixed["version"] = json!(1);
+    migrations::refresh_defaults(&mut fixed, &defaults);
     let requested = fixed["library"]["folder"]
         .as_str()
         .map(PathBuf::from)

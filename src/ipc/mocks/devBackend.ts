@@ -139,13 +139,18 @@ export function installDevBackend() {
     const limit = maxChars ?? p.headingMaxChars ?? settings.txt.headingMaxChars;
     const sections: { title: string; lines: string[]; startChar: number }[] = [];
     let at = 0;
+    let wrapped = false;
     for (const line of text.split('\n')) {
       if (line.trim() && [...line.trim()].length <= limit && heading.test(line))
         sections.push({ title: line.trim(), lines: [], startChar: at });
       else if (line.trim()) {
         if (!sections.length) sections.push({ title: b.title, lines: [], startChar: 0 });
-        sections.at(-1)!.lines.push(line.trim());
+        // Rust joins hand-wrapped lines (txt/paragraphs.rs); this covers the wrapped Chinese fixture.
+        const lines = sections.at(-1)!.lines;
+        if (wrapped && lines.length && !/^[ \t\u3000]/.test(line)) lines.push(lines.pop()! + line.trim());
+        else lines.push(line.trim());
       }
+      wrapped = line.trim().length >= 33;
       at += line.length + 1;
     }
     return { sections, total: text.length, lang: b.language ?? 'zh-Hans' };
