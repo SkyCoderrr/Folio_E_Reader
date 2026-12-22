@@ -22,6 +22,9 @@
 .card[data-floating] {
   box-shadow: var(--popover-shadow);
 }
+.card[data-raised] {
+  z-index: 42; /* over the note card (notes.module.css) */
+}
 @keyframes arrive {
   from {
     opacity: 0;

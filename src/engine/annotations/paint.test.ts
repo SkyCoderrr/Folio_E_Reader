@@ -40,7 +40,7 @@ it('keeps a highlight in one piece where a longer one starts or ends inside it',
 });
 it('paints each colour, and a line under what has a note', () => {
   const m = mount('<p>one two <b>three</b> four</p>');
-  paintNotes(m.doc, m.text, [span('1', 0, 3), span('2', 4, 13, 'blue', true)], marks, '#000000');
+  paintNotes(m.doc, m.text, [span('1', 0, 3), span('2', 4, 13, 'blue', true)], marks);
   expect(m.painted('folio-note-amber')).toEqual(['one']);
   expect(m.painted('folio-note-blue')).toEqual(['two three']);
   expect(m.painted('folio-noted-blue')).toEqual(['two three']);
@@ -52,7 +52,7 @@ it('stays below the marks of a search, and leaves them alone', () => {
   const m = mount('<p>one two three</p>');
   const colors = { current: 'red', others: 'red', underline: 'red', ink: 'red', othersInk: 'red' };
   paintSearchHits(m.doc, { current: { charOffset: 0, length: 3 }, others: [{ charOffset: 4, length: 3 }], colors });
-  paintNotes(m.doc, m.text, [span('1', 0, 13)], marks, '#000000');
+  paintNotes(m.doc, m.text, [span('1', 0, 13)], marks);
   const { priority } = m.highlights.get('folio-note-amber')!;
   for (const name of ['folio-search-current', 'folio-search-other'])
     expect(m.highlights.get(name)!.priority).toBeGreaterThan(priority);

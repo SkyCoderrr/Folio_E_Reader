@@ -380,6 +380,7 @@ export class FlowSlots {
       try {
         url = await section.load();
       } catch (e) {
+        if (s.frame !== frame) return null; // unmounted meanwhile, or the whole book closed
         console.warn(`[FlowRenderer] section ${i} failed to load`, e);
         return this.#fail(i, frame);
       }
@@ -409,14 +410,13 @@ export class FlowSlots {
   }
 
   #fail(i: number, frame: SectionFrame): null {
-    const s = this.#slots[i]!;
-    if (s.frame === frame) {
-      s.failed = true;
-      this.#unmount(i);
-      s.notice = failedNotice(() => this.#hooks.onRetry(i));
-      s.el.append(s.notice);
-      this.#commit([{ index: i, h: NOTICE_HEIGHT_PX }], false);
-    }
+    const s = this.#slots[i];
+    if (s?.frame !== frame) return null;
+    s.failed = true;
+    this.#unmount(i);
+    s.notice = failedNotice(() => this.#hooks.onRetry(i));
+    s.el.append(s.notice);
+    this.#commit([{ index: i, h: NOTICE_HEIGHT_PX }], false);
     return null;
   }
 

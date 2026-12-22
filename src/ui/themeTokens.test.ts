@@ -58,9 +58,9 @@ const PAIRS: [fg: string, min: number, on: string[]][] = [
   // Outlines of fields and of a switch that is off, disabled icons.
   ['quiet-mark', MARK_CONTRAST, over('0 1 float', '')],
   ['caption-close', MARK_CONTRAST, ['surface-0']],
-  // The ring of a colour dot, the bar beside a quotation.
+  // The ring of a colour dot, also under the pointer; the bar beside a quotation, also in the current row.
   ...['amber', 'green', 'blue', 'rose'].map((c): [string, number, string[]] =>
-    [`note-${c}-line`, MARK_CONTRAST, [...SURFACES, ...over('0 1 float', 'hover')]]),
+    [`note-${c}-line`, MARK_CONTRAST, [...SURFACES, ...over('0 1 float', 'hover', 'active', 'accent')]]),
   ['page-text', TEXT_CONTRAST, ['page-bg']],
   ['page-text-2', TEXT_CONTRAST, ['page-bg']],
   ['page-accent', MARK_CONTRAST, ['page-bg']],

@@ -9,6 +9,7 @@ import { LibraryView } from '../features/library/LibraryView';
 import { isFinished } from '../features/library/libraryModel';
 import { OpenProblemDialog } from '../features/library/OpenProblemDialog';
 import { RemoveBooksDialog } from '../features/library/RemoveBooksDialog';
+import { noteEditor } from '../features/notes/noteEditor';
 import { TxtSettingsDialogs, type TxtSettingsTarget } from '../features/txt/TxtSettingsDialogs';
 import { useLibrary } from '../state/libraryStore';
 import { useSettings } from '../state/settingsStore';
@@ -21,7 +22,15 @@ const report = (e: unknown) => {
 const coverUrl = (book: BookRecord) => (book.coverPath ? convertFileSrc(book.coverPath) : null);
 const refresh = () => void useLibrary.getState().refresh().catch(report);
 const addBooks = () => void useLibrary.getState().pickAndImport().catch(report);
-const remove = (ids: string[]) => void useLibrary.getState().remove(ids).catch(report);
+const remove = (ids: string[]) =>
+  void useLibrary
+    .getState()
+    .remove(ids)
+    .then(() => {
+      const kept = new Set(useLibrary.getState().books.map((b) => b.id));
+      noteEditor.forget(ids.filter((id) => !kept.has(id)));
+    })
+    .catch(report);
 const open = (id: string) => void useLibrary.getState().open(id);
 const setFinished = (ids: string[], finished: boolean) =>
   void useLibrary.getState().setFinished(ids, finished).catch(report);

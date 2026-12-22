@@ -40,7 +40,7 @@ const render = (progress: number, extra: { timeLeft?: TimeLeft; open?: boolean }
         timeLeft={extra.timeLeft ?? NO_TIME_LEFT}
         chapterAt={chapterAt}
         onSeek={seek}
-        goto={{ open: extra.open ?? false, onOpenChange: setGoto, places }}
+        goto={{ open: extra.open ?? false, onOpenChange: setGoto, places, focusHome: home }}
         focusHome={home}
         onEnd={end}
       />,

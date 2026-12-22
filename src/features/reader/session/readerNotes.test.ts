@@ -85,7 +85,7 @@ let hooks: Partial<ReaderNotesHooks>;
 const open = async (...list: Annotation[]) => {
   rows = list;
   notes = new ReaderNotes('b'.repeat(32), surface, {
-    look: () => ({ marks: {} as never, ink: 'black' }),
+    colors: () => ({}) as never,
     describe: ({ sectionIndex }) => ({
       chapter: `Chapter ${sectionIndex}`,
       progress: sectionIndex / 2,

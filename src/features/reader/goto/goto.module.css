@@ -105,6 +105,8 @@
   font-size: var(--fs-caption);
   font-variant-numeric: tabular-nums;
 }
+/* On the tint nothing is quieter than this, not even an entry that leads nowhere. */
+.row[aria-selected='true'][aria-disabled='true'],
 .row[aria-selected='true'] :is(.number, .percent) {
   color: var(--text-2);
 }

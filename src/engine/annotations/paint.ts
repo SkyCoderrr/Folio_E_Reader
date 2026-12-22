@@ -53,7 +53,7 @@ export function visiblePieces(spans: readonly NoteSpan[]): NoteSpan[] {
 }
 
 /** Replaces what was painted. Returns false where the browser cannot do it. */
-export function paintNotes(doc: Document, text: SectionText, spans: readonly NoteSpan[], marks: NoteMarks, ink: string): boolean {
+export function paintNotes(doc: Document, text: SectionText, spans: readonly NoteSpan[], marks: NoteMarks): boolean {
   clearNotes(doc);
   const win = doc.defaultView as unknown as HighlightWindow | null;
   const registry = win?.CSS?.highlights;
@@ -74,7 +74,7 @@ export function paintNotes(doc: Document, text: SectionText, spans: readonly Not
   for (const color of ANNOTATION_COLORS) {
     const own = pieces.filter((s) => s.color === color);
     // Links too are written in the colour of the text here: it is the one the tint was made for.
-    put(fillName(color), own, `background-color: ${marks[color].fill}; color: ${ink};`);
+    put(fillName(color), own, `background-color: ${marks[color].fill}; color: ${marks[color].ink};`);
     put(lineName(color), own.filter((s) => s.noted), `text-decoration: underline 2px ${marks[color].line};`);
   }
   const style = doc.createElementNS('http://www.w3.org/1999/xhtml', 'style');

@@ -24,7 +24,7 @@ beforeEach(async () => {
     books: [],
   });
   await noteStore.list(null);
-  noteStore.subscribe((change) => news.push(change));
+  noteStore.subscribe((changes) => news.push(...changes));
 });
 const changed = (now: ReturnType<typeof noteRow>) => ({
   code: 'ANNOTATION_CHANGED',

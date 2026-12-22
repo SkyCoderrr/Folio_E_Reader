@@ -113,6 +113,14 @@ export class ReaderSearch {
     this.#paintAs(this.#controller?.getState().active ? 'current' : 'none');
   }
 
+  /** To the next match (1) or the one before (-1), while the search can be seen. False when it cannot. */
+  step(dir: 1 | -1): boolean {
+    const search = this.#controller;
+    if (this.#shown === 'none' || !search || search.getState().status === 'idle') return false;
+    search.step(dir);
+    return true;
+  }
+
   /** The reader goes on by themselves: a step that still waits for its match must not move them. */
   cancelStep(): void {
     this.#controller?.cancelStep();
@@ -176,7 +184,7 @@ export class ReaderSearch {
       // A search reports many times a second; a section is painted again only for its own news.
       const painted =
         current || others.length
-          ? [query, colors.current, current?.charOffset, others.length, others[0]?.charOffset, others.at(-1)?.charOffset].join('|')
+          ? [query, JSON.stringify(colors), current?.charOffset, others.length, others[0]?.charOffset, others.at(-1)?.charOffset].join('|')
           : '';
       if (painted === entry.painted) continue;
       entry.painted = painted;

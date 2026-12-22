@@ -12,7 +12,7 @@ interface Props {
   timeLeft: TimeLeft;
   chapterAt: (progress: number) => string | null;
   onSeek: (progress: number) => void;
-  goto: Pick<GoToPositionProps, 'open' | 'onOpenChange' | 'places'>;
+  goto: Pick<GoToPositionProps, 'open' | 'onOpenChange' | 'places' | 'focusHome'>;
   focusHome: () => HTMLElement | null;
   /** Opens the end-of-book panel; offered in the footer once the end is reached. */
   onEnd: () => void;
@@ -58,7 +58,6 @@ export function ReaderFooter({
         <GoToPosition
           progress={progress}
           onGo={onSeek}
-          focusHome={focusHome}
           {...goto}
         />
       </div>

@@ -53,6 +53,7 @@ import {
   removeWithUndo,
   samePlace,
   tellJoined,
+  type NoteChange,
 } from '../../notes/noteStore';
 import { NO_FILTER, type NoteFilter } from '../../notes/noteText';
 import { selectWithKeys } from '../../notes/selectKeys';
@@ -62,8 +63,8 @@ import { textLocator } from '../../passages/reference';
 import { placeOf, type Place } from '../../reader-parts/place';
 
 export interface ReaderNotesHooks {
-  /** The colours of the marks, and of the text on them, in the reading theme. */
-  look(): { marks: NoteMarks; ink: string };
+  /** The marks in the reading theme's colours. */
+  colors(): NoteMarks;
   /** Chapter and progress of a place; `sure` once the book has been measured. */
   describe(at: TextPoint): { chapter: string | null; progress: number; sure: boolean };
   /** The CFI of the start of a passage in an EPUB. */
@@ -189,36 +190,15 @@ export class ReaderNotes {
   #pressed: string | null = null;
   /** Made or changed last: Ctrl+Shift+N writes on it while it is on the page. */
   #recent: string | null = null;
+  /** The note that was opened after that (NoteDraft.id): while it is there, it is the one meant. */
+  #writing: number | null = null;
 
   constructor(bookId: string, surface: HTMLElement, hooks: ReaderNotesHooks) {
     this.#bookId = bookId;
     this.#surface = surface;
     this.#hooks = hooks;
     this.#stops = [
-      noteStore.subscribe((change) => {
-        if (change.row.bookId !== bookId) return;
-        const { row } = change;
-        const was = change.kind === 'put' ? change.was : undefined;
-        const rows = this.#state.rows.filter((r) => r.id !== row.id);
-        const isNew = rows.length === this.#state.rows.length;
-        const lost = new Set(this.#state.lost);
-        const unread = new Set(this.#state.unread);
-        if (change.kind === 'put') {
-          rows.push(row);
-          rows.sort(inOrder);
-          if (was !== undefined && this.#wasLost.delete(was)) lost.add(row.id);
-          // Written while a TXT got new pages: its place is one on the old ones.
-          else if (isNew && this.#source?.format === 'txt') this.#checkLater(CHECK_DELAY_MS);
-        } else if (lost.delete(row.id)) this.#wasLost.add(row.id);
-        if (change.kind === 'gone') unread.delete(row.id);
-        this.#set({
-          rows,
-          lost,
-          unread,
-          ...(change.kind === 'gone' && this.#state.strip?.id === row.id ? { strip: null } : {}),
-        });
-        this.paint();
-      }),
+      noteStore.subscribe(this.#follow),
       noteEditor.subscribe(() => this.paint()),
     ];
     const press = () => this.#pressAnywhere();
@@ -238,6 +218,35 @@ export class ReaderNotes {
     );
   }
   readonly #wasLost = new Set<string>();
+
+  /** The rows as they are after some writes: put in order and drawn once, however many these are. */
+  #follow = (changes: readonly NoteChange[]): void => {
+    const own = changes.filter((change) => change.row.bookId === this.#bookId);
+    if (!own.length) return;
+    const rows = new Map(this.#state.rows.map((row) => [row.id, row]));
+    const lost = new Set(this.#state.lost);
+    const unread = new Set(this.#state.unread);
+    let { strip } = this.#state;
+    for (const change of own) {
+      const { row } = change;
+      if (change.kind === 'put') {
+        const { was } = change;
+        const isNew = !rows.has(row.id);
+        if (isNew && was === undefined) this.#touched(row.id); // also one made with its note
+        rows.set(row.id, row);
+        if (was !== undefined && this.#wasLost.delete(was)) lost.add(row.id);
+        // Written while a TXT got new pages: its place is one on the old ones.
+        else if (isNew && this.#source?.format === 'txt') this.#checkLater(CHECK_DELAY_MS);
+      } else {
+        rows.delete(row.id);
+        unread.delete(row.id);
+        if (lost.delete(row.id)) this.#wasLost.add(row.id);
+        if (strip?.id === row.id) strip = null;
+      }
+    }
+    this.#set({ rows: [...rows.values()].sort(inOrder), lost, unread, strip });
+    this.paint();
+  };
 
   getState = (): NotesState => this.#state;
   subscribe = (fn: () => void): (() => void) => {
@@ -428,7 +437,8 @@ export class ReaderNotes {
       const search = await findPlaces(source, away.map(wanted), signal);
       if (signal.aborted) return;
       search.unread.forEach((index) => failing.add(index));
-      const moves = away.map(async (row, i) => {
+      const moves = new Map<Annotation, AnnotationAnchor>();
+      away.forEach((row, i) => {
         if (search.unread.length) return void unread.add(row.id);
         const to = thePlace(search.found[i]!, this.#away(row.anchor));
         if (!to) return void lost.add(row.id);
@@ -436,11 +446,10 @@ export class ReaderNotes {
           sectionIndex: to.sectionIndex,
           charOffset: to.startChar,
         });
-        const anchor = { ...to, cfi: null, progress, chapterTitle: chapter };
-        if (!(await this.#move(row, anchor, signal))) unread.add(row.id);
+        moves.set(row, { ...to, cfi: null, progress, chapterTitle: chapter });
       });
       // Only then are the rows those of this text: until they are written, the old anchors stand there.
-      await Promise.all(moves);
+      (await this.#move(moves, signal)).forEach((id) => unread.add(id));
       if (signal.aborted) return;
     }
     this.#placed = true;
@@ -452,23 +461,19 @@ export class ReaderNotes {
   }
 
   /**
-   * Stores a place that was found, unless the highlight is at another one by the time that is written,
-   * or removed. False when it could not be stored.
+   * Stores the places that were found, but not that of a highlight that is at another one by the time
+   * that is written, or removed. Returns those that could not be stored.
    */
-  #move(
-    { id, anchor: from }: Annotation,
-    anchor: AnnotationAnchor,
+  async #move(
+    moves: ReadonlyMap<Annotation, AnnotationAnchor>,
     signal?: AbortSignal,
-  ): Promise<boolean> {
-    return noteStore
-      .update(id, { anchor }, (row) => !signal?.aborted && samePlace(row.anchor, from))
-      .then(
-        () => true,
-        (error) => {
-          console.warn('[notes] place', error);
-          return false;
-        },
-      );
+  ): Promise<ReadonlySet<string>> {
+    if (!moves.size) return NOTHING;
+    const from = new Map([...moves.keys()].map(({ id, anchor }) => [id, anchor]));
+    return noteStore.moveAll(
+      [...moves].map(([{ id }, anchor]) => ({ id, anchor })),
+      (row) => !signal?.aborted && samePlace(row.anchor, from.get(row.id)!),
+    );
   }
 
   /**
@@ -477,6 +482,7 @@ export class ReaderNotes {
    */
   refresh(): void {
     if (!this.#mounted || this.#state.status !== 'ready' || !this.#trusted()) return;
+    const moves = new Map<Annotation, AnnotationAnchor>();
     for (const row of this.#state.rows) {
       const { anchor } = row;
       if (this.#state.lost.has(row.id) || this.#state.unread.has(row.id)) continue;
@@ -486,8 +492,9 @@ export class ReaderNotes {
       });
       if (!sure) return;
       if (chapter === anchor.chapterTitle && Math.abs(progress - anchor.progress) < MOVED) continue;
-      void this.#move(row, { ...anchor, chapterTitle: chapter, progress });
+      moves.set(row, { ...anchor, chapterTitle: chapter, progress });
     }
+    void this.#move(moves);
   }
   /** The anchors are places in the text as it is now. */
   #trusted(): boolean {
@@ -541,7 +548,7 @@ export class ReaderNotes {
     }
   };
   #paintIn(index: number, entry: Mounted): void {
-    const { marks, ink } = this.#hooks.look();
+    const marks = this.#hooks.colors();
     let astray = false;
     entry.spans = this.#shown()
       .filter((row) => {
@@ -559,10 +566,10 @@ export class ReaderNotes {
         noted,
       }));
     if (astray && !this.#looking) this.#checkLater(CHECK_DELAY_MS);
-    const painted = entry.spans.length ? JSON.stringify([entry.spans, ink, marks]) : '';
+    const painted = entry.spans.length ? JSON.stringify([entry.spans, marks]) : '';
     if (painted === entry.painted) return;
     entry.painted = painted;
-    if (painted) paintNotes(entry.doc, entry.text, entry.spans, marks, ink);
+    if (painted) paintNotes(entry.doc, entry.text, entry.spans, marks);
     else {
       clearNotes(entry.doc);
       entry.doc.documentElement.removeAttribute(POINTED);
@@ -654,7 +661,10 @@ export class ReaderNotes {
     return range && { doc, iframe, sectionIndex, startChar, endChar, range };
   }
 
-  /** The selected text, without the white space around it. */
+  /**
+   * The selected text, without the white space around it. It stays selected when the reader goes
+   * elsewhere: out of sight it is not what they mean.
+   */
   #selected(): Marked | null {
     for (const [index, entry] of this.#docs) {
       const s = entry.doc.defaultView && entry.doc.getSelection();
@@ -665,7 +675,8 @@ export class ReaderNotes {
       let end = offsetOfBoundary(entry.text, range.endContainer, range.endOffset);
       while (start < end && /\s/.test(raw[start]!)) start++;
       while (end > start && /\s/.test(raw[end - 1]!)) end--;
-      if (start < end) return this.#markedAt(index, entry, start, end);
+      const marked = start < end ? this.#markedAt(index, entry, start, end) : null;
+      if (marked && this.#linesOf(marked).length) return marked;
     }
     return null;
   }
@@ -780,13 +791,13 @@ export class ReaderNotes {
     if (typeof plan === 'string') return void toast(plan, { id: SELECT_FIRST });
     try {
       if ('same' in plan) {
-        this.#recent = plan.same.id;
+        this.#touched(plan.same.id);
         if (plan.same.color !== color) await noteStore.update(plan.same.id, { color });
       } else {
         const joined = plan.over.length
           ? await noteStore.join(plan.add, plan.over)
           : { row: await noteStore.add(plan.add), gone: [] };
-        this.#recent = joined.row.id;
+        this.#touched(joined.row.id);
         tellJoined(joined);
       }
       // The mark of the search hides the colour.
@@ -819,15 +830,24 @@ export class ReaderNotes {
       .catch(failed('The colour could not be changed.', 'note-write'));
   };
 
+  #touched(id: string): void {
+    this.#recent = id;
+    this.#writing = null;
+  }
+
   /** Opens the note of the highlight in question, or of the selected text; the highlight comes with it. */
   write = async (): Promise<void> => {
+    // The keys pressed again while one writes: this is the note that is meant.
+    if (document.activeElement?.closest('[data-note-card]')) return;
     const id = this.#state.strip?.id;
     const lines = this.#state.strip?.lines ?? [];
     if (id) return this.edit(id, lines);
     await this.#making;
-    if (!this.#selected() && !this.#match() && this.#recent) {
-      const at = this.locatorOf(this.#recent);
-      if (at && this.#hooks.shows(at)) return this.edit(this.#recent);
+    if (!this.#selected() && !this.#match()) {
+      if (this.#writing !== null && noteEditor.get()?.id === this.#writing)
+        return noteEditor.focus();
+      const at = this.#recent && this.locatorOf(this.#recent);
+      if (at && this.#hooks.shows(at)) return this.edit(this.#recent!);
     }
     const meant = this.#meant();
     if (typeof meant === 'string') return void toast(meant, { id: SELECT_FIRST });
@@ -836,6 +856,7 @@ export class ReaderNotes {
     const plan = this.#plan(meant, noteStore.color());
     if (typeof plan === 'string') return void toast(plan, { id: SELECT_FIRST });
     await noteEditor.open('same' in plan ? { row: plan.same } : plan, near);
+    this.#writing = noteEditor.get()?.id ?? null;
     meant.doc.getSelection()?.removeAllRanges();
     this.closeStrip();
   };
@@ -844,6 +865,7 @@ export class ReaderNotes {
     if (!row) return;
     this.#recent = id;
     await noteEditor.open({ row }, near ?? this.#linesOnPage(id));
+    this.#writing = noteEditor.get()?.id ?? null;
     this.closeStrip();
   };
   /** Where the passage of the note that is being written is now; nothing when it is not on the page. */

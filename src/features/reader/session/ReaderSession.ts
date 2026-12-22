@@ -151,6 +151,21 @@ const chapterReadApi: ChapterReadApi = {
   mark: async (bookId, chapterKey) => (await invoke('chapter_mark_read', { bookId, chapterKey })).chapterKeys,
 };
 
+const GOTO_FIELD = 'reader-goto';
+const focused = () => document.activeElement as HTMLElement | null;
+const inSidebar = (el: Element | null) => !!el?.closest('[data-reader-sidebar]');
+/**
+ * What had the focus before a panel took it, if it is a control that is still there. After a jump
+ * the text has the reader's attention, unless they are writing a note.
+ */
+const backTo = (from: HTMLElement | null, jumped: boolean): HTMLElement | null =>
+  from?.isConnected &&
+  keyOwner(from) &&
+  !from.closest('[inert]') &&
+  (!jumped || from.closest('[data-note-card]'))
+    ? from
+    : null;
+
 const sameMarks = (a: readonly Mark[], b: readonly Mark[]) =>
   a.length === b.length && a.every((m, i) => m.id === b[i]!.id && m.left === b[i]!.left && m.top === b[i]!.top);
 /** What changes when the backend moves a place of a TXT to new pages. */
@@ -223,6 +238,9 @@ export class ReaderSession {
   #styleDirty = false;
   #marksFrame = 0;
   #fieldStamp = 0;
+  /** What had the focus when a key opened "Go to", or took it into the sidebar. */
+  #gotoFrom: HTMLElement | null = null;
+  #sidebarFrom: HTMLElement | null = null;
   #pillTimer: ReturnType<typeof setTimeout> | undefined;
   #pillHeld = false;
   #motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -257,10 +275,7 @@ export class ReaderSession {
     });
     const bridge = createLocatorBridge(0);
     this.notes = new ReaderNotes(book.id, host, {
-      look: () => {
-        const { colors } = useSettings.getState().effectiveStyle;
-        return { marks: noteMarks(colors), ink: colors.text };
-      },
+      colors: () => noteMarks(useSettings.getState().effectiveStyle.colors),
       describe: (at) => {
         const known = this.placeOf(at).progress;
         const progress = known ?? progressOf(this.#weights(), { ...at, progress: 0 });
@@ -1019,11 +1034,14 @@ export class ReaderSession {
     if (next.back !== now.back || next.forward !== now.forward || next.offer !== now.offer) this.#set({ history: next });
   }
 
-  setGoto = (open: boolean): void => {
+  setGoto = (open: boolean, byKey = false): void => {
     if (open && !this.#ready) return;
     this.#stopMotion();
+    if (open) this.#gotoFrom = byKey ? focused() : null;
     this.#set({ goto: open });
   };
+  /** Where the focus goes when "Go to" closes. `left`: a place was chosen. */
+  gotoHome = (left: boolean): HTMLElement => backTo(this.#gotoFrom, left) ?? this.#host;
 
   // ───────────── the end of the book ─────────────
 
@@ -1190,6 +1208,13 @@ export class ReaderSession {
     return true;
   }
 
+  /** The focus goes into the sidebar: Escape leads back to where a key took it from. */
+  #enterSidebar(byKey: boolean): void {
+    const from = focused();
+    if (from?.id === GOTO_FIELD) this.#sidebarFrom = this.#gotoFrom;
+    else if (!inSidebar(from)) this.#sidebarFrom = byKey ? from : null;
+  }
+
   /** The one place where the sidebar changes: what is remembered and marked goes with it. */
   #setSidebar(patch: Partial<ReaderState['sidebar']>): void {
     const before = this.#state.sidebar;
@@ -1212,6 +1237,7 @@ export class ReaderSession {
   showSidebar = (tab: SidebarTab, byKey: boolean, toggle = false): void => {
     const { open, tab: shown } = this.#state.sidebar;
     if (toggle && open && shown === tab) return this.closeSidebar(byKey);
+    if (byKey) this.#enterSidebar(true);
     if (open) this.#setSidebar({ tab });
     else this.#openSidebar(tab, byKey);
     if (byKey) this.#setSidebar({ focus: this.#state.sidebar.focus + 1 });
@@ -1232,6 +1258,7 @@ export class ReaderSession {
     if (text !== undefined && before) this.#search.searchEarlier(text, before);
     else if (text !== undefined) this.#search.searchBook(text);
     this.showSidebar('search', false);
+    this.#enterSidebar(byKey);
     this.#setSidebar({ animate: !byKey, field: ++this.#fieldStamp });
   };
   setSearchScope = (scope: SearchScope): void => this.#search.setScope(scope);
@@ -1252,8 +1279,12 @@ export class ReaderSession {
   closeSidebar = (byKey: boolean): void => {
     overlays.close(SIDEBAR);
     if (!this.#state.sidebar.open) return;
+    const at = focused(); // before it closes: what is inert loses the focus
+    const to = backTo(inSidebar(at) ? this.#sidebarFrom : at?.closest('[data-note-card]') ? at : null, !byKey);
+    this.#sidebarFrom = null;
     this.#setSidebar({ open: false, animate: !byKey, field: 0 });
-    this.focusText(); // the chrome's idle rule can hide the bar again
+    to?.focus({ preventScroll: true });
+    if (!to || focused() !== to) this.focusText(); // the chrome's idle rule can hide the bar again
   };
 
   /** Hands the keyboard back to the text. */
@@ -1346,6 +1377,16 @@ export class ReaderSession {
   };
 
   /**
+   * F3 and Shift+F3 go on through the matches wherever the focus is: a click on one leaves it in the
+   * text. Not an action of its own, but like any other key it is free for the reader to give away.
+   */
+  #stepSearch = (e: KeyboardEvent): void => {
+    if (e.key !== 'F3' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+    if (this.#suspended || overlays.covering() || !this.#search.step(e.shiftKey ? -1 : 1)) return;
+    e.preventDefault();
+  };
+
+  /**
    * G0: a pointer click on a chrome button, link, tab or TOC entry hands keyboard focus back to the
    * text, so the reading keys work without another click. Keyboard activation (click detail 0)
    * keeps focus where the user put it; a value control (field, slider, select) keeps it too; a
@@ -1364,10 +1405,12 @@ export class ReaderSession {
   };
 
   /**
-   * Escape: the top panel first, then the match a search left marked, then from a control of the bar
+   * Escape: the sidebar if the focus is in it, whatever was opened after it (a note that is being
+   * written has its own Escape), else the top panel first, then the match a search left marked, then from a control of the bar
    * or footer back to the text, else leave fullscreen. It never leaves the book.
    */
   #dismiss(): void {
+    if (this.#state.sidebar.open && inSidebar(focused())) return this.closeSidebar(true);
     if (overlays.dismissTop() || this.#search.dismissMark(this.#hitOnPage)) return;
     if (keyOwner(document.activeElement) && !this.#host.contains(document.activeElement)) this.focusText();
     else if (windowState.get()?.fullscreen) this.#setFullscreen(false);
@@ -1384,7 +1427,7 @@ export class ReaderSession {
         if (phase === 'down') this.stepHistory(action === 'history.back' ? 'back' : 'forward');
         return true;
       case 'position.goto':
-        if (phase === 'down') this.setGoto(!this.#state.goto);
+        if (phase === 'down') this.setGoto(!this.#state.goto, true);
         return true;
       // Chrome actions (also while opening and with a panel open).
       case 'book.close':
@@ -1569,6 +1612,8 @@ export class ReaderSession {
         },
       }),
     );
+    window.addEventListener('keydown', this.#stepSearch);
+    this.#stops.push(() => window.removeEventListener('keydown', this.#stepSearch));
 
     const on = <T extends EventTarget>(target: T, type: string, fn: EventListener, opts?: AddEventListenerOptions | boolean) => {
       target.addEventListener(type, fn, opts);

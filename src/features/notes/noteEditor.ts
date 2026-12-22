@@ -7,7 +7,7 @@ import type { Annotation, AnnotationAddArgs, AnnotationColor } from '@contract/t
 import { toast } from 'sonner';
 import { errorCopy } from '../../ipc/errorCopy';
 import type { Box } from './beside';
-import { noteStore, tellJoined } from './noteStore';
+import { noteStore, tellJoined, type NoteChange } from './noteStore';
 
 export interface NoteDraft {
   /** Another number for every note that is opened. */
@@ -25,6 +25,8 @@ export interface NoteDraft {
   color: AnnotationColor;
   /** The lines of the passage in the window when it was opened: the editor stays clear of them. */
   near: readonly Box[];
+  /** Another number each time the cursor is to go to it again. */
+  focus: number;
   saving: boolean;
   /** Closing was asked for while there are changes. */
   asking: boolean;
@@ -32,6 +34,8 @@ export interface NoteDraft {
   problem: string | null;
 }
 
+/** The message about a note that could not be saved. */
+export const DRAFT_TOAST = 'note-draft';
 let draft: NoteDraft | null = null;
 let count = 0;
 let writing: Promise<boolean> | null = null;
@@ -88,7 +92,7 @@ export const noteEditor = {
     if (changed() && !(await this.save())) {
       // It may belong to another book, where it is not on the screen.
       toast.error('The note you wrote before could not be saved, so this one has to wait.', {
-        id: 'note-draft',
+        id: DRAFT_TOAST,
         action: { label: 'Discard it', onClick: () => set(null) },
       });
       return false;
@@ -110,6 +114,7 @@ export const noteEditor = {
       text: note ?? '',
       color,
       near,
+      focus: 0,
       saving: false,
       asking: false,
       problem: null,
@@ -135,18 +140,29 @@ export const noteEditor = {
     return true;
   },
   discard: (): void => set(null),
+  /** The cursor goes back to the note. */
+  focus: (): void => void patch({ focus: (draft?.focus ?? 0) + 1 }),
+  /** The one being written in one of these books, if it has something in it that is not saved. */
+  unsaved: (bookIds: readonly string[]): NoteDraft | null =>
+    draft && bookIds.includes(draft.bookId) && changed() ? draft : null,
+  /** These books were removed, and with them the place of the note: nothing can save it any more. */
+  forget(bookIds: readonly string[]): void {
+    if (!draft || !bookIds.includes(draft.bookId)) return;
+    set(null);
+    toast.dismiss(DRAFT_TOAST);
+  },
   /** The book (or, without one, the app) is being left: what was typed is saved. */
   async leave(bookId?: string): Promise<void> {
     if (!draft || (bookId !== undefined && draft.bookId !== bookId)) return;
     if (!changed()) return set(null);
     if (!(await this.save()))
       toast.error('Your note could not be saved. It is still there when you open the book again.', {
-        id: 'note-draft',
+        id: DRAFT_TOAST,
       });
   },
 };
 
-noteStore.subscribe((change) => {
+const follow = (change: NoteChange): void => {
   if (!draft) return;
   const { row } = draft;
   if (change.kind === 'gone') {
@@ -160,4 +176,5 @@ noteStore.subscribe((change) => {
     set({ ...draft, row: change.row, add: null, gone: null });
   else if (change.row.id === row?.id && !draft.saving)
     patch({ row: change.row, ...(draft.color === row.color ? { color: change.row.color } : {}) });
-});
+};
+noteStore.subscribe((changes) => changes.forEach(follow));

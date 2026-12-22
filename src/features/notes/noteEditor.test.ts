@@ -17,7 +17,7 @@ const { store, toast } = vi.hoisted(() => {
 });
 vi.mock('./noteStore', () => ({ noteStore: store, tellJoined: vi.fn() }));
 vi.mock('sonner', () => ({ toast }));
-const tell = (change: unknown) => store.listeners.forEach((fn) => fn(change));
+const tell = (change: unknown) => store.listeners.forEach((fn) => fn([change]));
 const add = addArgs(noteRow('1'));
 const dbError = { code: 'DB_ERROR', message: '' };
 

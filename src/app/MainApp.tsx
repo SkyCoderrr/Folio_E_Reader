@@ -12,7 +12,8 @@ import { listenForBookDrops } from './dragDrop';
 import { QuitContext } from './quitContext';
 import { LibraryDialogs, LibraryScreen } from './LibraryScreen';
 import { NotesScreen } from './NotesScreen';
-import { noteEditor } from '../features/notes/noteEditor';
+import { copyDraft } from '../features/notes/copyDraft';
+import { DRAFT_TOAST, noteEditor } from '../features/notes/noteEditor';
 import { cancelNoteVisit, visitNote } from '../features/notes/noteVisit';
 import { StartupScreen } from './StartupScreen';
 import { StatsScreen } from './StatsScreen';
@@ -89,7 +90,12 @@ export default function MainApp() {
         draftWarned.current = true;
         quitting.current = false;
         toast.error('Your note could not be saved. Copy it, or close Folio again to quit without it.', {
-          id: 'note-draft',
+          id: DRAFT_TOAST,
+          duration: Infinity,
+          // It may belong to a book that is not open, and then nothing else shows it.
+          action: noteEditor.get()?.text.trim()
+            ? { label: 'Copy note', onClick: () => void copyDraft() }
+            : undefined,
         });
         return;
       }
