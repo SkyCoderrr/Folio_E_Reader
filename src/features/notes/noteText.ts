@@ -174,7 +174,10 @@ export function notesPlain(books: readonly NotesOfBook[]): string {
           ...inChapters(rows).flatMap((part) => [
             ...(part.chapter ? [oneLine(part.chapter)] : []),
             ...part.rows.map(({ quote, note, anchor }) =>
-              [`“${paragraphs(quote).join('\n')}” (${bookPercent(anchor.progress)})`, note && noteBody(note)]
+              [
+                `“${paragraphs(quote).join('\n')}” (${bookPercent(anchor.progress)})`,
+                note && noteBody(note),
+              ]
                 .filter(Boolean)
                 .join('\n'),
             ),

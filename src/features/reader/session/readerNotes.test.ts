@@ -350,7 +350,11 @@ describe('a chapter that is in a TXT twice', () => {
     expect(lastPaint(1)).toBeUndefined(); // not even for a moment
     notes.mounted();
     await checked();
-    await vi.waitFor(() => expect(notes.getState().lost.size + ipc.annotationUpdate.mock.calls.length).toBeGreaterThan(0));
+    await vi.waitFor(() =>
+      expect(notes.getState().lost.size + ipc.annotationUpdate.mock.calls.length).toBeGreaterThan(
+        0,
+      ),
+    );
     await noteStore.settled();
     return doc;
   };

@@ -106,10 +106,12 @@ describe('highlights as text', () => {
       expect(exported(`\n \n${own}\n`)).toBe(`${own}\n`);
     // Under a line of text it is no code, nor as a paragraph of a list item.
     expect(exported('A line\n    set in\nthe end')).toBe('A line  \n    set in  \nthe end\n');
-    expect(exported('1. one\n   - two\n\n     a\n     b')).toBe('1. one\n   - two\n\n     a  \n     b\n');
-    expect(notesPlain([{ book, rows: [noteRow('1', { note: '\n    alpha\n    beta\n' })] }])).toContain(
-      ')\n    alpha\n    beta\n',
+    expect(exported('1. one\n   - two\n\n     a\n     b')).toBe(
+      '1. one\n   - two\n\n     a  \n     b\n',
     );
+    expect(
+      notesPlain([{ book, rows: [noteRow('1', { note: '\n    alpha\n    beta\n' })] }]),
+    ).toContain(')\n    alpha\n    beta\n');
   });
   it('puts several books one level lower, under one title', () => {
     const text = notesMarkdown([

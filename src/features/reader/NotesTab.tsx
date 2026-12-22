@@ -64,7 +64,10 @@ export function NotesTab({ session }: { session: ReaderSession }) {
   const panel = useRef<HTMLElement>(null);
   const highlightKey = useShortcut('annotation.highlight');
   const found = useMemo(() => filterNotes(rows, filter), [rows, filter]);
-  const groups = useMemo(() => groupsOf(found, lost, unsure, unread), [found, lost, unsure, unread]);
+  const groups = useMemo(
+    () => groupsOf(found, lost, unsure, unread),
+    [found, lost, unsure, unread],
+  );
   const { setFilter } = session.notes;
 
   if (status === 'error')
