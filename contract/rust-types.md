@@ -1,4 +1,4 @@
-# Rust types (contract v0.10.0)
+# Rust types (contract v0.11.0)
 
 These are the Rust definitions that match [`types.ts`](types.ts) one-to-one. Every TS type has a Rust type of the **same name**, and every field matches. Codex pastes these into `src-tauri/src/contract/` (for example `contract/mod.rs`, split into files if needed) and does not change names, field types or serde attributes. A change here is a contract change (README › Change process).
 
@@ -9,8 +9,8 @@ Crates: `serde` (derive), `serde_json`, `thiserror`.
 | TypeScript | Rust | Notes |
 | --- | --- | --- |
 | `T \| null` (key always present) | `Option<T>` with no skip attribute | Serialized as `null`. Serde alone also accepts missing keys; raw argument validation rejects missing required nullable keys, including `Locator.cfi` and `globalCharOffset`, before typed conversion. |
-| `key?: T` (optional key) | `Option<T>` + `#[serde(default, skip_serializing_if = "Option::is_none")]` | Only in `ReadingStylePatch` and its parts, and `AppError.details`. |
-| `MergePatch<…>` (`SettingsPatch`, `TxtPrefsPatch`) | `serde_json::Value` (must be a JSON object) | Needs three states (absent / null / value), so Rust applies RFC 7396 on `Value`, then validates the result as the typed struct. |
+| `key?: T` (optional key) | `Option<T>` + `#[serde(default, skip_serializing_if = "Option::is_none")]` | Only in `ReadingStylePatch` and its parts, `AnnotationAddArgs.createdAt`, `TxtSection.continued` and `AppError.details`. |
+| `MergePatch<…>` (`SettingsPatch`, `TxtPrefsPatch`), `AnnotationPatch` | `serde_json::Value` (must be a JSON object) | Needs three states (absent / null / value), so Rust applies RFC 7396 on `Value`, then validates the result as the typed struct. |
 | `UnixMs` | `i64` | Integer ms, UTC. |
 | integer counts, indices, px, ms, sizes | `u32` (`u64` for `fileSize`, char offsets, `totalChars`, `activeMs`, `charsRead`, `chars`) | README safe integer bounds apply before IPC output and after input. JSON Schema accepts mathematically integral `20.0`; serde integer fields require integer tokens. JS safe integers serialize as integer tokens. |
 | fractional numbers (`progress`, em, px/s, ×, `scaleFactor`, `Rect`) | `f64` | |
@@ -25,7 +25,7 @@ Crates: `serde` (derive), `serde_json`, `thiserror`.
 Other rules:
 - Structs use `#[serde(rename_all = "camelCase", deny_unknown_fields)]` (except `EmptyArgs` has no fields). Unknown nested fields are rejected; standard named-parameter dispatch ignores unknown top-level invoke keys. Test-only `*Args` structs do not validate the real invoke envelope. Tauri deserialization failures become UI `IPC_ERROR`; domain validation returns `INVALID_ARGUMENT`. The on-disk settings **loader** is the exception: it works on `serde_json::Value`, is lenient and preserves unknown keys (settings.md).
 - **Command parameters.** Tauri maps each named parameter of a `#[tauri::command]` fn to a camelCase key of the invoke args object. Parameter names are exactly the fields of its `…Args` struct, in snake_case. Raw validation boundaries below use `Value` before typed conversion. Example: `async fn position_save(state: State<'_, AppState>, book_id: String, locator: serde_json::Value) -> Result<(), AppError>` validates the raw locator, then converts to `Locator`, matching `PositionSaveArgs { bookId, locator }` on the wire. The `…Args` structs exist so the contract tests can round-trip `contract/examples/*.json`.
-- **Raw boundaries:** `settings_set` accepts the named `settings: serde_json::Value` parameter, validates the complete raw body against settings.schema.json before converting to `Settings`, and returns `SETTINGS_INVALID.issues` on invalid bodies. This is an intentional exception to the typed parameter rule. `settings_patch` accepts raw `Value`, requires an object, rejects version/unknown paths even when null, applies resets/prunes empty override groups, then validates before conversion. Explicit null in complete `ReadingStylePatch` groups/leaves is invalid; serde `Option` alone cannot enforce this. Raw Locator inputs (e.g. `position_save.locator` and `bookmark_add.locator`) require all keys before typed conversion; missing nullable keys return `INVALID_ARGUMENT`.
+- **Raw boundaries:** `settings_set` accepts the named `settings: serde_json::Value` parameter, validates the complete raw body against settings.schema.json before converting to `Settings`, and returns `SETTINGS_INVALID.issues` on invalid bodies. This is an intentional exception to the typed parameter rule. `settings_patch` accepts raw `Value`, requires an object, rejects version/unknown paths even when null, applies resets/prunes empty override groups, then validates before conversion. Explicit null in complete `ReadingStylePatch` groups/leaves is invalid; serde `Option` alone cannot enforce this. Raw Locator inputs (e.g. `position_save.locator` and `bookmark_add.locator`) require all keys before typed conversion; missing nullable keys return `INVALID_ARGUMENT`. The same holds for an `AnnotationAnchor` (`annotation_add.anchor`, `annotation_update.patch.anchor`); `annotation_update.patch` is raw because its `note` has three states.
 - **Contract tests (PRD §14.1).** For every `contract/examples/<command>.json`: deserialize `args` into the command's args type and `result` into its result type, serialize them back, and assert the JSON is equal to the original. Do the same for every entry of `contract/examples/_events.json` with the payload types. `Settings::default()` must equal `contract/settings.defaults.json`.
   - **Compare numbers numerically.** `serde_json` writes an `f64` such as `arrowSpeed` or `progress` as `720.0` / `0.0`, while the examples say `720` / `0`. Plain `serde_json::Value` equality treats those as different. The test therefore compares values recursively and compares any two numbers with `as_f64()`. Key sets, key names, strings, booleans and nulls must still match exactly. (JS parses `720.0` as `720`, so the UI is unaffected.)
 - **Strict TS contract check:** compile `types.ts` with strict null checks, assigning the nested reset from `examples/settings_patch.json` (`{styleOverrides:{font:{size:null}}}`) to `SettingsPatch`. Include negative assignments (with `@ts-expect-error`) for string font size and unknown leaf names.
@@ -34,20 +34,21 @@ Other rules:
 ## Code
 
 ```rust
-// src-tauri/src/contract/mod.rs — contract v0.10.0. Do not edit; see contract/README.md.
+// src-tauri/src/contract/mod.rs — contract v0.11.0. Do not edit; see contract/README.md.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const CONTRACT_VERSION: &str = "0.10.0";
+pub const CONTRACT_VERSION: &str = "0.11.0";
 
 // ───────────── Primitives ─────────────
 // All integer IPC values must be safe integers (unsigned <= 9007199254740991;
 // UnixMs within +/-9007199254740991); narrower field ranges still apply.
 // Locator charOffset/globalCharOffset, TxtSection startChar/chars and totalChars
-// count UTF-16 code units. Display-string bounds count Unicode scalars.
+// count UTF-16 code units, and so do annotation offsets and text bounds. Display-string bounds count Unicode scalars.
 pub type UnixMs = i64;
 pub type BookId = String; // ^[0-9a-f]{32}$
 pub type BookmarkId = String; // decimal rowid
+pub type AnnotationId = String; // decimal rowid
 pub type JobId = String; // ^[A-Za-z0-9_-]{1,64}$
 pub type AbsPath = String;
 pub type ColorHex = String;
@@ -83,6 +84,8 @@ pub enum ErrorCode {
     TxtDecodeFailed,
     TxtRegexInvalid,
     BookmarkNotFound,
+    AnnotationNotFound,
+    AnnotationChanged,
     ShortcutInvalid,
     ShortcutInUse,
     ShortcutRegisterFailed,
@@ -278,6 +281,8 @@ pub enum ActionId {
     #[serde(rename = "history.back")] HistoryBack,
     #[serde(rename = "history.forward")] HistoryForward,
     #[serde(rename = "position.goto")] PositionGoto,
+    #[serde(rename = "annotation.highlight")] AnnotationHighlight,
+    #[serde(rename = "annotation.note")] AnnotationNote,
     #[serde(rename = "autoscroll.pause")] AutoscrollPause,
     #[serde(rename = "autoscroll.faster")] AutoscrollFaster,
     #[serde(rename = "autoscroll.slower")] AutoscrollSlower,
@@ -478,7 +483,7 @@ pub type Keybindings = BTreeMap<ActionId, Vec<Chord>>;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Settings {
-    pub version: u32, // always 1 in contract 0.10.0
+    pub version: u32, // always 1 in contract 0.11.0
     pub active_preset_id: PresetId,
     pub presets: Vec<Preset>,
     pub style_overrides: ReadingStylePatch,
@@ -737,6 +742,84 @@ pub struct ChapterMarkReadArgs { pub book_id: BookId, pub chapter_key: String }
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BookmarkRemoveArgs { pub bookmark_id: BookmarkId }
 
+// ───────────── Highlights and notes (M5, stable) ─────────────
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AnnotationColor { Amber, Green, Blue, Rose }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationAnchor {
+    pub section_index: u32,
+    pub start_char: u64,
+    pub end_char: u64,
+    pub cfi: Option<String>,
+    pub progress: f64,
+    pub chapter_title: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Annotation {
+    pub id: AnnotationId,
+    pub book_id: BookId,
+    pub anchor: AnnotationAnchor,
+    pub quote: String,
+    pub prefix: String,
+    pub suffix: String,
+    pub color: AnnotationColor,
+    pub note: Option<String>,
+    pub created_at: UnixMs,
+    pub updated_at: UnixMs,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotatedBook { pub book_id: BookId, pub title: String, pub author: Option<String> }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationsListArgs { pub book_id: Option<BookId> }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationsListResult { pub annotations: Vec<Annotation>, pub books: Vec<AnnotatedBook> }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationAddArgs {
+    pub book_id: BookId,
+    pub anchor: AnnotationAnchor,
+    pub quote: String,
+    pub prefix: String,
+    pub suffix: String,
+    pub color: AnnotationColor,
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub created_at: Option<UnixMs>,
+}
+
+pub type AnnotationPatch = serde_json::Value; // object with color, note (null removes it) and/or anchor
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationUpdateArgs { pub id: AnnotationId, pub expected_updated_at: UnixMs, pub patch: AnnotationPatch }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationRemoveArgs { pub id: AnnotationId }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationsCountArgs { pub book_ids: Vec<BookId> }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AnnotationCount { pub book_id: BookId, pub highlights: u32, pub notes: u32 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TextExportArgs { pub suggested_name: String, pub text: String }
+
 // ───────────── Boss key, tray (M7) ─────────────
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -846,4 +929,4 @@ pub mod event {
 
 ## Name map (TS → Rust)
 
-Every exported TS type in `types.ts` has a Rust item of the same name above, except these TS-only helpers: `CONTRACT_VERSION` (Rust const of the same name), `ERROR_CODES`, `SETTINGS_PANES`, `ACTION_IDS` (arrays behind the unions; in Rust these are enums), `BuiltinPresetId` (Rust: `BUILTIN_PRESET_IDS`), `MergePatch<T>` (Rust: `serde_json::Value`), `Commands`, `CommandName`, `CommandArgs`, `CommandResult`, `Events`, `EventName`, `EventPayload` (UI-side typing only; Rust registers the fns in `lib.rs` and uses `event::*`).
+Every exported TS type in `types.ts` has a Rust item of the same name above, except these TS-only helpers: `CONTRACT_VERSION` (Rust const of the same name), `ERROR_CODES`, `SETTINGS_PANES`, `ACTION_IDS`, `ANNOTATION_COLORS` (arrays behind the unions; in Rust these are enums), `BuiltinPresetId` (Rust: `BUILTIN_PRESET_IDS`), `MergePatch<T>` (Rust: `serde_json::Value`), `Commands`, `CommandName`, `CommandArgs`, `CommandResult`, `Events`, `EventName`, `EventPayload` (UI-side typing only; Rust registers the fns in `lib.rs` and uses `event::*`).

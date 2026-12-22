@@ -418,11 +418,15 @@ describe('scoped key router', () => {
     window.dispatchEvent(key('KeyG', { ctrlKey: true }));
     window.dispatchEvent(key('ArrowLeft', { altKey: true }));
     window.dispatchEvent(key('ArrowRight', { altKey: true }));
+    window.dispatchEvent(key('KeyH', { ctrlKey: true, shiftKey: true }));
+    window.dispatchEvent(key('KeyN', { ctrlKey: true, shiftKey: true }));
     expect(handle.mock.calls.map((call: unknown[]) => call[0])).toEqual([
       'search.open',
       'position.goto',
       'history.back',
       'history.forward',
+      'annotation.highlight',
+      'annotation.note',
     ]);
   });
   it('Space on a focused button does not turn a page: the reader scope yields to the control', () => {
@@ -597,6 +601,21 @@ describe('scoped key router', () => {
     window.dispatchEvent(key('PageDown', { ctrlKey: true }));
     window.dispatchEvent(key('PageUp', { ctrlKey: true }));
     expect(r.handle).not.toHaveBeenCalled();
+  });
+  it('lets a chord the user set win over a default that came with an update', () => {
+    // Ctrl+Shift+H and Ctrl+Shift+N became defaults in contract 0.11.0.
+    const map = effectiveKeymap({ 'chrome.toggle': ['Ctrl+Shift+H'], 'settings.open': ['Ctrl+Shift+N', 'Ctrl+O'] });
+    expect(map['chrome.toggle']).toEqual(['Ctrl+Shift+H']);
+    expect(map['annotation.highlight']).toEqual([]);
+    expect(map['annotation.note']).toEqual([]); // an app-wide action works in the reader too
+    expect(map['library.import']).toEqual([]);
+    // The library is never open together with the reader: both keep Ctrl+F.
+    expect(effectiveKeymap({ 'library.search': ['Ctrl+G'] })['position.goto']).toEqual(['Ctrl+G']);
+    // Only the chord in use gives way, and an action with its own setting is left as set.
+    const paging = effectiveKeymap({ 'toc.toggle': ['Space'], 'font.reset': ['Space'] });
+    expect(paging['page.next']).toEqual(['PageDown', 'ArrowRight']);
+    expect(paging['font.reset']).toEqual(['Space']);
+    expect(effectiveKeymap()['annotation.note']).toEqual(['Ctrl+Shift+N']);
   });
   it('releases held arrows even when focus moves to an input', () => {
     const r = setup();

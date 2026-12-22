@@ -1,6 +1,6 @@
 # E_Reader contract
 
-**Version: 0.10.0** · Status: amended for Dany_PM, 2026-12-22 · Source of truth: [PRD v1.0](../docs/PRD.md), [USER_STORIES v1.0](../docs/USER_STORIES.md)
+**Version: 0.11.0** · Status: amended for Dany_PM, 2026-12-22 · Source of truth: [PRD v1.0](../docs/PRD.md), [USER_STORIES v1.0](../docs/USER_STORIES.md)
 
 ## Purpose
 
@@ -12,7 +12,7 @@ This folder is the **only** interface between the Rust/Tauri backend (Codex) and
 - **Change process:**
   1. An agent that needs a change proposes it in `.agent-logs/conversation.md` (what, why, and which commands, events or types are affected).
   2. Dany_PM edits `contract/`, bumps the version and adds a changelog entry below.
-  3. Both lanes adopt the new version and cite it in their status notes ("contract 0.10.0").
+  3. Both lanes adopt the new version and cite it in their status notes ("contract 0.11.0").
 - A feature that needs a new command starts only after the command is in the contract (PRD §12.2).
 
 ## Versioning
@@ -30,12 +30,12 @@ This folder is the **only** interface between the Rust/Tauri backend (Codex) and
 | Event names | `<domain>://<name>` with `-` between words (`import://item`, `boss://register-failed`). |
 | JSON keys | camelCase. Rust: `#[serde(rename_all = "camelCase")]` on every struct. Command args: camelCase keys; Rust params in snake_case. |
 | String enums | Exactly the literals in `types.ts` (mostly camelCase; `sans-serif`, `utf-8`, … as written). Error codes are `SCREAMING_SNAKE_CASE`. |
-| Nullability | `T \| null` = the key is always present (Rust `Option<T>`, serialized as null). `key?:` only in patch/override types and `AppError.details`. |
+| Nullability | `T \| null` = the key is always present (Rust `Option<T>`, serialized as null). `key?:` only in patch/override types, `AppError.details`, `TxtSection.continued` and `annotation_add.createdAt`. |
 | Timestamps | Integer Unix **milliseconds**, UTC (`UnixMs`; Rust `i64`). Local calendar days are `'YYYY-MM-DD'` strings. |
-| Ids | Strings: book id = 32 lowercase hex chars (BLAKE3 prefix); bookmark id = decimal rowid string; job id = UI-generated. |
+| Ids | Strings: book id = 32 lowercase hex chars (BLAKE3 prefix); bookmark and annotation id = decimal rowid string; job id = UI-generated. |
 | Paths | Absolute Windows paths as strings. The webview loads them only through `convertFileSrc` (asset protocol). |
 | Numbers | Integer IPC values must be safe integers: unsigned 0..9007199254740991; `UnixMs` ±9007199254740991, with narrower field limits still applying. Fractions (`progress`, em, px/s) are finite `f64`. |
-| Text units | Locator offsets, `TxtSection.startChar/chars` and `totalChars` count UTF-16 code units. Bounded display strings count Unicode scalars: `A😀` is 3 UTF-16 units but 2 scalars. |
+| Text units | Locator offsets, `TxtSection.startChar/chars` and `totalChars` count UTF-16 code units, and so do the offsets and text limits of annotations. Bounded display strings count Unicode scalars: `A😀` is 3 UTF-16 units but 2 scalars. |
 | Errors | One shape, `AppError { code, message, details? }` (errors.md). |
 | Platform | Windows 11 only. |
 
@@ -49,7 +49,7 @@ This folder is the **only** interface between the Rust/Tauri backend (Codex) and
 | [`settings.md`](settings.md) | Settings behaviour: ownership, load and repair, atomic write, merge-patch, managed keys, migration, built-in presets, default keymap, chord grammar. |
 | [`settings.schema.json`](settings.schema.json) | JSON Schema (draft 2020-12) of the complete effective `Settings`. |
 | [`settings.defaults.json`](settings.defaults.json) | The full default `Settings` object. |
-| [`db-schema.sql`](db-schema.sql) | SQLite schema v3 (`user_version = 3`). |
+| [`db-schema.sql`](db-schema.sql) | SQLite schema v5 (`user_version = 5`). |
 | [`db-schema.md`](db-schema.md) | DB ownership, contract-type mapping, migration policy. |
 | [`file-layout.md`](file-layout.md) | Profile and library folder layout, single instance, test-profile rules, repo layout and lane ownership. |
 | [`types.ts`](types.ts) | TS types for everything, plus the `Commands` and `Events` maps. |
@@ -67,11 +67,11 @@ Statuses: **stable**, **provisional** (may change after ADR-003), **temporary**,
 | **M2** | `settings_get`, `settings_patch`, `settings_set`, `fonts_list` | `settings://changed` (declared now; first emitted by M7 commands) |
 | **M3** | `dialog_pick_books`, `library_import`, `library_list`, `book_get`, `library_remove`, `book_open`, `position_get`, `position_save`, `book_set_finished` | `import://item`, `import://done`, `library://changed` |
 | M4 | `txt_prepare`, `txt_preview_split`, `txt_prefs_set` | — |
-| M5 | `chapters_read_get`, `chapter_mark_read`, `bookmarks_list`, `bookmark_add`, `bookmark_remove` (window commands from M0 become production per ADR-003) | — |
+| M5 | `chapters_read_get`, `chapter_mark_read`, `bookmarks_list`, `bookmark_add`, `bookmark_remove`, `annotations_list`, `annotation_add`, `annotation_update`, `annotation_remove`, `annotations_count`, `text_export` (window commands from M0 become production per ADR-003) | — |
 | M7 | `boss_get_status`, `boss_set_shortcut`, `boss_set_enabled` (stable: R lane may start after M0.1), `dialog_pick_folder`ᵈ, `library_set_folder`ᵈ | `boss://hidden`, `boss://shown`, `boss://register-failed`, `tray://open-library`, `tray://open-settings` |
 | M8 | `stats_session_save`, `stats_query`, `book_set_total_chars`, `book_set_section_chars` | — |
 
-ᵖ provisional · ᵗ temporary · ᵈ draft. Counts: M0 11, M1 3, M2 4, M3 9 (**27 M0–M3**), M4 3, M5 5, M7 5, M8 4 (**44 total, all with examples**). Events: 13.
+ᵖ provisional · ᵗ temporary · ᵈ draft. Counts: M0 11, M1 3, M2 4, M3 9 (**27 M0–M3**), M4 3, M5 11, M7 5, M8 4 (**50 total, all with examples**). Events: 13.
 
 ## Decisions (where the PRD was silent or ambiguous)
 
@@ -87,7 +87,7 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 8. **`settings://changed` fires only for backend-originated changes** (managed keys). Writes from the UI get the new object as their result, so there is no echo that could fight the 300 ms debounce.
 9. **settings.json stores the full effective object** (plus preserved unknown keys). The settings schema version is the field `version` (PRD §9.2 name), i.e. the requested "schemaVersion". It is bumped only for breaking moves, not for added keys.
 10. **One chord grammar** for keybindings and the boss key: `Ctrl+`/`Alt+`/`Shift+` in that order + a `KeyboardEvent.code` token, with `KeyX` → `X` and `DigitN` → `N`. This keeps the PRD default `"Ctrl+Alt+B"` canonical while storing physical keys (KB-05), with additional Windows platform validation for the global boss key (settings.md §10).
-11. **The action-id list is frozen in the contract** (38 ids; section stepping removed by the owner in 0.2.1, search/history/go-to added in 0.10.0). `boss.toggle` is not a keybinding; it is `bossKey.shortcut`. The default keymap is written in contract chord syntax (settings.md §9).
+11. **The action-id list is frozen in the contract** (40 ids; section stepping removed by the owner in 0.2.1, search/history/go-to added in 0.10.0, highlight/note in 0.11.0). `boss.toggle` is not a keybinding; it is `bossKey.shortcut`. The default keymap is written in contract chord syntax (settings.md §9).
 12. **Test profile ⇔ `E_READER_PROFILE_DIR` is set.** Then `library.folder` defaults to `<profile>\library` and `bossKey.enabled` defaults to `false` (honoured if set to true explicitly). The single-instance key is a hash of the canonical profile path; use the `Local\<profile-key>` mutex and bounded current-user handoff channel, retaining identifier `com.dany.ereader` without registering the stock single-instance plugin. A present empty/whitespace/invalid/unwritable or UNC/network override shows a native startup error and exits 2, never falling back to the real profile. Only absence selects the real profile.
 13. **Import jobs:** the UI generates `jobId`; `library_import` returns once the job is queued; per-file `import://item` then `import://done`; jobs run FIFO. Inside folders only `.epub`/`.txt` are candidates, and other files are ignored silently. Files given directly with other extensions are reported as `unsupported`. Re-importing a book whose copy is missing restores the copy (R16).
 14. **DRM and fixed-layout EPUBs are imported**, then `book_open` rejects with `BOOK_DRM_PROTECTED` / `BOOK_FIXED_LAYOUT` so the UI shows the FMT-01 messages. `BookRecord.fileMissing` is computed on every read (R16), and `book_open` rejects `BOOK_FILE_MISSING`.
@@ -95,7 +95,7 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 16. **Quit handshake:** Ordinary OS, tray, Alt+F4 and native overlay close requests emit `app://close-requested`; the UI bounds flushing and calls `app_quit` in `finally`; Rust enforces one monotonic 3000 ms deadline with best-effort cleanup (events.md). Needed for NAV-01 "save on quit".
 17. **`boss_get_status` exists alongside `boss://register-failed`,** because a startup registration failure can happen before the UI's listeners are attached. Ordinary command failures reject; failed compensating rollback may also emit `boss://register-failed` with `INTERNAL` and actual state remains queryable.
 18. **Every un-hide (boss key, tray, second launch) emits `boss://shown { source }`,** and every hide emits `boss://hidden { source }`, so the UI has one pause and resume path.
-19. **Ids are strings everywhere,** including bookmark ids (the SQLite rowid as a decimal string).
+19. **Ids are strings everywhere,** including bookmark and annotation ids (the SQLite rowid as a decimal string).
 20. **Temporary KV** is the file `<profile>\kv.json` (the DB arrives only in M3). `kv_*` are removed after M3.5b and their data is not migrated.
 21. **M0.3/M1.6 dev "open file" uses `<input type="file">`** (no IPC). Such files are outside the asset scope and never need it.
 22. **Status rules:** unread = `lastOpenedAt` null; finished = `finishedAt` not null, whatever the progress. `position_save` sets it when progress crosses 0.995 from below and clears it when reading resumes below 0.95; `book_set_finished` sets or clears it by hand. Opening a book never changes it (commands.md, `position_save`).
@@ -136,3 +136,9 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 - Behaviour change: a book is finished if and only if `finishedAt` is not null. `position_save` sets it only when progress crosses 0.995 and clears it when reading resumes below 0.95 (decision 22).
 - The single-instance handoff also carries `.epub`/`.txt` paths. No new error codes. Settings schema stays 1.
 - TXT: `TxtSection.continued` (present only when true), four more `TxtEncoding` values (`euc-jp`, `windows-1251`, `koi8-r`, `windows-1250`), `detectedEncoding` is what Auto picks even while an encoding is forced, `lang` can be `ja`, `ko`, `ru` or `und`. `txt_prepare` moves saved positions, bookmarks and read marks to newly prepared pages, so read them after it. A new binary file named `.txt` fails at import with `TXT_DECODE_FAILED`. New default `txt.chapterRegex`; a settings file that still holds the old default gets the new one on load. DB schema 4 (migration 004, book_prefs rebuilt with its rows).
+
+### 0.11.0 - 2026-12-22
+- Owner-authorised: highlights and notes. New commands: `annotations_list`, `annotation_add`, `annotation_update`, `annotation_remove`, `annotations_count`, `text_export` (50 commands). New error codes: `ANNOTATION_NOT_FOUND`, `ANNOTATION_CHANGED`. New reader actions: `annotation.highlight` (`Ctrl+Shift+H`), `annotation.note` (`Ctrl+Shift+N`) (40 ids). No new events. Settings schema stays 1.
+- DB schema 5 (migration 005): table `annotations`. Existing tables are untouched. Rust never moves an annotation and never rewrites its quote; a change based on an old `updatedAt` is refused.
+- A default chord gives way to a chord the user set for another action (settings.md §9).
+- `library_remove` also deletes the annotations of the books. Wording: the database headings said v3 while the schema was 4.

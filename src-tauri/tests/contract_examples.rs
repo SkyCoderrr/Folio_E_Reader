@@ -291,7 +291,7 @@ fn event_examples() {
     }
 }
 #[test]
-fn txt_bookmark_and_0_10_examples() {
+fn txt_bookmark_and_later_examples() {
     macro_rules! example {
         ($name:literal, $args:ty, $result:ty) => {{
             let e: Value = serde_json::from_str(include_str!(concat!(
@@ -314,6 +314,20 @@ fn txt_bookmark_and_0_10_examples() {
     example!("bookmarks_list", BookIdArgs, Vec<Bookmark>);
     example!("bookmark_add", BookmarkAddArgs, Bookmark);
     example!("bookmark_remove", BookmarkRemoveArgs, ());
+    example!(
+        "annotations_list",
+        AnnotationsListArgs,
+        AnnotationsListResult
+    );
+    example!("annotation_add", AnnotationAddArgs, Annotation);
+    example!("annotation_update", AnnotationUpdateArgs, Annotation);
+    example!("annotation_remove", AnnotationRemoveArgs, ());
+    example!(
+        "annotations_count",
+        AnnotationsCountArgs,
+        Vec<AnnotationCount>
+    );
+    example!("text_export", TextExportArgs, Option<AbsPath>);
     example!("window_show_system_menu", EmptyArgs, ());
     example!("open_external_url", OpenExternalUrlArgs, ());
     example!("app_take_open_files", EmptyArgs, Vec<AbsPath>);

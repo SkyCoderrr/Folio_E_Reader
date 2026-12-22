@@ -38,3 +38,13 @@ commands.allow = ["app_take_open_files"]
 identifier = "allow-book-set-finished"
 description = "Mark a book as finished or not finished."
 commands.allow = ["book_set_finished"]
+
+[[permission]]
+identifier = "allow-annotations"
+description = "Read, add, change and remove the user's highlights and notes."
+commands.allow = ["annotations_list","annotation_add","annotation_update","annotation_remove","annotations_count"]
+
+[[permission]]
+identifier = "allow-text-export"
+description = "Save text to a file the user picks in a save dialog."
+commands.allow = ["text_export"]

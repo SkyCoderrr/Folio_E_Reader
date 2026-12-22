@@ -4,6 +4,7 @@
  * positions, bookmarks, settings and window state persist for the life of the page.
  *
  * URL flags: ?empty (no books) ?few (fixtures only) ?fail (startup error) ?slow (300 ms latency)
+ * ?exportcancel ?exportfail (what the save dialog of text_export ends in)
  * ?settings=<json> (merge patch over the defaults). `window.__folioDev` exposes emit/calls/state.
  */
 import { mockConvertFileSrc, mockIPC, mockWindows } from '@tauri-apps/api/mocks';
@@ -25,6 +26,7 @@ import type {
 import { CONTRACT_VERSION } from '@contract/types';
 import { mergePatch, isObject, prune } from '../../state/appearance';
 import { sampleBooks } from '../../dev/sampleBooks';
+import { createAnnotationStore } from './annotationStore';
 
 const DAY = 86_400_000;
 const LIB = 'C:\\Folio Dev\\library';
@@ -99,6 +101,8 @@ export function installDevBackend() {
   const prefs = new Map<string, TxtBookPrefs>();
   let bookmarks: Bookmark[] = [];
   let bookmarkId = 1;
+  const annotations = createAnnotationStore(() => books);
+  const exports: { name: string; text: string }[] = [];
   let win: WindowState = {
     maximized: false, minimized: false, fullscreen: false, focused: true, visible: true,
     scaleFactor: window.devicePixelRatio,
@@ -253,6 +257,7 @@ export function installDevBackend() {
       const removedIds = books.filter((b) => ids.has(b.id)).map((b) => b.id);
       books = books.filter((b) => !ids.has(b.id));
       bookmarks = bookmarks.filter((b) => !ids.has(b.bookId));
+      annotations.dropBooks(ids);
       return { removedIds, fileErrors: [] };
     },
     book_open: ({ bookId }) => {
@@ -318,6 +323,13 @@ export function installDevBackend() {
       bookmarks = bookmarks.filter((b) => b.id !== id);
       return null;
     },
+    ...annotations.commands,
+    text_export: ({ suggestedName, text }) => {
+      if (flags.has('exportfail')) fail('IO_ERROR', 'Disk full', { path: 'D:\\', op: 'write', osCode: 112 });
+      if (flags.has('exportcancel')) return null;
+      exports.push({ name: String(suggestedName), text: String(text) });
+      return `C:\\Users\\Dev\\Documents\\${String(suggestedName)}`;
+    },
     boss_get_status: boss,
     boss_set_shortcut: ({ shortcut }) => {
       settings.bossKey = { ...settings.bossKey, shortcut: String(shortcut) };
@@ -371,6 +383,6 @@ export function installDevBackend() {
   });
   internals().convertFileSrc = (path) => files.get(path) ?? path;
   Object.assign(window, {
-    __folioDev: { emit: raw, calls, setWindow, state: () => ({ settings, books, bookmarks, positions, win }) },
+    __folioDev: { emit: raw, calls, setWindow, state: () => ({ settings, books, bookmarks, annotations: annotations.rows(), exports, positions, win }) },
   });
 }

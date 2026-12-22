@@ -1,4 +1,4 @@
-# Commands, UI → backend (contract v0.10.0)
+# Commands, UI → backend (contract v0.11.0)
 
 Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (Rust). Errors are in [`errors.md`](errors.md), events in [`events.md`](events.md). Every M0–M8 command has an example file `examples/<command>.json` (`{ "args": …, "result": … }`) that the UI's IPC mock harness and Codex's contract tests both use. The inline examples below are identical to those files.
 
@@ -44,6 +44,12 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `bookmarks_list` | M5 | stable | M5.3a | NAV-05 |
 | `bookmark_add` | M5 | stable | M5.3a | NAV-04 |
 | `bookmark_remove` | M5 | stable | M5.3a | NAV-04, NAV-05 |
+| `annotations_list` | M5 | stable | 0.11.0 | Highlights and notes |
+| `annotation_add` | M5 | stable | 0.11.0 | Highlights and notes |
+| `annotation_update` | M5 | stable | 0.11.0 | Highlights and notes |
+| `annotation_remove` | M5 | stable | 0.11.0 | Highlights and notes |
+| `annotations_count` | M5 | stable | 0.11.0 | Highlights and notes |
+| `text_export` | M5 | stable | 0.11.0 | Export of notes |
 | `boss_get_status` | M7 | stable | M7.2 | WIN-03 |
 | `boss_set_shortcut` | M7 | stable | M7.2 | WIN-04 |
 | `boss_set_enabled` | M7 | stable | M7.2 | WIN-01, WIN-03 |
@@ -53,7 +59,7 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `stats_query` | M8 | stable | M8.1a | ST-03…05 |
 | `book_set_total_chars` | M8 | stable | M8.1b | ST-01, ST-05 |
 
-Count: M0 11 · M1 3 · M2 4 · M3 9 · M4 3 · M5 5 · M7 5 · M8 4 = **44**.
+Count: M0 11 · M1 3 · M2 4 · M3 9 · M4 3 · M5 11 · M7 5 · M8 4 = **50**.
 
 ## General rules
 
@@ -105,7 +111,7 @@ Example (`examples/app_info.json`):
   "args": {},
   "result": {
     "appVersion": "0.1.0",
-    "contractVersion": "0.10.0",
+    "contractVersion": "0.11.0",
     "profileDir": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01",
     "libraryDir": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library",
     "libraryOffline": false,
@@ -462,8 +468,8 @@ Example (`examples/book_get.json`):
 - **Args:** `{ bookIds: BookId[] }`, 1–10000 ids. Unknown ids are ignored.
 - **Returns:** `LibraryRemoveResult { removedIds, fileErrors }`.
 - **Errors:** `INVALID_ARGUMENT` (empty, bad id), `DB_ERROR`, `DB_VERSION_UNSUPPORTED`.
-- **Side effects:** all unique existing bookIds in input order, in one batch DB transaction committed once: delete the `books` row (which cascades to `positions`, `bookmarks`, `book_prefs`, `sessions` and `chapter_read`). After the commit, delete `<libraryDir>\<id>.<ext>`, `<profile>\library\covers\<id>.jpg` and `<profile>\cache\txt\<id>\`. Missing files are success. Any copy/cover/cache cleanup failure is listed as one aggregated `FileError {bookId,message}` per affected book; rows stay removed. `removedIds` is unique in input order. Validate persisted `file_rel_path`/`cover_rel_path` against the generated id-based layout before access/deletion; malformed DB paths return `DB_ERROR` before the batch commit and never escape managed roots. Nothing outside the library folder and the profile is ever touched (LIB-08). No events.
-- **UI:** confirm first (LIB-08). If the open book is among the ids, close the reader before calling.
+- **Side effects:** all unique existing bookIds in input order, in one batch DB transaction committed once: delete the `books` row (which cascades to `positions`, `bookmarks`, `annotations`, `book_prefs`, `sessions`, `chapter_read` and `epub_section_chars`). After the commit, delete `<libraryDir>\<id>.<ext>`, `<profile>\library\covers\<id>.jpg` and `<profile>\cache\txt\<id>\`. Missing files are success. Any copy/cover/cache cleanup failure is listed as one aggregated `FileError {bookId,message}` per affected book; rows stay removed. `removedIds` is unique in input order. Validate persisted `file_rel_path`/`cover_rel_path` against the generated id-based layout before access/deletion; malformed DB paths return `DB_ERROR` before the batch commit and never escape managed roots. Nothing outside the library folder and the profile is ever touched (LIB-08). No events.
+- **UI:** confirm first (LIB-08), and say how many highlights and notes go with the books (`annotations_count`): importing a book again does not bring them back. If the open book is among the ids, close the reader before calling.
 
 Example (`examples/library_remove.json`):
 ```json
@@ -626,7 +632,7 @@ Effective parameters = the per-book `book_prefs`, falling back to `settings.txt`
 - **Chapters:** the preface title is `Preface`. A contents list (3 or more headings in a row with at most three short lines under each, most of which come back later) stays in the section before it, one paragraph per entry. A heading printed twice in a row is one heading. A chapter longer than 10 × `max(fallbackChunkChars, 10000)` continues in further sections with `continued: true`: they carry the chapter's title, but have no heading in their page and no entry in the contents. With fewer than two headings the text is cut into `Part N` of about `fallbackChunkChars`, where a paragraph starts, else at a line end, and inside a line only when that line alone reaches twice the size. A surrogate pair is never split.
 - **Paragraphs:** leading/trailing ASCII and full-width spaces are trimmed, and at most two blank paragraphs are kept. `auto` joins hand-wrapped lines: many lines of nearly the full width that stop in mid-sentence, and not verse, whose lines start with capitals. In joined text a paragraph ends at a blank line, before an indented line (except wrapped, set-in quotations), and after a line that ends well before the wrap width. `line` never joins; `blank` ends a paragraph only at a blank line. CJK joins have no inserted space, Latin joins insert one except after a hyphen or dash.
 - **`lang`** is a heuristic by script: `zh-Hans`, `zh-Hant`, `ja`, `ko`, `ru`, `en` (all Latin script), otherwise `und`. East Asian text needs a sixth of all letters, so a few Chinese names do not change an English book.
-- **Saved places:** when the pages differ from those the book was last prepared with, the reading position and all bookmarks are moved to the same text in the new pages (after an encoding change: to the same share of the book, until that encoding is used again: then a place that was not moved since is exactly as before). Read marks of the same encoding are copied to the chapters that now hold the places they were made for; marks of another encoding wait for its return. So the UI reads `position_get`, `bookmarks_list` and `chapters_read_get` *after* `txt_prepare`. Which preparation they belong to is recorded in `books.meta_json.txtBasis`.
+- **Saved places:** when the pages differ from those the book was last prepared with, the reading position and all bookmarks are moved to the same text in the new pages (after an encoding change: to the same share of the book, until that encoding is used again: then a place that was not moved since is exactly as before). Read marks of the same encoding are copied to the chapters that now hold the places they were made for; marks of another encoding wait for its return. So the UI reads `position_get`, `bookmarks_list` and `chapters_read_get` *after* `txt_prepare`. Which preparation they belong to is recorded in `books.meta_json.txtBasis`. Highlights and notes are **not** moved: see "Highlights and notes" below.
 - **Cache:** generatorVersion = 2. Canonical parameter JSON uses lexically sorted keys, compact JSON, UTF-8, and the requested encoding (`auto` included). Cache hits restore metadata; missing, empty or incomplete section files trigger regeneration. Pages of older parameters are removed. The cache assumes managed book bytes remain immutable.
 
 **Additional errors:** `TXT_REGEX_INVALID`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`. No events.
@@ -828,6 +834,203 @@ Example (`examples/bookmark_remove.json`):
     "bookmarkId": "42"
   },
   "result": null
+}
+```
+
+## M5: highlights and notes (stable)
+
+An `Annotation` is a highlighted passage, with or without a note. Unlike a bookmark it cannot be made again from the book, so these rules hold for all six commands:
+
+- **The quote is the evidence, the anchor is only where it was last found.** `quote`, `prefix` and `suffix` are what the user marked and never change; no command accepts them after `annotation_add`. `anchor` says where that text is now. A CFI or an offset alone never proves the place: the UI compares the text there with `quote` before it paints or stores anything.
+- **Rust never moves an annotation.** Not when `txt_prepare` makes other pages, not after an encoding change, not when the library folder changes. The UI finds the quote again and stores the new place with `annotation_update { patch: { anchor } }`, or leaves the row alone. A row whose text cannot be found now is not an error: going back to the earlier chapter rules or encoding makes its anchor right again.
+- **Units.** `startChar` and `endChar` count UTF-16 code units in the text of the section exactly like `Locator.charOffset`, ruby readings and hidden text included. `quote` is the passage as it is read, in a form that the UI can compute again from the two offsets to check them, so its length can differ from `endChar - startChar` and Rust does not compare the two. All limits count UTF-16 code units. The UI cuts `prefix` and `suffix` between characters: a string that holds half a surrogate pair cannot cross IPC (`IPC_ERROR`).
+- **`progress`** is a share of the book, not a `Locator`: 1 does not mean the end of the book here. A `Locator` made from an anchor keeps it below 1.
+- Rust neither merges nor rejects highlights that overlap or repeat.
+- The book file may be missing. No command here emits an event or changes the position, progress or statistics.
+- **Errors** of all but `text_export`, besides those listed: `INVALID_ARGUMENT`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`. A rejected write changes nothing.
+
+### `annotations_list` · M5 · stable
+- **Args:** `AnnotationsListArgs { bookId }`; `null` = all books. **Returns:** `AnnotationsListResult { annotations, books }`, both empty when there are none.
+- `books` has the title and author of every book that `annotations` refers to, the last opened first (never opened: last; then the newest added). `annotations` follow the same order of books, and within a book `sectionIndex`, `startChar`, `endChar`, `id`.
+- **Errors:** `BOOK_NOT_FOUND`.
+
+Example (`examples/annotations_list.json`):
+```json
+{
+  "args": {
+    "bookId": null
+  },
+  "result": {
+    "annotations": [
+      {
+        "id": "7",
+        "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
+        "anchor": {
+          "sectionIndex": 2,
+          "startChar": 212,
+          "endChar": 236,
+          "cfi": "epubcfi(/6/8!/4/4/1:0)",
+          "progress": 0.09,
+          "chapterTitle": "The Pool of Tears"
+        },
+        "quote": "Curiouser and curiouser!",
+        "prefix": "The Pool of Tears ",
+        "suffix": " cried Alice (she was so much surprised, that for the moment she",
+        "color": "blue",
+        "note": "Her English slips as she grows.",
+        "createdAt": 1794268800000,
+        "updatedAt": 1794268860000
+      }
+    ],
+    "books": [
+      {
+        "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
+        "title": "A Tale of Two Cities",
+        "author": "Charles Dickens"
+      }
+    ]
+  }
+}
+```
+
+### `annotation_add` · M5 · stable
+- **Args:** `AnnotationAddArgs { bookId, anchor, quote, prefix, suffix, color, note, createdAt? }`. Every key but `createdAt` is required, with the nullable ones. `anchor`: `startChar` < `endChar`, `progress` 0..1, `cfi` at most 4096 characters. `quote`: 1 to 4000 units and not blank. `prefix`, `suffix`: at most 64 units, may be empty. `note`: at most 20000 units; a blank one is stored as `null`. Nothing is shortened or trimmed.
+- **Returns:** the stored `Annotation`, with a new id and `updatedAt` = now. `createdAt` = now unless given.
+- **Undo of a removal** = add it again with its `createdAt`. It gets a new id, and `updatedAt` is not restored.
+- **Errors:** `BOOK_NOT_FOUND`.
+
+Example (`examples/annotation_add.json`):
+```json
+{
+  "args": {
+    "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
+    "anchor": {
+      "sectionIndex": 2,
+      "startChar": 212,
+      "endChar": 236,
+      "cfi": "epubcfi(/6/8!/4/4/1:0)",
+      "progress": 0.09,
+      "chapterTitle": "The Pool of Tears"
+    },
+    "quote": "Curiouser and curiouser!",
+    "prefix": "The Pool of Tears ",
+    "suffix": " cried Alice (she was so much surprised, that for the moment she",
+    "color": "amber",
+    "note": null,
+    "createdAt": 1794268800000
+  },
+  "result": {
+    "id": "7",
+    "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
+    "anchor": {
+      "sectionIndex": 2,
+      "startChar": 212,
+      "endChar": 236,
+      "cfi": "epubcfi(/6/8!/4/4/1:0)",
+      "progress": 0.09,
+      "chapterTitle": "The Pool of Tears"
+    },
+    "quote": "Curiouser and curiouser!",
+    "prefix": "The Pool of Tears ",
+    "suffix": " cried Alice (she was so much surprised, that for the moment she",
+    "color": "amber",
+    "note": null,
+    "createdAt": 1794268800000,
+    "updatedAt": 1794268800000
+  }
+}
+```
+
+### `annotation_update` · M5 · stable
+- **Args:** `AnnotationUpdateArgs { id, expectedUpdatedAt, patch }`. `patch` has one or more of `color`, `note` (`null` or blank removes the note) and `anchor` (a whole one), with the limits of `annotation_add`. An empty patch, another key, or `null` for `color` or `anchor` → `INVALID_ARGUMENT`.
+- **Returns:** the changed `Annotation`. Its `updatedAt` is higher than before in every case, also twice within a millisecond and after the system clock was set back.
+- **Stale writes are refused, never merged.** When `expectedUpdatedAt` is not the stored `updatedAt`, nothing is written and the command rejects with `ANNOTATION_CHANGED` and `{ annotation }`, the row as it is now. The UI keeps the user's text and decides again from that row. Storing a new anchor also raises `updatedAt`, so always continue from the row the last command returned.
+- **Errors:** `ANNOTATION_NOT_FOUND`, `ANNOTATION_CHANGED`.
+
+Example (`examples/annotation_update.json`):
+```json
+{
+  "args": {
+    "id": "7",
+    "expectedUpdatedAt": 1794268800000,
+    "patch": {
+      "color": "blue",
+      "note": "Her English slips as she grows."
+    }
+  },
+  "result": {
+    "id": "7",
+    "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
+    "anchor": {
+      "sectionIndex": 2,
+      "startChar": 212,
+      "endChar": 236,
+      "cfi": "epubcfi(/6/8!/4/4/1:0)",
+      "progress": 0.09,
+      "chapterTitle": "The Pool of Tears"
+    },
+    "quote": "Curiouser and curiouser!",
+    "prefix": "The Pool of Tears ",
+    "suffix": " cried Alice (she was so much surprised, that for the moment she",
+    "color": "blue",
+    "note": "Her English slips as she grows.",
+    "createdAt": 1794268800000,
+    "updatedAt": 1794268860000
+  }
+}
+```
+
+### `annotation_remove` · M5 · stable
+- **Args:** `AnnotationRemoveArgs { id }`, a canonical positive decimal rowid. **Returns:** null. **Errors:** `ANNOTATION_NOT_FOUND`. Ids are never used again.
+
+Example (`examples/annotation_remove.json`):
+```json
+{
+  "args": {
+    "id": "7"
+  },
+  "result": null
+}
+```
+
+### `annotations_count` · M5 · stable
+- **Args:** `AnnotationsCountArgs { bookIds }`, 1–10000 ids. Unknown ids are ignored, as in `library_remove`.
+- **Returns:** `AnnotationCount[] { bookId, highlights, notes }`, each book once and in input order. `highlights` counts all annotations, `notes` those of them with a note. Books without any are left out, so an empty array means that nothing would be lost.
+
+Example (`examples/annotations_count.json`):
+```json
+{
+  "args": {
+    "bookIds": [
+      "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
+      "00000000000000000000000000000000"
+    ]
+  },
+  "result": [
+    {
+      "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
+      "highlights": 12,
+      "notes": 3
+    }
+  ]
+}
+```
+
+### `text_export` · M5 · stable
+- **Args:** `TextExportArgs { suggestedName, text }`. Rust shows a save dialog, modal to the main window, with the types Markdown (`.md`) and Text (`.txt`).
+- `suggestedName` may hold a book title as it is. Rust replaces what a Windows file name cannot have by a space, avoids device names, shortens the name to 120 units and gives it `.md` unless it ends in `.md` or `.txt`. It is never used as a path.
+- **Returns:** the path of the written file, or `null` when the user cancelled (nothing is written).
+- **Write:** UTF-8 without a BOM, exactly the given text. It is written and flushed beside the target, then takes its name in one step, so a file that is replaced stays whole when the write fails. Windows asks before a file is replaced.
+- **Errors:** `IO_ERROR` with `{ path, op, osCode }`, `INTERNAL`. No database access.
+
+Example (`examples/text_export.json`):
+```json
+{
+  "args": {
+    "suggestedName": "Alice's Adventures in Wonderland – notes.md",
+    "text": "# Alice's Adventures in Wonderland\n\n> Curiouser and curiouser!\n\nHer English slips as she grows.\n"
+  },
+  "result": "C:\\Users\\Dany\\Documents\\Alice's Adventures in Wonderland – notes.md"
 }
 ```
 

@@ -1,7 +1,8 @@
 import { isObject, mergePatch, prune } from '../../state/appearance';
 import defaults from '../../../contract/settings.defaults.json';
 import { mockIPC, clearMocks, mockConvertFileSrc } from '@tauri-apps/api/mocks';
-import type { CommandName, JsonValue, EventName, EventPayload } from '@contract/types';
+import type { AnnotationsListResult, BookRecord, CommandName, JsonValue, EventName, EventPayload } from '@contract/types';
+import { createAnnotationStore } from './annotationStore';
 const modules = import.meta.glob('../../../contract/examples/*.json', {
   eager: true,
   import: 'default',
@@ -24,6 +25,10 @@ export function installMocks() {
     examples.bookmarks_list!.result,
   ) as unknown as import('@contract/types').Bookmark[];
   let bookmarkId = 43;
+  const annotations = createAnnotationStore(
+    () => examples.library_list!.result as unknown as BookRecord[],
+    (examples.annotations_list!.result as unknown as AnnotationsListResult).annotations,
+  );
   const txtPrefs = new Map<string, import('@contract/types').TxtBookPrefs>();
   let nextId = 1;
   let boss: import('@contract/types').BossKeyStatus = {
@@ -149,6 +154,7 @@ export function installMocks() {
       bookmarks.splice(index, 1);
       return null;
     }
+    if (command in annotations.commands) return structuredClone(annotations.commands[command]!(args));
     if (command === 'txt_prefs_set') {
       const prefs = txtPrefs.get(String(args.bookId)) ?? {
         encoding: 'auto',

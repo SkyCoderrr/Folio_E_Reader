@@ -120,8 +120,10 @@ fn v2_migration_preserves_existing_data_and_creates_cache() {
     let library = db.library_dir();
     drop(db);
     let c = Connection::open(&profile.database).unwrap();
-    c.execute_batch("DROP TABLE epub_section_chars; PRAGMA user_version=2;")
-        .unwrap();
+    c.execute_batch(
+        "DROP TABLE epub_section_chars; DROP TABLE annotations; PRAGMA user_version=2;",
+    )
+    .unwrap();
     drop(c);
     let db = Database::open(profile.clone(), library);
     assert_eq!(db.get(ID).unwrap().title, "Test");
@@ -147,7 +149,7 @@ fn v3_migration_keeps_txt_preferences() {
     let start = initial.find("CREATE TABLE book_prefs").unwrap();
     let end = start + initial[start..].find(") STRICT;").unwrap() + ") STRICT;".len();
     c.execute_batch(&format!(
-        "DROP TABLE book_prefs; {} INSERT INTO book_prefs VALUES ('{ID}','big5','gb18030','^x$',30,'line'); PRAGMA user_version=3;",
+        "DROP TABLE annotations; DROP TABLE book_prefs; {} INSERT INTO book_prefs VALUES ('{ID}','big5','gb18030','^x$',30,'line'); PRAGMA user_version=3;",
         &initial[start..end]
     ))
     .unwrap();

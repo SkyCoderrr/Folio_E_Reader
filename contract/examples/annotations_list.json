@@ -1,0 +1,35 @@
+{
+  "args": {
+    "bookId": null
+  },
+  "result": {
+    "annotations": [
+      {
+        "id": "7",
+        "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
+        "anchor": {
+          "sectionIndex": 2,
+          "startChar": 212,
+          "endChar": 236,
+          "cfi": "epubcfi(/6/8!/4/4/1:0)",
+          "progress": 0.09,
+          "chapterTitle": "The Pool of Tears"
+        },
+        "quote": "Curiouser and curiouser!",
+        "prefix": "The Pool of Tears ",
+        "suffix": " cried Alice (she was so much surprised, that for the moment she",
+        "color": "blue",
+        "note": "Her English slips as she grows.",
+        "createdAt": 1794268800000,
+        "updatedAt": 1794268860000
+      }
+    ],
+    "books": [
+      {
+        "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
+        "title": "A Tale of Two Cities",
+        "author": "Charles Dickens"
+      }
+    ]
+  }
+}
