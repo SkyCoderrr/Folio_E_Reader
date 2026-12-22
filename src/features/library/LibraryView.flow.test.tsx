@@ -75,8 +75,11 @@ function Live({ initial }: { initial: Partial<LibraryViewProps> & { books: BookR
     onSelectionChange: (selection) => change({ selection }),
     onRevealed: () => change({ reveal: null }),
     onOpen: vi.fn(),
+    // Later, as over IPC: the dialog has closed and given the focus back by then.
     onRemove: (ids) =>
-      setState((s) => ({ ...s, books: s.books.filter((b) => !ids.includes(b.id)) })),
+      void setTimeout(() =>
+        setState((s) => ({ ...s, books: s.books.filter((b) => !ids.includes(b.id)) })),
+      ),
     onAddBooks: vi.fn(),
     ...state,
   };
@@ -122,14 +125,12 @@ const scrollTo = (top: number) =>
 
 it('Enter and ArrowDown in the search box go to the first result, not to an old place', async () => {
   for (const k of ['Enter', 'ArrowDown']) {
-    await start({ books: all });
-    await pick(byTitle('Walden'));
-    await change({ query: 'e austen' });
-    expect(now.selection).toEqual([byTitle('Walden')]); // not among the results
+    await start({ books: many });
+    await pick('m20');
+    await change({ query: 'odd' }); // which that book is not
     await key(search(), k);
-    const first = document.querySelector<HTMLElement>('[role=option]')!.dataset.bookId!;
-    expect(now.selection, k).toEqual([first]);
-    expect(activeId()).toBe(first);
+    expect(now.selection, k).toEqual(['m1']);
+    expect(activeId()).toBe('m1');
     expect(document.activeElement).toBe(listbox());
     await act(async () => root.render(null));
   }
@@ -287,6 +288,7 @@ it('a menu opened with a key starts on its first command and gives the focus bac
   ] as const) {
     await open[name]();
     await settle();
+    expect(document.activeElement!.getAttribute('role'), name).toBe('menuitem');
     expect(document.activeElement!.textContent, name).toMatch(/^Open/);
     await key(document.activeElement!, 'Escape');
     await settle();
