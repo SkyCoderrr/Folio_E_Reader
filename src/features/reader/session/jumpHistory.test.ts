@@ -27,6 +27,10 @@ function reader(perPage: number, pages = 1, start = 0, restored?: JumpSnapshot) 
       history.begin(at(here));
       arrive(to);
     },
+    match(to: number) {
+      history.begin(at(here), true);
+      arrive(to);
+    },
     move(chars: number) {
       here += chars;
       history.scrolled(at(here));
@@ -181,5 +185,53 @@ describe('JumpHistory', () => {
     expect(again.view()).toEqual({ back: 0.12, forward: null, offer: true });
     again.rescale((l) => l.progress / 2);
     expect(again.view().back).toBe(0.06);
+  });
+
+  describe('stepping through search matches is one jump', () => {
+    it('far apart', () => {
+      const r = reader(1000, 1, 12_000);
+      for (const to of [30_000, 31_000, 60_000, 90_000]) r.match(to);
+      expect(r.history.view()).toMatchObject({ back: 0.12, offer: true });
+      expect(r.step('back')).toBe(12_000);
+      expect(r.history.view().back).toBeNull();
+    });
+
+    it('less than a page apart, starting on the page itself', () => {
+      const r = reader(1000, 1, 12_000);
+      for (let to = 12_600; to < 20_000; to += 600) r.match(to);
+      r.match(60_000);
+      expect(r.step('back')).toBe(12_000);
+      expect(r.history.view().back).toBeNull();
+    });
+
+    it('with the view moved a little to show each match, after hopping in Contents', () => {
+      const r = reader(1000, 1, 12_000);
+      r.jump(40_000);
+      for (let to = 40_600; to < 50_000; to += 600) {
+        r.match(to);
+        r.move(-250);
+      }
+      expect(r.step('back')).toBe(12_000);
+      expect(r.history.view().back).toBeNull();
+    });
+
+    it('round the book to where it started: nothing to go back to', () => {
+      const r = reader(1000, 1, 12_000);
+      for (const to of [30_000, 90_000, 12_300]) r.match(to);
+      expect(r.history.view()).toMatchObject({ back: null, offer: false });
+      r.match(30_000);
+      expect(r.history.view()).toMatchObject({ back: 0.12, offer: true });
+    });
+
+    it('a page read at a match is a place of its own, and so is one after going back', () => {
+      const r = reader(1000, 1, 12_000);
+      r.match(30_000);
+      r.turn();
+      r.match(60_000);
+      expect(r.step('back')).toBe(31_000);
+      expect(r.step('back')).toBe(12_000);
+      r.match(70_000);
+      expect(r.step('back')).toBe(12_000);
+    });
   });
 });

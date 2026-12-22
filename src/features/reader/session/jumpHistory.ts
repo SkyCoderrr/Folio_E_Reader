@@ -25,6 +25,8 @@ export interface JumpView {
 }
 
 const LIMIT = 50;
+const samePlace = (a: Locator, b: Locator): boolean =>
+  a.sectionIndex === b.sectionIndex && a.charOffset === b.charOffset && a.cfi === b.cfi;
 /** A page turn, in pagesAway: a turn at the end of the book or a wheel can fall a little short. */
 const A_PAGE = 0.75;
 /** Turning this many pages on from where a jump landed settles it: the pill goes. */
@@ -42,6 +44,9 @@ const PILL_PAGES = 1.75;
  * Hopping from place to place without reading in between (looking for a chapter in Contents) keeps
  * one entry, the page the reader left, so one step back always returns to it. Reading is turning a
  * page away from where the jump landed.
+ *
+ * Going from match to match in a search is one jump, however many there are and however close
+ * together: all of them start from the page the reader was on before the first.
  */
 export class JumpHistory {
   #back: Locator[] = [];
@@ -51,6 +56,8 @@ export class JumpHistory {
   #gliding = false;
   /** A step of the history on its way, `count` entries far. */
   #step: { direction: 'back' | 'forward'; from: Locator; count: number } | null = null;
+  /** A search being stepped through: the page it was started from, and where it is now. */
+  #trail: { from: Locator; at: Locator } | null = null;
   /** Where the last jump arrived, until the reader is well past it. */
   #landed: Locator | null = null;
   /** They turned a page there: it is a place to come back to, not one passed through. */
@@ -79,12 +86,17 @@ export class JumpHistory {
     return { back: [...this.#back], landed: this.#landed, read: this.#read, offer: this.#offer };
   }
 
-  /** A jump starts here. A second one before the first arrives still leaves from the first place. */
-  begin(from: Locator): void {
+  /**
+   * A jump starts here. A second one before the first arrives still leaves from the first place.
+   * `match`: it goes to a search match, and on from the last one unless the reader has read on.
+   */
+  begin(from: Locator, match = false): void {
     this.#readOn(); // a page turned just now may not have been reported yet
     this.#step = null;
     this.#gliding = false;
-    this.#pending ??= from;
+    if (!match) this.#trail = null;
+    else if (!this.#trail || this.#view.pagesAway(this.#trail.at) >= A_PAGE) this.#trail = { from, at: from };
+    this.#pending ??= this.#trail?.from ?? from;
   }
 
   /** The reader moved by themselves: a jump that has not arrived by now never went anywhere. */
@@ -114,12 +126,15 @@ export class JumpHistory {
     const count = Math.min(entries.length, (under?.count ?? 0) + 1);
     if (!count) return null;
     this.#pending = null;
+    this.#trail = null;
     this.#step = { direction, from: under?.from ?? from, count };
     return entries.at(-count)!;
   }
 
   /** The renderer put the view at a place it was sent to; `before` is the last one it reported. */
   arrived(at: Locator, before: Locator | null): void {
+    if (!this.#pending) this.#trail = null; // a link in the text
+    else if (this.#trail) this.#trail.at = at;
     const from = this.#pending ?? before;
     this.#pending = null;
     if (this.#step) this.#stepped();
@@ -148,6 +163,7 @@ export class JumpHistory {
     this.#pending = this.#pending && fix(this.#pending);
     this.#step = this.#step && { ...this.#step, from: fix(this.#step.from) };
     this.#landed = this.#landed && fix(this.#landed);
+    this.#trail = this.#trail && { from: fix(this.#trail.from), at: fix(this.#trail.at) };
   }
 
   #stepped(): void {
@@ -175,7 +191,16 @@ export class JumpHistory {
   }
 
   #commit(from: Locator, at: Locator): void {
-    if (this.#view.inSight(from)) return;
+    if (this.#view.inSight(from)) {
+      if (!this.#trail) return;
+      const last = this.#back.at(-1);
+      if (last && samePlace(last, from)) {
+        // The search came round to the page it was started from: nothing to undo.
+        this.#back.pop();
+        this.#settle();
+      } else if (this.#landed && !this.#read) this.#landed = at;
+      return;
+    }
     const passingThrough = this.#landed !== null && !this.#read;
     if (!passingThrough || this.#back.length === 0) this.#back.push(from);
     if (this.#back.length > LIMIT) this.#back.shift();

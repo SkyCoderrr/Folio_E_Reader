@@ -1,4 +1,4 @@
-export { BookSearcher, readSection } from './bookSearch';
+export { BookSearcher } from './bookSearch';
 export type { SearchBatch, SearchHit, SearchMatch, SearchOptions } from './bookSearch';
 export { foldQuery, isSearchable } from './fold';
 export { clearSearchHits, paintSearchHits, spanRange } from './highlight';

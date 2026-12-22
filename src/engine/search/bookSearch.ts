@@ -8,6 +8,7 @@
  */
 import type { Locator } from '@contract/types';
 import type { BookSource } from '../book/BookSource';
+import { readSection } from '../book/readSection';
 import { bookProgress } from '../renderers/flow/flowMath';
 import { buildSectionText } from '../renderers/flow/sectionText';
 import { findNearestSnippet, makeSnippet, SNIPPET_CHARS } from '../renderers/flow/textOffsets';
@@ -228,21 +229,5 @@ export class BookSearcher {
       tocKey: key,
       chapter: key === null ? null : tocLabelAt(this.#source.toc, key),
     };
-  }
-}
-
-/**
- * The document of a section as the renderers show it. Broken XHTML parses to an error page until
- * the section has been loaded once: loading is what makes the EPUB reader fall back to HTML.
- */
-export async function readSection(source: BookSource, index: number): Promise<Document> {
-  const section = source.sections[index]!;
-  const doc = await section.createDocument();
-  if (!doc.getElementsByTagName('parsererror').length) return doc;
-  await section.load();
-  try {
-    return await section.createDocument();
-  } finally {
-    section.unload();
   }
 }

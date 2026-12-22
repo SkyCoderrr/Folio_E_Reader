@@ -118,6 +118,17 @@ it('a page is bookmarked when any bookmark is visible on it, or sits exactly her
   expect(bookmarksInView(rows, at(1, 900), () => false).map((r) => r.id)).toEqual(['c']);
 });
 
+it('two stacked pictures and the text below them are three places at one offset', () => {
+  const row = (id: string, cfi: string | null) => ({ id, locator: at(1, 40, { cfi, globalCharOffset: 1040 }) }) as Bookmark;
+  const rows = [row('first', 'epubcfi(/6/4!/4/2)'), row('second', 'epubcfi(/6/4!/4/4)'), row('text', 'epubcfi(/6/4!/4/6/1:0)')];
+  const here = (cfi: string | null) =>
+    bookmarksInView(rows, at(1, 40, { cfi, globalCharOffset: 1040 }), () => false).map((r) => r.id);
+  expect(here('epubcfi(/6/4!/4/4)')).toEqual(['second']);
+  expect(here('epubcfi(/6/4!/4/6/1:0)')).toEqual(['text']);
+  expect(here('epubcfi(/6/4!/4/8)')).toEqual([]);
+  expect(here(null)).toHaveLength(3); // no CFI to go by: the offset decides, as in a TXT
+});
+
 it('asks for the end panel only once the end is at rest', () => {
   let now = 0;
   const end = new EndOfBook(() => now);
