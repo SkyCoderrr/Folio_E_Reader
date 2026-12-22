@@ -1,7 +1,7 @@
 use super::{covers, epub_meta, journal::Journal, txt_title, walk};
 use crate::{
     contract::*,
-    db::{Database, NewBook, SAFE_INTEGER},
+    db::{Database, NewBook, OwnFiles, SAFE_INTEGER},
     storage::{holds_book, set_aside},
     txt::decode,
 };
@@ -143,7 +143,7 @@ fn process<R: Read>(
     fs::rename(stage, &part).map_err(|e| walk::io(&part, "rename", e))?;
     check_closing(closing)?;
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
-    let (title, author, language, metadata) = if format == "epub" {
+    let (title, author, language, mut metadata) = if format == "epub" {
         let meta = epub_meta::read(&part)?;
         (
             meta.title.unwrap_or_else(|| stem.to_string()),
@@ -205,6 +205,21 @@ fn process<R: Read>(
                 check_closing(closing)?;
                 fs::rename(&part, destination).map_err(|e| walk::io(destination, "rename", e))?;
             }
+            // Folio may have made this file earlier. Now the user has added it, by whatever name
+            // its folder has, so no copy made so far is Folio's to delete any more.
+            let added = path.file_name().zip(destination.file_name());
+            let mut own = if added.is_some_and(|(a, b)| a.eq_ignore_ascii_case(b)) {
+                OwnFiles::none()
+            } else {
+                db.own_files(&id)?
+            };
+            if absent || damaged {
+                if !own.recorded() {
+                    own = OwnFiles::none();
+                }
+                own.add(destination);
+            }
+            db.set_own_files(&id, &own)?;
             return Ok((ImportOutcome::Duplicate, Some(db.get(&id)?)));
         }
         Err(e) if e.code == ErrorCode::BookNotFound => {}
@@ -213,14 +228,18 @@ fn process<R: Read>(
     let destination = db.library_dir().join(format!("{id}.{format}"));
     db.managed_path(&destination)?;
     // A copy from a lost profile or a failed removal is adopted as it is. It stays out of the
-    // journal: if this import fails, the file is still not ours to delete.
+    // journal and out of the book's own files: it is not Folio's to delete, now or later. It may be
+    // the very file that is being added, and the only copy.
     let adopted = destination.is_file()
         && holds_book(&destination, &id).map_err(|e| walk::io(&destination, "read", e))?;
+    let mut own = OwnFiles::none();
     if !adopted {
         make_room(db, &destination)?;
         journal.claim(db, &destination, Some(&id), true)?;
         fs::rename(&part, &destination).map_err(|e| walk::io(&destination, "rename", e))?;
+        own.add(&destination);
     }
+    metadata["ownFiles"] = own.to_json();
     if has_cover {
         let destination = db.profile.covers.join(format!("{id}.jpg"));
         // No book owns it, so it is a leftover thumbnail in the profile.

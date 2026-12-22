@@ -78,7 +78,7 @@ beforeEach(async () => {
       }
       if (name === 'library_list') return [...books];
       if (name === 'book_open') return example.result;
-      if (name === 'library_remove') return { removedIds: args.bookIds, fileErrors: [] };
+      if (name === 'library_remove') return { removedIds: args.bookIds, fileErrors: [], keptFiles: [] };
       return null;
     },
   );
@@ -356,10 +356,26 @@ it('names the books whose files could not be deleted', async () => {
   ipc.invoke.mockResolvedValueOnce({
     removedIds: [book.id, other.id],
     fileErrors: [{ bookId: other.id, message: 'x' }],
+    keptFiles: [],
   });
   await store.getState().remove([book.id, other.id]);
   expect(ipc.error.mock.calls[0]![0]).toContain('“Other”');
   expect(ipc.error.mock.calls[0]![0]).not.toContain(book.title);
+});
+
+it('says where a file is that was not deleted', async () => {
+  store.setState({ books: [book, other] });
+  const kept = [book, other].map((b) => ({ bookId: b.id, path: `D:\\Books\\${b.id}.epub` }));
+  for (const keptFiles of [kept.slice(0, 1), kept]) {
+    const removedIds = keptFiles.map((k) => k.bookId);
+    ipc.invoke.mockResolvedValueOnce({ removedIds, fileErrors: [], keptFiles });
+    await store.getState().remove(removedIds);
+    const message = ipc.toast.mock.calls.at(-1)![0];
+    expect(message).toContain('not deleted');
+    expect(message).toContain(kept[0]!.path);
+  }
+  expect(ipc.toast.mock.calls.at(-1)![0]).toContain('2 files');
+  expect(ipc.error).not.toHaveBeenCalled();
 });
 
 it('a new sort drops the Format or Time left order', () => {

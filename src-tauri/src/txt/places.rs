@@ -1,14 +1,21 @@
 //! The reading position, bookmarks and read marks of a TXT book, moved along when its pages change.
-use super::{anchor::Prepared, *};
+use super::{
+    anchor::{By, Prepared},
+    old_pages::{OldPages, Origin, Rules},
+    *,
+};
 use crate::db::positions::moved;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
 /// Which preparation the saved places of a book belong to. Kept in books.meta_json.txtBasis.
 #[derive(Serialize, Deserialize, Default)]
 pub(super) struct Basis {
     pub params: Option<String>,
     encoding: Option<String>,
+    /// By `params`: the rules of the current pages and of those the originals belong to.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    rules: BTreeMap<String, Rules>,
     /// Places as they were before the encoding changed, by bookmark id, or `POSITION`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     originals: BTreeMap<String, Original>,
@@ -52,8 +59,27 @@ struct Move<'a> {
     encoding: &'a str,
     params: &'a str,
     originals: BTreeMap<String, Original>,
+    /// Pages of earlier preparations, by `params`. Making them takes a while.
+    pages: RefCell<BTreeMap<Option<String>, Rc<OldPages<'a>>>>,
 }
-impl Move<'_> {
+impl<'a> Move<'a> {
+    fn pages(&self, params: Option<&str>) -> Rc<OldPages<'a>> {
+        let mut pages = self.pages.borrow_mut();
+        let made = pages.entry(params.map(str::to_owned)).or_insert_with(|| {
+            let origin = match params {
+                None => Origin::FirstVersion,
+                Some(params) => match self.old.rules.get(params) {
+                    Some(rules) => Origin::Known(rules.clone()),
+                    None => Origin::Unrecorded,
+                },
+            };
+            Rc::new(OldPages::new(self.text, origin))
+        });
+        made.clone()
+    }
+    fn by_page(&self, from: &Place, params: Option<&str>) -> Option<Place> {
+        self.on(from, By::Page(&self.pages(params)))
+    }
     /// The place in the new pages. None when it cannot be moved; it stays as it is then.
     fn place(&mut self, key: String, now: Place) -> Option<Place> {
         let same_text = self
@@ -68,10 +94,10 @@ impl Move<'_> {
             .filter(|o| !moved(&o.moved_to, &now.locator));
         let Some(mut original) = original else {
             if same_text {
-                return self.on(&now, None);
+                return self.by_page(&now, self.old.params.as_deref());
             }
             let share = now.share(self.old_total);
-            let new = self.on(&now, Some(share))?;
+            let new = self.on(&now, By::Share(share))?;
             let original = Original {
                 share,
                 encoding: self.old.encoding.clone().unwrap_or_default(),
@@ -87,28 +113,28 @@ impl Move<'_> {
             return if original.params.as_deref() == Some(self.params) {
                 Some(original.place)
             } else {
-                self.on(&original.place, None)
+                self.by_page(&original.place, original.params.as_deref())
             };
         }
         let new = if same_text {
-            self.on(&now, None)
+            self.by_page(&now, self.old.params.as_deref())
         } else {
             // Guessing from the last guess would add up the errors.
-            self.on(&original.place, Some(original.share))
+            self.on(&original.place, By::Share(original.share))
         }?;
         original.moved_to = new.locator.clone();
         self.originals.insert(key, original);
         Some(new)
     }
-    fn on(&self, from: &Place, share: Option<f64>) -> Option<Place> {
-        let locator = self.text.relocate(&from.locator, share)?;
+    fn on(&self, from: &Place, by: By) -> Option<Place> {
+        let locator = self.text.relocate(&from.locator, by)?;
         let title = &self.text.sections[locator.section_index as usize].title;
         Some(Place {
             // The label names the new chapter. Text read in the wrong encoding goes too.
             title: from.title.as_ref().map(|_| title.clone()),
-            snippet: from.snippet.as_ref().map(|snippet| match share {
-                Some(_) => locator.snippet.clone(),
-                None => snippet.clone(),
+            snippet: from.snippet.as_ref().map(|snippet| match by {
+                By::Share(_) => locator.snippet.clone(),
+                By::Page(_) => snippet.clone(),
             }),
             locator,
         })
@@ -193,6 +219,7 @@ impl Database {
                 encoding: &encoding,
                 params,
                 originals: BTreeMap::new(),
+                pages: RefCell::default(),
             };
             type Row = (Option<i64>, String, Option<String>, Option<String>);
             let rows: Vec<Row> = tx
@@ -237,9 +264,17 @@ impl Database {
                 }
             }
             move_read_marks(&tx, id, &encoding, text)?;
+            let mut rules = to.old.rules;
+            rules.retain(|key, _| {
+                to.originals
+                    .values()
+                    .any(|original| original.params.as_ref() == Some(key))
+            });
+            rules.insert(params.to_owned(), text.rules.clone());
             let basis = Basis {
                 params: Some(params.to_owned()),
                 encoding: Some(encoding.clone()),
+                rules,
                 originals: to.originals,
             };
             tx.execute(

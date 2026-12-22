@@ -255,7 +255,7 @@ export function installDevBackend() {
       const removedIds = books.filter((b) => ids.has(b.id)).map((b) => b.id);
       books = books.filter((b) => !ids.has(b.id));
       bookmarks = bookmarks.filter((b) => !ids.has(b.bookId));
-      return { removedIds, fileErrors: [] };
+      return { removedIds, fileErrors: [], keptFiles: [] };
     },
     book_open: ({ bookId }) => {
       const b = book(bookId);

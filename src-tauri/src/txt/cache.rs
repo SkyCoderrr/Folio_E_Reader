@@ -1,12 +1,14 @@
 use super::{
     anchor::Prepared,
+    old_pages::Rules,
     paragraphs::{sample, shape},
     *,
 };
 use crate::profile::{canonical_future, within};
 use std::{collections::HashSet, fs, path::Path, time::Duration};
-/// Part of the cache key. Raise it whenever decoding, splitting or the pages themselves change.
-const GENERATOR_VERSION: u32 = 2;
+/// Part of the cache key. Raise it whenever decoding, splitting or the pages themselves change, and
+/// keep the old way for `old_pages`, as `first` does for version 1.
+pub(super) const GENERATOR_VERSION: u32 = 2;
 const MANIFEST: &str = "manifest.json";
 const CHECKED: &str = "checked";
 /// Windows writes files out within seconds. This leaves plenty of room.
@@ -65,6 +67,13 @@ impl Database {
             .heading_max_chars
             .unwrap_or(settings.heading_max_chars);
         let mode = prefs.paragraph_mode.unwrap_or(settings.paragraph_mode);
+        let rules = Rules {
+            generator: GENERATOR_VERSION,
+            pattern: pattern.to_owned(),
+            heading_max: max,
+            chunk: settings.fallback_chunk_chars,
+            mode,
+        };
         // Fixed lexical key order is the canonical parameter JSON, independent of map insertion order.
         let params = serde_json::json!({"chapterRegex":pattern,"encoding":prefs.encoding,"fallbackChunkChars":settings.fallback_chunk_chars,"generatorVersion":GENERATOR_VERSION,"headingMaxChars":max,"paragraphMode":mode});
         let canonical = format!(
@@ -104,7 +113,7 @@ impl Database {
                     text: &text,
                     sections: &sections,
                     shape: shape(&sample(&text)),
-                    mode,
+                    rules,
                     total: manifest.total_chars,
                 };
                 self.txt_move_places(&manifest, &hash, basis, &text)?;
@@ -158,7 +167,7 @@ impl Database {
             text: &text,
             sections: &sections,
             shape: book_shape,
-            mode,
+            rules,
             total: manifest.total_chars,
         };
         self.txt_move_places(&manifest, &hash, basis, &text)?;

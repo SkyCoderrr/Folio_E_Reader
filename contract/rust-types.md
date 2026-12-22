@@ -605,7 +605,11 @@ pub struct FileError { pub book_id: BookId, pub message: String }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct LibraryRemoveResult { pub removed_ids: Vec<BookId>, pub file_errors: Vec<FileError> }
+pub struct KeptFile { pub book_id: BookId, pub path: AbsPath }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LibraryRemoveResult { pub removed_ids: Vec<BookId>, pub file_errors: Vec<FileError>, pub kept_files: Vec<KeptFile> }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

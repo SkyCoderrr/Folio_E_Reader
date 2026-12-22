@@ -1,8 +1,10 @@
 pub mod anchor;
 pub mod cache;
 pub mod decode;
+mod first;
 pub mod html;
 pub mod language;
+pub mod old_pages;
 pub mod paragraphs;
 mod places;
 pub mod split;

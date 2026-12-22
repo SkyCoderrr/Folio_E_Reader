@@ -319,6 +319,18 @@ fn real_book(db: &Database, text: &str) -> BookRecord {
         .1
         .unwrap()
 }
+/// Records which files of a book Folio wrote, for a state that a test sets up by hand.
+fn made(db: &Database, id: &str, files: &[&Path]) {
+    let files = serde_json::json!(files).to_string();
+    db.with(|c| {
+        let sql =
+            "UPDATE books SET meta_json=json_set(meta_json,'$.ownFiles',json(?2)) WHERE id=?1";
+        c.execute(sql, [id, &files])
+            .map_err(e_reader_lib::db::db_error)?;
+        Ok(())
+    })
+    .unwrap();
+}
 #[test]
 fn moving_back_after_a_half_finished_move_accepts_the_copy_that_never_left() {
     let (temp, db, mut settings) = fixture();
@@ -504,6 +516,7 @@ fn a_third_folder_also_gets_the_books_an_unfinished_move_left_in_the_first() {
     let third = temp.path().join("third");
     change(&db, &mut settings, second.to_str(), true).unwrap();
     fs::rename(db.get(&left.id).unwrap().file_path, &left.file_path).unwrap();
+    made(&db, &left.id, &[Path::new(&left.file_path)]);
     let record = db.profile.root.join("folder-move.json");
     fs::write(
         &record,
@@ -529,6 +542,7 @@ fn a_first_folder_on_an_unplugged_drive_is_remembered_across_a_second_move() {
     fs::create_dir(&second).unwrap();
     change(&db, &mut settings, second.to_str(), false).unwrap();
     fs::remove_file(&book.file_path).unwrap();
+    made(&db, &book.id, &[&away.join(&name)]);
     let record = db.profile.root.join("folder-move.json");
     fs::write(
         &record,
@@ -572,4 +586,171 @@ fn importing_a_book_that_waits_in_an_old_folder_restores_it_at_once() {
     )
     .unwrap();
     assert!(!Path::new(&old).exists() && Path::new(&again.file_path).exists());
+}
+fn add(db: &Database, source: &Path) -> BookRecord {
+    let mut journal = e_reader_lib::import::journal::Journal::load(db).unwrap();
+    let (_, book) = e_reader_lib::import::pipeline::item(db, &mut journal, source).unwrap();
+    book.unwrap()
+}
+fn resume(db: &Database) {
+    let closing = std::sync::atomic::AtomicBool::new(false);
+    library_folder::resume(db, &Default::default(), &closing, &mut false).unwrap();
+}
+fn unfinished(db: &Database, from: &[&Path], to: &Path, kept: &[&str]) {
+    fs::write(
+        db.profile.root.join("folder-move.json"),
+        serde_json::json!({"from":from,"to":to,"kept":kept}).to_string(),
+    )
+    .unwrap();
+}
+#[test]
+fn a_file_added_from_inside_the_library_folder_stays_when_the_library_moves() {
+    let (temp, db, mut settings) = fixture();
+    let first = db.library_dir();
+    fs::create_dir_all(&first).unwrap();
+    let id = blake3::hash(b"mine").to_hex()[..32].to_string();
+    let original = first.join(format!("{id}.txt"));
+    fs::write(&original, "mine").unwrap();
+    add(&db, &original);
+    let second = temp.path().join("second");
+    let result = change(&db, &mut settings, second.to_str(), true).unwrap();
+    assert_eq!((result.moved, result.failed.len()), (1, 0));
+    let copy = second.join(format!("{id}.txt"));
+    assert!(copy.exists() && original.exists());
+    assert!(!db.profile.root.join("folder-move.json").exists());
+    // The next move takes the copy along. Removal deletes it, and never the original.
+    let third = temp.path().join("third");
+    change(&db, &mut settings, third.to_str(), true).unwrap();
+    assert!(!copy.exists());
+    db.remove(&[id]).unwrap();
+    assert_eq!(fs::read_dir(&third).unwrap().count(), 0);
+    assert_eq!(fs::read(&original).unwrap(), b"mine");
+}
+#[test]
+fn a_book_added_from_the_old_folder_of_an_unfinished_move_keeps_its_file() {
+    for removed_first in [false, true] {
+        let (temp, db, _settings) = fixture();
+        fs::create_dir_all(db.library_dir()).unwrap();
+        let old = temp.path().join("old");
+        fs::create_dir(&old).unwrap();
+        let id = blake3::hash(b"mine").to_hex()[..32].to_string();
+        let original = old.join(format!("{id}.txt"));
+        fs::write(&original, "mine").unwrap();
+        unfinished(&db, &[&old], &db.library_dir(), &[]);
+        let copy = add(&db, &original).file_path;
+        if !removed_first {
+            resume(&db);
+            assert!(original.exists());
+        }
+        db.remove(&[id]).unwrap();
+        assert!(original.exists() && !Path::new(&copy).exists());
+    }
+}
+#[test]
+fn leaving_the_books_ends_the_say_of_an_earlier_move() {
+    let (temp, db, mut settings) = fixture();
+    let book = real_book(&db, "book");
+    let second = temp.path().join("second");
+    fs::create_dir(&second).unwrap();
+    let there = second.join(format!("{}.txt", book.id));
+    fs::write(&there, "book").unwrap();
+    change(&db, &mut settings, second.to_str(), true).unwrap();
+    // Another book did not make it, so the record is still there.
+    let first = Path::new(&book.file_path).parent().unwrap();
+    unfinished(&db, &[first], &second, &[&book.id]);
+    let third = temp.path().join("third");
+    change(&db, &mut settings, third.to_str(), false).unwrap();
+    db.remove(&[book.id]).unwrap();
+    assert!(Path::new(&book.file_path).exists() && there.exists());
+}
+#[test]
+fn copies_an_earlier_move_had_to_keep_also_survive_the_next_one() {
+    let (temp, db, mut settings) = fixture();
+    let book = real_book(&db, "book");
+    let second = temp.path().join("second");
+    fs::create_dir(&second).unwrap();
+    let there = second.join(format!("{}.txt", book.id));
+    fs::write(&there, "book").unwrap();
+    change(&db, &mut settings, second.to_str(), true).unwrap();
+    let first = Path::new(&book.file_path).parent().unwrap();
+    unfinished(&db, &[first], &second, &[&book.id]);
+    let third = temp.path().join("third");
+    let result = change(&db, &mut settings, third.to_str(), true).unwrap();
+    assert_eq!((result.moved, result.failed.len()), (1, 0));
+    assert!(!db.get(&book.id).unwrap().file_missing);
+    assert!(Path::new(&book.file_path).exists() && there.exists());
+}
+/// Books `both` and `only` stayed in the first folder when the library moved to the second. The
+/// user then chose a third one, left the books where they were, and added `both` again.
+fn left_behind() -> (
+    tempfile::TempDir,
+    Database,
+    LoadedSettings,
+    [BookRecord; 2],
+    [std::path::PathBuf; 2],
+) {
+    let (temp, db, mut settings) = fixture();
+    let first = db.library_dir();
+    let books = [real_book(&db, "both"), real_book(&db, "only")];
+    let second = temp.path().join("second");
+    let third = temp.path().join("third");
+    change(&db, &mut settings, second.to_str(), true).unwrap();
+    for book in &books {
+        fs::rename(db.get(&book.id).unwrap().file_path, &book.file_path).unwrap();
+        made(&db, &book.id, &[Path::new(&book.file_path)]);
+    }
+    unfinished(&db, &[&first], &second, &[]);
+    change(&db, &mut settings, third.to_str(), false).unwrap();
+    let again = real_book(&db, "both");
+    assert_eq!(Path::new(&again.file_path).parent().unwrap(), third);
+    (temp, db, settings, books, [second, third])
+}
+#[test]
+fn a_move_from_a_later_folder_leaves_what_the_user_left_in_an_earlier_one() {
+    let (temp, db, mut settings, [both, only], [_, third]) = left_behind();
+    let fourth = temp.path().join("fourth");
+    let result = change(&db, &mut settings, fourth.to_str(), true).unwrap();
+    assert_eq!((result.moved, result.failed.len()), (1, 1));
+    assert_eq!(result.failed[0].book_id, only.id);
+    assert_eq!(fs::read_dir(&third).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(&fourth).unwrap().count(), 1);
+    resume(&db);
+    for left in [&both, &only] {
+        assert!(Path::new(&left.file_path).exists());
+    }
+    assert!(!db.profile.root.join("folder-move.json").exists());
+    db.remove(&[both.id]).unwrap();
+    assert!(Path::new(&both.file_path).exists());
+}
+#[test]
+fn a_move_back_to_the_folder_of_an_unfinished_one_also_finishes_that() {
+    let (_temp, db, mut settings, [_, only], [second, _]) = left_behind();
+    let result = change(&db, &mut settings, second.to_str(), true).unwrap();
+    assert_eq!((result.moved, result.failed.len()), (2, 0));
+    assert_eq!(fs::read_dir(&second).unwrap().count(), 2);
+    assert!(!Path::new(&only.file_path).exists());
+    assert!(!db.profile.root.join("folder-move.json").exists());
+}
+#[test]
+fn a_failed_settings_write_keeps_the_record_of_a_move_the_user_left() {
+    let (temp, db, mut settings, _, _) = left_behind();
+    let record = db.profile.root.join("folder-move.json");
+    let read =
+        || -> serde_json::Value { serde_json::from_slice(&fs::read(&record).unwrap()).unwrap() };
+    let before = read();
+    library_folder::change_with_commit(
+        &db.profile,
+        &db,
+        &mut settings,
+        temp.path().join("fourth").to_str(),
+        true,
+        &db.profile.root.join("library"),
+        |_| Err(AppError::new(ErrorCode::IoError, "disk full")),
+    )
+    .unwrap_err();
+    let after = read();
+    assert_eq!(
+        (&after["from"], &after["to"]),
+        (&before["from"], &before["to"])
+    );
 }
