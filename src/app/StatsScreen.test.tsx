@@ -118,3 +118,18 @@ it('says when tracking is off and turns it on', async () => {
   await act(async () => useSettings.setState({ settings: before.settings, patch: before.patch }));
   expect(host.textContent).not.toContain('Reading stats are off');
 });
+
+it('gives the focus to the open book when it closes', async () => {
+  vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === 'stats_query' ? none : []) as never);
+  document.body.append(host);
+  const text = document.createElement('div');
+  text.dataset.readingSurface = '';
+  text.tabIndex = -1;
+  document.body.append(text);
+  await render();
+  await act(async () => root.render(null));
+  await act(async () => void (await new Promise((r) => setTimeout(r, 40))));
+  expect(document.activeElement).toBe(text);
+  text.remove();
+  host.remove();
+});

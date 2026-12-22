@@ -59,8 +59,29 @@ export function chapterPreviewDebouncer(
 /** #10: user copy for the failure (TXT_DECODE_FAILED, TXT_REGEX_INVALID, ...), never its message. */
 export const message = errorCopy;
 
-export async function prepareTxtPreferences(bookId: string, patch: TxtPrefsPatch) {
+async function setAndPrepare(bookId: string, patch: TxtPrefsPatch) {
+  const before = await invoke('txt_prefs_set', { bookId, patch: {} });
   const prefs = await invoke('txt_prefs_set', { bookId, patch });
-  const manifest = await invoke('txt_prepare', { bookId });
-  return { prefs: { ...prefs, detectedEncoding: manifest.detectedEncoding }, manifest };
+  try {
+    const manifest = await invoke('txt_prepare', { bookId });
+    return { prefs: { ...prefs, detectedEncoding: manifest.detectedEncoding }, manifest };
+  } catch (reason) {
+    // The book opens with what is saved: rules it cannot be prepared with must not stay.
+    const { encoding, chapterRegex, headingMaxChars, paragraphMode } = before;
+    await invoke('txt_prefs_set', {
+      bookId,
+      patch: { encoding, chapterRegex, headingMaxChars, paragraphMode },
+    }).catch((e: unknown) => console.warn('TXT preferences not restored', e));
+    throw reason;
+  }
+}
+let last: Promise<unknown> = Promise.resolve();
+/**
+ * Saves the preferences and prepares the book with them, both or neither. One at a time: a failure
+ * puts back what it found, which must not undo a change made meanwhile.
+ */
+export function prepareTxtPreferences(bookId: string, patch: TxtPrefsPatch) {
+  const result = last.then(() => setAndPrepare(bookId, patch));
+  last = result.catch(() => undefined);
+  return result;
 }

@@ -32,7 +32,9 @@ vi.mock('../features/reader/ReaderView', () => ({
   },
 }));
 vi.mock('./SettingsScreen', () => ({ SettingsScreen: () => <button>pane</button> }));
-vi.mock('./StatsScreen', () => ({ StatsScreen: () => <div>stats</div> }));
+vi.mock('./StatsScreen', () => ({
+  StatsScreen: ({ onBack }: { onBack(): void }) => <button onClick={onBack}>stats</button>,
+}));
 
 import MainApp from './MainApp';
 import { useLibrary } from '../state/libraryStore';
@@ -151,6 +153,19 @@ it('Settings gives the focus back to the button that opened it', async () => {
   (document.activeElement as HTMLElement).blur(); // the browser does, when the library turns inert
   await act(async () => void overlays.dismissTop());
   expect(document.activeElement).toBe(button('Settings'));
+});
+
+it('an empty library takes the focus when the statistics close', async () => {
+  const invoke = ipc.invoke.getMockImplementation()!;
+  ipc.invoke.mockImplementation(async (name: string, args: Record<string, unknown>) =>
+    name === 'library_list' ? [] : invoke(name, args),
+  );
+  await start();
+  await act(async () => button('Reading stats').click());
+  button('stats').focus();
+  await act(async () => button('stats').click());
+  await settle();
+  expect(document.activeElement).toBe(button('Add books'));
 });
 
 it('the library keeps its place while a book is open', async () => {

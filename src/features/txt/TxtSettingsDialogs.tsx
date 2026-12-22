@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import type { TxtBookPrefs, TxtPrefsPatch } from '@contract/types';
 import { invoke } from '../../ipc/commands';
 import { useSettings } from '../../state/settingsStore';
@@ -22,10 +23,17 @@ export function TxtSettingsDialogs({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const applying = useRef(false);
+  const closed = useRef(false);
   const defaults = useSettings((state) => state.settings.txt);
   const debouncer = useRef<ReturnType<typeof chapterPreviewDebouncer> | null>(null);
   const { bookId, mode } = target;
-  useEffect(() => returnFocus, []);
+  useEffect(() => {
+    closed.current = false;
+    return () => {
+      closed.current = true;
+      returnFocus();
+    };
+  }, []);
   useEffect(() => {
     let disposed = false;
     const debounce = chapterPreviewDebouncer(bookId, setPreview);
@@ -52,8 +60,15 @@ export function TxtSettingsDialogs({
     setBusy(true);
     setError('');
     void (onApply ? onApply(patch) : prepareTxtPreferences(bookId, patch))
-      .then(onClose)
-      .catch((reason: unknown) => setError(message(reason)))
+      // Closed while it ran: another dialog may be open by now, and there is no place for an error.
+      .then(() => {
+        if (!closed.current) onClose();
+      })
+      .catch((reason: unknown) => {
+        if (!closed.current) return setError(message(reason));
+        const what = mode === 'encoding' ? 'text encoding' : 'chapter detection';
+        toast.error(`The ${what} was not changed`, { description: message(reason) });
+      })
       .finally(() => {
         applying.current = false;
         setBusy(false);

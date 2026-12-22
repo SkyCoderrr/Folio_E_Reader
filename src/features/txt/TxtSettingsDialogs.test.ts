@@ -60,26 +60,50 @@ it('discards responses from an older preview and reports current errors', async 
   preview.cancel();
 });
 
-it('persists an encoding or null chapter overrides before preparing again', async () => {
-  vi.mocked(invoke)
-    .mockResolvedValueOnce({ encoding: 'gb18030' })
-    .mockResolvedValueOnce({ detectedEncoding: 'gb18030' });
-  await prepareTxtPreferences('book', { encoding: 'gb18030' });
-  expect(invoke).toHaveBeenNthCalledWith(1, 'txt_prefs_set', {
-    bookId: 'book',
-    patch: { encoding: 'gb18030' },
-  });
-  expect(invoke).toHaveBeenNthCalledWith(2, 'txt_prepare', { bookId: 'book' });
-  vi.mocked(invoke).mockResolvedValueOnce({}).mockResolvedValueOnce({});
+const before = { encoding: 'gb18030', detectedEncoding: 'gb18030', ...chapterDefaults };
+/** A backend that keeps the preferences; `prepare` decides whether a book can be prepared with them. */
+function backend(prepare: (prefs: typeof before) => Promise<unknown>) {
+  const db = { prefs: { ...before } };
+  vi.mocked(invoke).mockImplementation((async (cmd: string, args: { patch?: object }) => {
+    if (cmd !== 'txt_prefs_set') return prepare(db.prefs);
+    db.prefs = { ...db.prefs, ...args.patch };
+    return { ...db.prefs };
+  }) as never);
+  return db;
+}
+const calls = () =>
+  vi.mocked(invoke).mock.calls.map(([cmd, args]) => [cmd, (args as { patch?: object }).patch]);
+
+it('saves an encoding or null chapter overrides before preparing again', async () => {
+  const db = backend(async () => ({ detectedEncoding: 'big5' }));
+  const result = await prepareTxtPreferences('book', { encoding: 'big5' });
+  expect(result.prefs).toMatchObject({ encoding: 'big5', detectedEncoding: 'big5' });
   await prepareTxtPreferences('book', chapterDefaults);
-  expect(invoke).toHaveBeenNthCalledWith(3, 'txt_prefs_set', {
-    bookId: 'book',
-    patch: {
-      chapterRegex: null,
-      headingMaxChars: null,
-      paragraphMode: null,
-    },
+  expect(calls()).toEqual([
+    ['txt_prefs_set', {}],
+    ['txt_prefs_set', { encoding: 'big5' }],
+    ['txt_prepare', undefined],
+    ['txt_prefs_set', {}],
+    ['txt_prefs_set', chapterDefaults],
+    ['txt_prepare', undefined],
+  ]);
+  expect(db.prefs.encoding).toBe('big5');
+});
+
+it('puts the old preferences back when the book cannot be prepared with the new ones', async () => {
+  const failure = { code: 'TXT_DECODE_FAILED', message: 'NUL bytes' };
+  const db = backend(async ({ encoding }) => {
+    if (encoding === 'auto') throw failure;
+    return { detectedEncoding: encoding };
   });
+  const failed = prepareTxtPreferences('book', { encoding: 'auto' });
+  // Asked for while the first still runs: what that one puts back must not undo it.
+  const next = prepareTxtPreferences('book', { encoding: 'big5' });
+  await expect(failed).rejects.toBe(failure);
+  await next;
+  expect(db.prefs).toEqual({ ...before, encoding: 'big5' });
+  await expect(prepareTxtPreferences('book', { encoding: 'auto' })).rejects.toBe(failure);
+  expect(db.prefs).toEqual({ ...before, encoding: 'big5' });
 });
 
 it('keeps the last valid chapter preview visible during edits and invalid regex errors', async () => {

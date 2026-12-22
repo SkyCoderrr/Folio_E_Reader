@@ -1540,12 +1540,13 @@ it('one transition queue: a layout swap waits for a running TXT re-split, then r
   const initial = txtExample.result;
   let release!: () => void;
   let prepared = 0;
-  mocks.invoke.mockImplementation(async (command: string) => {
+  mocks.invoke.mockImplementation(async (command: string, args: { patch?: object }) => {
     if (command === 'settings_get') return structuredClone(disk);
       if (command === 'book_open') return openExample.result;
     if (command === 'position_get') return mocks.current;
     if (command === 'txt_prepare') return initial;
     if (command === 'txt_prefs_set') {
+      if (!Object.keys(args.patch!).length) return { encoding: 'auto' }; // only reads them
       prepared++;
       await new Promise<void>((resolve) => (release = resolve));
       return { encoding: 'gb18030' };

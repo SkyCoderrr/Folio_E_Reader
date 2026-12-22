@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { toast } from 'sonner';
 import type { TxtBookPrefs } from '@contract/types';
 import { invoke } from '../../ipc/commands';
 import { ChapterDetectionDialog, type ChapterDetectionDialogProps } from './ChapterDetectionDialog';
@@ -11,6 +12,7 @@ vi.mock('../../ipc/commands', async (original) => ({
   ...(await original<typeof import('../../ipc/commands')>()),
   invoke: vi.fn(),
 }));
+vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let host: HTMLDivElement;
@@ -55,16 +57,23 @@ it('shows the chapter count, and how much of it is listed', () => {
 });
 
 it('renders the last valid count and headings alongside a regex error and where it is', () => {
-  show();
+  const onApply = vi.fn();
+  show({ onApply });
   act(() => setValue(ta(), '['));
+  btn('Apply').focus();
   const detail = 'Unclosed bracket';
-  show({ preview: { ...base.preview, state: 'error', invalid: true, error: 'Invalid regex', detail } });
+  show({ onApply, preview: { ...base.preview, state: 'error', invalid: true, error: 'Invalid regex', detail } });
   expect(document.querySelector('[role=alert]')?.textContent).toBe('Invalid regexUnclosed bracket');
   expect(document.body.textContent).toContain('128 chapters');
   expect(document.querySelector('[aria-label="Detected chapters"]')?.textContent).toContain(
     base.preview.first20![0],
   );
-  expect(btn('Apply').disabled).toBe(true);
+  // Off, but still able to hold the focus: a disabled button would drop it to <body>.
+  expect(btn('Apply').getAttribute('aria-disabled')).toBe('true');
+  expect(btn('Apply').disabled).toBe(false);
+  act(() => btn('Apply').click());
+  expect(onApply).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(ta());
 });
 
 it('hides the regex error until the user edits', () => {
@@ -105,7 +114,10 @@ it('Reset to default changes the draft and its preview only', () => {
   const none = { chapterRegex: null, headingMaxChars: null, paragraphMode: null };
   show({ onApply, onPreview, onClose, value: { ...none, chapterRegex: '^卷.$' } });
   expect(ta().value).toBe('^卷.$');
+  btn('Reset to default').focus();
   act(() => btn('Reset to default').click());
+  expect(btn('Reset to default').disabled).toBe(true);
+  expect(document.activeElement).toBe(ta());
   expect(ta().value).toBe(base.defaults.chapterRegex);
   expect(onPreview).toHaveBeenCalledWith(none);
   expect(onApply).not.toHaveBeenCalled();
@@ -177,4 +189,75 @@ it('opens chapter detection with what the current rules find, and keeps it open 
   expect(document.querySelector('[role=alert]')?.textContent).toContain('could not be read or written');
   expect(btn('Apply').disabled).toBe(false);
   expect(onClose).not.toHaveBeenCalled();
+});
+
+const dialog = (mode: 'encoding' | 'chapters', props: object) =>
+  act(async () =>
+    root.render(<TxtSettingsDialogs target={{ bookId: 'b', mode }} onClose={() => {}} {...props} />),
+  );
+/** An apply that stays under way until it is told how it ends. */
+function pending() {
+  let end!: { resolve(): void; reject(e: unknown): void };
+  const promise = new Promise<void>((resolve, reject) => (end = { resolve, reject }));
+  return { onApply: vi.fn(() => promise), end: (how: () => void) => act(async () => how()), get: () => end };
+}
+
+it('after a failed apply the encoding the book had can be applied again', async () => {
+  backend({ ...saved, encoding: 'gb18030' });
+  const onApply = vi.fn(async () => Promise.reject({ code: 'TXT_DECODE_FAILED', message: 'raw' }));
+  await dialog('encoding', { onApply });
+  const [auto, own] = [radios()[0]!, radios().find((r) => r.checked)!];
+  act(() => auto.click());
+  await act(async () => btn('Apply').click());
+  expect(document.querySelector('[role=alert]')?.textContent).toContain('choose its text encoding');
+  act(() => own.click());
+  expect(btn('Apply').disabled).toBe(false);
+  onApply.mockResolvedValueOnce(undefined as never);
+  await act(async () => btn('Apply').click());
+  expect(onApply).toHaveBeenLastCalledWith({ encoding: 'gb18030' });
+});
+
+it.each(['encoding', 'chapters'] as const)('%s: Apply keeps the focus and works once while it runs', async (mode) => {
+  backend(saved);
+  const run = pending();
+  await dialog(mode, { onApply: run.onApply });
+  if (mode === 'encoding') act(() => radios()[5]!.click());
+  btn('Apply').focus();
+  await act(async () => btn('Apply').click());
+  const apply = btn('Applying…');
+  expect(document.activeElement).toBe(apply);
+  expect(apply.disabled).toBe(false);
+  expect(apply.getAttribute('aria-disabled')).toBe('true');
+  await act(async () => apply.click());
+  expect(run.onApply).toHaveBeenCalledOnce();
+  await run.end(() => run.get().resolve());
+});
+
+it('an apply that ends after its dialog was closed leaves the next dialog alone', async () => {
+  backend(saved);
+  const onClose = vi.fn();
+  for (const fails of [false, true]) {
+    const run = pending();
+    await dialog('chapters', { onApply: run.onApply, onClose });
+    await act(async () => btn('Apply').click());
+    await act(async () => root.render(null));
+    await run.end(() => (fails ? run.get().reject({ code: 'IO_ERROR', message: 'raw' }) : run.get().resolve()));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(fails ? 1 : 0);
+  }
+  expect(toast.error).toHaveBeenCalledWith('The chapter detection was not changed', {
+    description: expect.stringContaining('could not be read or written'),
+  });
+});
+
+it('gives the focus to the text or the list when it closes', async () => {
+  backend(saved);
+  const list = document.createElement('div');
+  list.setAttribute('role', 'listbox');
+  list.tabIndex = 0;
+  document.body.append(list);
+  await dialog('encoding', {});
+  await act(async () => root.render(null));
+  await settle();
+  expect(document.activeElement).toBe(list);
 });

@@ -1,6 +1,7 @@
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { TxtParagraphMode, TxtPreviewSplitResult } from '@contract/types';
 import { Button, Dialog, NumberField, Segmented } from '../../ui/kit';
+import { ApplyButton } from './ApplyButton';
 import styles from './txt.module.css';
 
 export interface ChapterDetectionValue {
@@ -56,6 +57,7 @@ export function ChapterDetectionDialog({
   /** What the user changed; null until then, so the book's rules show as they arrive. */
   const [edited, setEdited] = useState<ChapterDetectionDefaults | null>(null);
   const errorId = useId();
+  const pattern = useRef<HTMLTextAreaElement>(null);
   const draft: ChapterDetectionDefaults = edited ?? {
     chapterRegex: value?.chapterRegex ?? defaults.chapterRegex,
     headingMaxChars: value?.headingMaxChars ?? defaults.headingMaxChars,
@@ -77,7 +79,7 @@ export function ChapterDetectionDialog({
   const invalid = edited !== null && preview.state === 'error' && !!preview.invalid;
   // Not while the preview runs: committing a field on the way to Apply starts one, and a button that
   // goes grey under the pointer swallows the click. Applying checks the pattern again anyway.
-  const canApply = !!value && !busy && draft.chapterRegex.trim() !== '' && !invalid;
+  const canApply = !!value && draft.chapterRegex.trim() !== '';
   const atDefaults =
     draft.chapterRegex === defaults.chapterRegex &&
     draft.headingMaxChars === defaults.headingMaxChars &&
@@ -97,14 +99,20 @@ export function ChapterDetectionDialog({
             variant="ghost"
             className={styles.reset}
             disabled={!value || busy || atDefaults}
-            onClick={() => edit(defaults)}
+            onClick={() => {
+              edit(defaults);
+              pattern.current?.focus(); // the button goes grey, and would drop the focus
+            }}
           >
             Reset to default
           </Button>
           <Button onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={!canApply} onClick={() => onApply(build(draft))}>
-            {busy ? 'Applying…' : 'Apply'}
-          </Button>
+          <ApplyButton
+            busy={busy}
+            disabled={!canApply}
+            blocked={invalid}
+            onClick={() => (invalid ? pattern.current?.focus() : onApply(build(draft)))}
+          />
         </>
       }
     >
@@ -114,6 +122,7 @@ export function ChapterDetectionDialog({
             <label className={styles.field}>
               <span className={styles.label}>Chapter heading pattern (regular expression)</span>
               <textarea
+                ref={pattern}
                 className={styles.regex}
                 aria-label="Chapter heading pattern"
                 aria-invalid={invalid}

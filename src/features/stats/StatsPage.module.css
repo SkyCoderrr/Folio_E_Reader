@@ -8,13 +8,17 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  outline: none; /* focused by the screen itself, never by Tab */
   scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
   container: stats / inline-size;
   color: var(--text-1);
   font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
+}
+/* Focused by the screen itself, never by Tab. The class alone loses to the global :focus-visible,
+   which starts to match with the first key. */
+.page:focus-visible {
+  outline: none;
 }
 /* Figures and table stay close enough to read across on a very wide window. */
 .content {
