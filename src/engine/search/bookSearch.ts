@@ -241,7 +241,7 @@ export class BookSearcher {
     );
     // Renderers re-anchor to the snippet nearest to the offset. In repeated text ("哈哈哈哈…") that
     // can be a neighbour; the offset alone is exact, because this is the same file.
-    const snippet = makeSnippet(raw.slice(start, start + SNIPPET_CHARS * 2));
+    const snippet = makeSnippet(raw.slice(start, Math.min(start + SNIPPET_CHARS * 2, limit)));
     const exact = findNearestSnippet(raw, snippet, start) === start;
     const key = classifyToc(spans, {
       sectionIndex: section,

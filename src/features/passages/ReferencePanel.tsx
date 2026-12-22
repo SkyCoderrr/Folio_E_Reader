@@ -171,6 +171,14 @@ function Card({
   const body = useRef<HTMLDivElement>(null);
   const reading = useSettings((s) => s.effectiveStyle);
   useFocusReturn(card, focusHome);
+  // A mention deep in a long paragraph: that line is what was kept, so the card opens at it.
+  useLayoutEffect(() => {
+    const el = body.current;
+    const mark = el?.querySelector('mark');
+    if (!el || !mark) return;
+    const below = mark.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
+    if (below > el.clientHeight) el.scrollTop = below - el.clientHeight / 2;
+  }, []);
   useLayoutEffect(() => {
     if (takesFocus) body.current?.focus();
   }, [takesFocus]);

@@ -166,3 +166,16 @@ it('searches the same words in the new text when the book is split again', async
   await done();
   expect(controller!.getState()).toMatchObject({ query: 'fox', count: 1 });
 });
+
+it('changes between the whole book and what comes before a place, with the words kept', async () => {
+  await find('fox');
+  expect(controller!.getState()).toMatchObject({ count: 3 });
+  expect(controller!.getState().earlier).toBeUndefined();
+  search.searchEarlier('fox', { sectionIndex: 0, charOffset: 12 });
+  await done();
+  expect(controller!.getState()).toMatchObject({ query: 'fox', count: 1 });
+  expect(controller!.getState().earlier).toBeDefined();
+  search.setScope('book');
+  await done();
+  expect(controller!.getState()).toMatchObject({ query: 'fox', count: 3 });
+});

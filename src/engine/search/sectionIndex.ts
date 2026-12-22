@@ -9,6 +9,7 @@ import {
   sectionString,
   type SectionText,
 } from '../renderers/flow/sectionText';
+import { noteLinkKind } from '../../features/reader-parts/footnotes';
 import { BLOCK_BREAK, charWidth, FoldBuilder, hiddenBreaks, type Folded } from './fold';
 
 export const BLOCKS = new Set(
@@ -36,6 +37,8 @@ interface Run {
   start: number;
   end: number;
   gap: 'block' | 'line' | null;
+  /** The number of a note: found by a search, but no part of a quotation. */
+  note?: boolean;
 }
 
 export interface SectionIndex {
@@ -98,6 +101,7 @@ function readingRuns(doc: Document, text: SectionText): Run[] {
   let gap: Run['gap'] = null;
   const root = doc.body ?? doc.documentElement;
   let skipping: Node | null = null;
+  let marker: Node | null = null;
   // Iterative: a broken book can nest deeper than the call stack allows.
   for (let n: Node | null = root; n && node < text.nodes.length;) {
     if (n.nodeType === ELEMENT) {
@@ -105,18 +109,20 @@ function readingRuns(doc: Document, text: SectionText): Run[] {
       if (BLOCKS.has(el.localName)) gap = 'block';
       else if (el.localName === 'br') gap ??= 'line';
       if (!skipping && (UNREAD.has(el.localName) || el.hasAttribute('hidden'))) skipping = el;
+      if (el.localName === 'a' && noteLinkKind(el)) marker = el;
     } else if (n.nodeType === TEXT && n === text.nodes[node]) {
       const start = text.starts[node]!;
       const length = text.lengths[node]!;
       node++;
       if (!skipping) {
-        runs.push({ start, end: start + length, gap });
+        runs.push({ start, end: start + length, gap, ...(marker ? { note: true } : {}) });
         gap = null;
       }
     }
     let next: Node | null = n.firstChild;
     while (!next && n) {
       if (n === skipping) skipping = null;
+      if (n === marker) marker = null;
       if (n.nodeType === ELEMENT && BLOCKS.has((n as Element).localName)) gap = 'block';
       if (n === root) break;
       next = n.nextSibling;
@@ -142,11 +148,17 @@ export function* matchesIn(index: SectionIndex, query: string): Generator<RawMat
 
 const HIDDEN_CHARS = /[\u00ad\u200b\u2060\ufeff]/g;
 /** Reading text of the raw range [from, to), white space collapsed. */
-function readingText(index: Pick<SectionIndex, 'raw' | 'runs'>, from: number, to: number): string {
+function readingText(
+  index: Pick<SectionIndex, 'raw' | 'runs'>,
+  from: number,
+  to: number,
+  quoted = false,
+): string {
   let out = '';
   for (let i = firstRun(index.runs, from); i < index.runs.length; i++) {
     const r = index.runs[i]!;
     if (r.start >= to) break;
+    if (quoted && r.note) continue;
     if (r.gap && r.start > from) out += ' ';
     out += hiddenBreaks(index.raw.slice(Math.max(from, r.start), Math.min(to, r.end)));
   }
@@ -231,16 +243,16 @@ export function excerptOf(index: SectionIndex, m: RawMatch, limit = Infinity): E
   };
 }
 
-/** The whole paragraph around a match, cut off at `limit`. */
+/** The whole paragraph around a match, as a quotation of it, cut off at `limit`. */
 export function paragraphOf(index: SectionIndex, m: RawMatch, limit = Infinity): Excerpt {
   const end = m.start + m.length;
   const [from, stop] = blockAround(index, m);
   const to = Math.max(end, Math.min(stop, limit));
-  const goesOn = readingText(index, to, stop).trim() !== '';
-  const after = readingText(index, end, to).trimEnd();
+  const goesOn = readingText(index, to, stop, true).trim() !== '';
+  const after = readingText(index, end, to, true).trimEnd();
   return {
-    before: readingText(index, from, m.start).trimStart(),
-    match: readingText(index, m.start, end),
+    before: readingText(index, from, m.start, true).trimStart(),
+    match: readingText(index, m.start, end, true),
     after: goesOn ? `${after}…` : after,
   };
 }
