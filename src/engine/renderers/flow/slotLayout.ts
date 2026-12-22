@@ -1,7 +1,8 @@
 /**
  * Pure vertical layout model of the flow track: [padTop][slot 0][slot 1]…[slot n-1][padBottom].
- * Slot i = separator (i > 0) + section content. All heights are integer CSS px so the model
- * matches the DOM exactly (the DOM slots get these heights as explicit `height: Npx`).
+ * Slot i = separator (i > 0, unless it continues a chapter) + section content. All heights are
+ * integer CSS px so the model matches the DOM exactly (the DOM slots get these heights as explicit
+ * `height: Npx`).
  */
 
 export interface SlotGeometry {
@@ -24,7 +25,13 @@ export class SlotLayout {
   #dirtyFrom = 0;
   #geo: SlotGeometry;
 
-  constructor(count: number, geometry: SlotGeometry, initialContentPx = 0) {
+  /** `continued[i]`: section i goes on with the chapter before it, so no separator divides them. */
+  constructor(
+    count: number,
+    geometry: SlotGeometry,
+    initialContentPx = 0,
+    readonly continued: ReadonlyArray<boolean | undefined> = [],
+  ) {
     this.count = Math.max(0, Math.floor(count));
     this.#content = new Float64Array(this.count).fill(Math.max(0, Math.round(initialContentPx)));
     this.#measured = new Uint8Array(this.count);
@@ -47,7 +54,7 @@ export class SlotLayout {
   }
 
   separatorOf(i: number): number {
-    return i > 0 ? this.#geo.separatorPx : 0;
+    return i > 0 && !this.continued[i] ? this.#geo.separatorPx : 0;
   }
 
   contentHeight(i: number): number {

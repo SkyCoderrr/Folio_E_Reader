@@ -34,14 +34,17 @@ pub async fn txt_prepare(app: tauri::AppHandle, book_id: String) -> Result<TxtMa
             .with_books(std::slice::from_ref(&book_id), || {
                 let manifest = state.library.db.txt_prepare(&book_id, &settings)?;
                 state.library.db.drop_old_txt_caches(&manifest);
-                for section in &manifest.sections {
-                    state
-                        .library
-                        .db
-                        .managed_path(std::path::Path::new(&section.path))?;
+                // The pages of a book share one directory. Checking and allowing it once keeps
+                // opening a book of thousands of chapters quick.
+                if let Some(dir) = manifest
+                    .sections
+                    .first()
+                    .and_then(|s| std::path::Path::new(&s.path).parent())
+                {
+                    state.library.db.managed_path(dir)?;
                     handle
                         .asset_protocol_scope()
-                        .allow_file(&section.path)
+                        .allow_directory(dir, false)
                         .map_err(crate::storage::io_error)?;
                 }
                 Ok(manifest)

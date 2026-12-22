@@ -10,9 +10,12 @@ const COPY: Record<ErrorCode, string> = {
   INTERNAL: 'Something went wrong. Please try again.',
   NOT_IMPLEMENTED: 'This is not available in this version.',
   IPC_ERROR: 'The app did not respond. Please try again.',
-  IO_ERROR: 'A file could not be read or written.',
-  DB_ERROR: 'Your library could not be updated. Please try again.',
-  DB_VERSION_UNSUPPORTED: 'This library was created by a newer version of the app.',
+  IO_ERROR: 
+    'A file could not be read or written. Check that the drive is connected and not full, then try again.',
+  DB_ERROR: 
+    'Folio could not use its library data. Try again; if it keeps happening, restart Folio.',
+  DB_VERSION_UNSUPPORTED: 
+    'This library was created by a newer version of Folio. Update Folio to use it.',
   WINDOW_OP_FAILED: 'The window could not be changed.',
   SETTINGS_INVALID: 'That setting could not be saved.',
   SETTINGS_MANAGED_KEY: 'That setting is managed elsewhere.',
@@ -22,8 +25,10 @@ const COPY: Record<ErrorCode, string> = {
   BOOK_FIXED_LAYOUT: "Fixed-layout books aren't supported yet",
   EPUB_INVALID: 'This book could not be read. The file may be damaged.',
   IMPORT_EMPTY_FILE: 'The file is empty.',
-  LIBRARY_FOLDER_INVALID: 'The library folder is not available.',
-  TXT_DECODE_FAILED: 'The text could not be read with this encoding.',
+  LIBRARY_FOLDER_INVALID: 
+    'The library folder is not available. Reconnect its drive, or choose another folder in Settings.',
+  TXT_DECODE_FAILED: 
+    "This doesn't look like a text file. If it is one, choose its text encoding.",
   TXT_REGEX_INVALID: 'The chapter pattern is not valid.',
   BOOKMARK_NOT_FOUND: 'That bookmark no longer exists.',
   SHORTCUT_INVALID: 'That shortcut cannot be used.',
@@ -38,6 +43,12 @@ export function errorCopy(reason: unknown): string {
   return isAppError(reason) ? COPY[reason.code] : GENERIC_ERROR;
 }
 
+/** Where a chapter pattern breaks, in the words of the pattern compiler (it has no copy of its own). */
+export function regexProblem(reason: unknown): string | null {
+  if (!isAppError(reason) || reason.code !== 'TXT_REGEX_INVALID') return null;
+  const { message } = (reason.details ?? {}) as { message?: unknown };
+  return typeof message === 'string' && message.trim() ? message.trim() : null;
+}
 
 /** Startup and Settings share the contract's recovery path, without backend log messages. */
 export function bossKeyFailureCopy(chord: string, reason: unknown): string {

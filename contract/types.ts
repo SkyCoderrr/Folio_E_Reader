@@ -645,12 +645,16 @@ export type TxtEncoding =
   | 'big5'
   | 'shift_jis'
   | 'euc-kr'
-  | 'windows-1252';
+  | 'windows-1252'
+  | 'euc-jp'
+  | 'windows-1251'
+  | 'koi8-r'
+  | 'windows-1250';
 
 export interface TxtBookPrefs {
   /** 'auto' = detect. */
   encoding: TxtEncoding;
-  /** Result of the last detection, never 'auto'. null until the first txt_prepare. */
+  /** What Auto picks for this file, also while another encoding is forced; never 'auto'. null until the first txt_prepare. */
   detectedEncoding: TxtEncoding | null;
   /** null = use settings txt.chapterRegex. */
   chapterRegex: string | null;
@@ -672,13 +676,19 @@ export interface TxtSection {
   /** Global UTF-16 code-unit offset of the section start in the decoded text. */
   startChar: number;
   chars: number;
+  /**
+   * Present and true on a further piece of a chapter too long for one document. It has the title
+   * of its chapter but no heading in its page, and no entry in the contents.
+   */
+  continued?: boolean;
 }
 export interface TxtManifest {
   bookId: BookId;
   /** Encoding actually used, never 'auto'. */
   encoding: TxtEncoding;
+  /** What Auto picks for this file; equals encoding unless an encoding is forced. */
   detectedEncoding: TxtEncoding;
-  /** "zh-Hans" | "zh-Hant" | other BCP 47. */
+  /** "zh-Hans" | "zh-Hant" | "ja" | "ko" | "ru" | "en" | "und". */
   lang: string;
   totalChars: number;
   sections: TxtSection[];

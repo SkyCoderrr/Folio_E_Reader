@@ -23,7 +23,7 @@ Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v3, from PRD §9.3, with
 | `TxtBookPrefs.encoding` | `book_prefs.txt_encoding`, null → `"auto"` |
 | `TxtBookPrefs.detectedEncoding, chapterRegex, headingMaxChars, paragraphMode` | `book_prefs.txt_detected_enc, txt_chapter_regex, txt_heading_max, txt_paragraph_mode` |
 
-`books.meta_json` is Rust-internal and is not exposed in v1. Keys: `publisher`, `description`, `identifiers` (string[]), `series`, `seriesIndex`, and `restrictions: {drm:boolean,fixedLayout:boolean}` (set at import, revalidated as needed on open; DRM takes precedence). Unknown keys are ignored.
+`books.meta_json` is Rust-internal and is not exposed in v1. Keys: `publisher`, `description`, `identifiers` (string[]), `series`, `seriesIndex`, and `restrictions: {drm:boolean,fixedLayout:boolean}` (set at import, revalidated as needed on open; DRM takes precedence). `txtBasis: {params,encoding,originals?}` names the TXT preparation (`paramsHash` and the encoding used) that the saved position and bookmarks belong to; its optional `originals` keeps places as they were before the encoding changed, by bookmark id or `position`. Unknown keys are ignored.
 
 ## Rules
 
@@ -49,6 +49,8 @@ Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v3, from PRD §9.3, with
 | 1 | 0.2.0 | Initial, pre-implementation schema (PRD §9.3) with CHECKs, STRICT tables, explicit non-null keys, object JSON and non-reused bookmark ids. |
 
 | 2 | 0.6.0 | Add chapter_read and ordering index; preserve all existing rows. |
+| 3 | 0.9.0 | Add epub_section_chars. |
+| 4 | 0.10.0 | Rebuild book_prefs with all its rows: its encoding CHECKs also allow euc-jp, windows-1251, koi8-r and windows-1250. |
 
 ## Read chapters
 

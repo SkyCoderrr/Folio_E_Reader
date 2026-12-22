@@ -1,156 +1,161 @@
 .screen {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  height: 100vh; /* its parent has no height: with 100% the title bar scrolled away */
   background: var(--surface-0);
 }
 .page {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: var(--space-5) var(--space-6) var(--space-7);
-  background: var(--surface-0);
-  color: var(--text-1);
-  font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
+  scrollbar-gutter: stable;
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  container: stats / inline-size;
+  color: var(--text-1);
+  font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
 }
-.title {
+/* Focused by the screen itself, never by Tab. The class alone loses to the global :focus-visible,
+   which starts to match with the first key. */
+.page:focus-visible {
+  outline: none;
+}
+/* Figures and table stay close enough to read across on a very wide window. */
+.content {
+  box-sizing: border-box;
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: 1120px;
+  margin: 0 auto;
+  padding: var(--space-6) var(--space-6) var(--space-7);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+.titleBarText {
+  margin: 0;
+  font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tiles {
+  display: grid;
+  grid-auto-flow: column;
+  justify-content: space-between;
+  gap: var(--space-5);
+  margin: 0;
+}
+.tileLabel {
+  margin-bottom: var(--space-1);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.tileValue {
   margin: 0;
   font-family: var(--font-display);
   font-size: var(--fs-title);
   line-height: var(--lh-title);
   letter-spacing: var(--tracking-title);
   font-weight: var(--fw-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.unit {
+  color: var(--text-2);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-regular);
+  letter-spacing: 0;
+  white-space: pre;
+}
+
+.head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-4);
+  margin-bottom: var(--space-3);
 }
 .h2 {
-  margin: 0 0 var(--space-3);
+  margin: 0;
   font-size: var(--fs-subtitle);
   line-height: var(--lh-subtitle);
   letter-spacing: var(--tracking-subtitle);
   font-weight: var(--fw-strong);
 }
-.tiles {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--space-3);
-}
-.tile {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-4);
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-.tileValue {
-  font-size: var(--fs-title);
-  line-height: var(--lh-title);
-  letter-spacing: var(--tracking-title);
-  font-weight: var(--fw-strong);
-  font-variant-numeric: tabular-nums;
-}
-.tileLabel {
+.headNote {
   color: var(--text-2);
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
 }
-.chart {
+
+.notice {
   display: flex;
-  align-items: stretch;
-  gap: 3px;
-  height: 160px;
-  padding: var(--space-3);
-  background: var(--surface-1);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-}
-.col {
-  flex: 1 1 0;
-  min-width: 0;
-  display: flex;
-  align-items: flex-end;
-}
-.bar,
-.barToday {
-  width: 100%;
-  min-height: 2px;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
-  background: var(--accent-tint);
-  border-top: 2px solid var(--accent);
-}
-.barToday {
-  background: var(--accent);
-}
-.col:hover .bar {
-  background: var(--accent);
-}
-.axis {
-  display: flex;
+  align-items: center;
   justify-content: space-between;
-  margin-top: var(--space-1);
-  color: var(--text-3);
-  font-size: var(--fs-caption);
-  line-height: var(--lh-caption);
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
 }
-.table {
-  width: 100%;
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-.table th {
-  text-align: left;
-  padding: var(--space-2) var(--space-3);
+.notice > p {
+  margin: 0;
   color: var(--text-2);
-  font-size: var(--fs-caption);
-  font-weight: var(--fw-regular);
-  border-bottom: 1px solid var(--border-strong);
 }
-.table td {
-  padding: var(--space-3);
-  border-bottom: 1px solid var(--border);
-}
-.table tbody tr {
-  cursor: default;
-  transition: background var(--dur-hover) var(--ease-out);
-}
-.table tbody tr:hover {
-  background: var(--hover-tint);
-}
-.done,
-.table tbody tr.done:hover {
-  background: var(--accent-tint);
-}
-.link {
-  all: unset;
-  cursor: default;
+.notice strong {
+  display: block;
+  color: var(--text-1);
   font-weight: var(--fw-strong);
 }
-.link:focus-visible {
-  outline: var(--focus-ring) solid var(--accent);
-  outline-offset: var(--focus-offset);
-}
-.empty {
-  margin: var(--space-7) auto;
-  text-align: center;
+
+/* Loading, empty and error: one calm message a little above the middle. */
+.message {
+  margin: auto;
+  padding-bottom: 12vh;
   max-width: 360px;
+  text-align: center;
 }
-.emptyTitle {
+.messageTitle {
   margin: 0 0 var(--space-2);
   font-size: var(--fs-subtitle);
   line-height: var(--lh-subtitle);
   font-weight: var(--fw-strong);
 }
-.emptyHint {
+.messageHint {
   margin: 0;
   color: var(--text-2);
 }
-
-.titleBarText {
+.messageHint + button {
+  margin-top: var(--space-5);
+}
+/* The stats usually arrive at once; only a wait worth mentioning is mentioned. */
+.loading {
   margin: 0;
-  font: inherit;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: var(--text-2);
+  animation: loading var(--dur-hover) var(--ease-out) 400ms both;
+}
+@keyframes loading {
+  from {
+    opacity: 0;
+  }
+}
+
+@container stats (max-width: 960px) {
+  .tiles {
+    grid-auto-flow: row;
+    grid-template-columns: repeat(3, 1fr);
+    justify-content: stretch;
+  }
+}
+@container stats (max-width: 640px) {
+  .content {
+    padding: var(--space-5) var(--space-4) var(--space-6);
+  }
+}
+@container stats (max-width: 440px) {
+  .tiles {
+    grid-template-columns: repeat(2, 1fr);
+  }
 }

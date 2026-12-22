@@ -26,6 +26,8 @@ export interface Section {
   linear: boolean;
   /** Size used for progress and height estimation: bytes (EPUB) or UTF-16 chars (TXT). ≥ 0. */
   size: number;
+  /** true = goes on with the chapter of the section before it (TXT), so nothing may divide them. */
+  continued?: boolean;
   /**
    * URL the section iframe navigates to. MUST be same-origin with the app (a `blob:` URL), because
    * renderers inject styles and read layout through `iframe.contentDocument`. An `asset:` /

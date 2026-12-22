@@ -8,7 +8,7 @@ fn text_title_preserves_incidental_author_word_and_unicode_byte_offsets() {
     let b = add(&db, &path);
     assert_eq!(b.title, "作者的自我修养");
     assert_eq!(b.author.as_deref(), Some("王小明"));
-    let path = temp.path().join("İstanbul by Writer.txt");
+    let path = temp.path().join("İstanbul by Orhan Pamuk.txt");
     let text = format!("作者：张三\n{}", "中".repeat(2000));
     fs::write(&path, text).unwrap();
     let b = add(&db, &path);

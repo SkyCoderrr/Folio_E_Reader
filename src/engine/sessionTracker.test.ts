@@ -150,3 +150,76 @@ it('reports one error per stats-save failure streak and retries retained data', 
   expect(report).toHaveBeenCalledTimes(2);
   expect(save.mock.calls[0]).toEqual(save.mock.calls[1]);
 });
+
+describe('text that passes too fast to be read', () => {
+  const screen = 1400; // characters on a full screen of English
+  const turn = screen * 1.5;
+  const total = async (t: SessionTracker, save: ReturnType<typeof setup>['save']) => {
+    await t.flush();
+    return save.mock.calls.reduce((n, [s]) => n + s.charsRead, 0);
+  };
+  /** Scrolls on without a rest for `seconds`; the renderer reports the place once a second. */
+  const scroll = (s: ReturnType<typeof setup>, from: number, perSecond: number, seconds: number) => {
+    for (let i = 1; i <= seconds; i++) {
+      s.tracker.activity();
+      s.advance(1000);
+      s.tracker.relocate(loc(from + i * perSecond), turn);
+    }
+    return from + seconds * perSecond;
+  };
+
+  it('does not count a skim with the wheel, or pages flipped one after another', async () => {
+    const s = setup();
+    s.tracker.relocate(loc(0), turn, true);
+    const at = scroll(s, 0, 1000, 14); // as measured with a mouse wheel
+    scroll(s, at, screen, 20); // a PageDown a second
+    expect(await total(s.tracker, s.save)).toBe(0);
+  });
+  it('counts at most a screen and a half of a skim that follows reading', async () => {
+    const s = setup();
+    s.tracker.relocate(loc(0), turn, true);
+    s.advance(29_000);
+    scroll(s, 0, 1000, 14);
+    expect(await total(s.tracker, s.save)).toBeLessThanOrEqual(turn);
+  });
+  it('counts reading again right after a skim', async () => {
+    const s = setup();
+    s.tracker.relocate(loc(0), turn, true);
+    const at = scroll(s, 0, 1000, 14);
+    s.advance(25_000);
+    s.tracker.relocate(loc(at + screen), turn);
+    expect(await total(s.tracker, s.save)).toBe(screen);
+  });
+  it('counts a few lines at a time, and a screen scrolled in one go after it was read', async () => {
+    const s = setup();
+    s.tracker.relocate(loc(0), turn, true);
+    let at = 0;
+    for (let i = 0; i < 10; i++) {
+      s.tracker.activity();
+      s.advance(5000);
+      s.tracker.relocate(loc((at += 250)), turn);
+    }
+    s.advance(20_000);
+    at = scroll(s, at, screen / 2, 2);
+    expect(await total(s.tracker, s.save)).toBe(at);
+  });
+  it('counts a page that took longer than the idle limit', async () => {
+    const s = setup();
+    s.tracker.idleMs = 10_000;
+    s.tracker.relocate(loc(0), turn, true);
+    s.advance(60_000);
+    s.tracker.activity();
+    s.advance(1000);
+    s.tracker.relocate(loc(screen), turn);
+    s.advance(10_000);
+    expect(await total(s.tracker, s.save)).toBe(screen);
+  });
+  it('counts auto-scroll at any speed', async () => {
+    const s = setup();
+    s.tracker.relocate(loc(0), turn, true);
+    s.tracker.autoScroll(true);
+    expect(await total(s.tracker, s.save)).toBe(0);
+    scroll(s, 0, 350, 20);
+    expect(await total(s.tracker, s.save)).toBe(7000);
+  });
+});

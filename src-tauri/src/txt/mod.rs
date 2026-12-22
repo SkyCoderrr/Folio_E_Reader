@@ -1,7 +1,10 @@
+pub mod anchor;
 pub mod cache;
 pub mod decode;
 pub mod html;
+pub mod language;
 pub mod paragraphs;
+mod places;
 pub mod split;
 use crate::{
     contract::*,
@@ -10,6 +13,10 @@ use crate::{
 };
 use rusqlite::{OptionalExtension, params};
 
+struct Encodings {
+    used: TxtEncoding,
+    detected: TxtEncoding,
+}
 impl Database {
     pub fn txt_book(&self, id: &str) -> Result<BookRecord, AppError> {
         let book = self.get(id)?;
@@ -71,11 +78,8 @@ impl Database {
         })?;
         Ok(prefs)
     }
-    pub fn txt_decode(
-        &self,
-        id: &str,
-        prefs: &TxtBookPrefs,
-    ) -> Result<(String, TxtEncoding), AppError> {
+    /// The text, the encoding it was read with and the one Auto would use.
+    fn txt_decode(&self, id: &str, prefs: &TxtBookPrefs) -> Result<(String, Encodings), AppError> {
         let book = self.txt_book(id)?;
         if book.file_missing {
             return Err(
@@ -84,7 +88,13 @@ impl Database {
             );
         }
         let bytes = std::fs::read(&book.file_path).map_err(io_error)?;
-        decode::decode(&bytes, prefs.encoding, id)
+        let (text, used) = decode::decode(&bytes, prefs.encoding, id)?;
+        let detected = if prefs.encoding == TxtEncoding::Auto {
+            used
+        } else {
+            decode::detect(&bytes).unwrap_or(used)
+        };
+        Ok((text, Encodings { used, detected }))
     }
     pub fn txt_preview_split(
         &self,

@@ -1,7 +1,12 @@
-use super::*;
+use super::{
+    anchor::Prepared,
+    paragraphs::{sample, shape},
+    *,
+};
 use crate::profile::{canonical_future, within};
-use std::{fs, path::Path};
-const GENERATOR_VERSION: u32 = 1;
+use std::{collections::HashSet, fs, path::Path};
+/// Part of the cache key. Raise it whenever decoding, splitting or the pages themselves change.
+const GENERATOR_VERSION: u32 = 2;
 fn safe(db: &Database, path: &Path) -> Result<(), AppError> {
     let resolved = canonical_future(path)?;
     if !within(&resolved, &db.profile.cache) || resolved != path {
@@ -9,29 +14,26 @@ fn safe(db: &Database, path: &Path) -> Result<(), AppError> {
     }
     Ok(())
 }
-pub fn language(text: &str) -> String {
-    let mut hans = 0;
-    let mut hant = 0;
-    let mut chinese = false;
-    for c in text.chars() {
-        chinese |= ('\u{3400}'..='\u{9fff}').contains(&c);
-        match c {
-            '这' | '为' | '国' | '书' | '来' | '时' | '说' | '个' | '们' | '会' | '发' | '东'
-            | '车' | '长' | '门' | '万' | '与' | '云' | '后' | '里' | '无' | '见' | '风' | '龙'
-            | '头' | '学' | '体' | '爱' => hans += 1,
-            '這' | '為' | '國' | '書' | '來' | '時' | '說' | '個' | '們' | '會' | '發' | '東'
-            | '車' | '長' | '門' | '萬' | '與' | '雲' | '後' | '裡' | '無' | '見' | '風' | '龍'
-            | '頭' | '學' | '體' | '愛' => hant += 1,
-            _ => {}
-        }
-    }
-    if chinese {
-        if hant > hans { "zh-Hant" } else { "zh-Hans" }
-    } else {
-        "en"
-    }
-    .into()
+fn page_name(index: usize) -> String {
+    format!("s{:04}.html", index + 1)
 }
+/// Whether every page of a manifest is a plain file directly in `dir`. The directory was checked
+/// before, so one listing answers for thousands of chapters.
+fn complete(dir: &Path, manifest: &TxtManifest) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    let files: HashSet<_> = entries
+        .flatten()
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+        .map(|e| e.file_name())
+        .collect();
+    manifest.sections.iter().enumerate().all(|(i, s)| {
+        let name = page_name(i);
+        s.path == dir.join(&name).to_string_lossy() && files.contains(std::ffi::OsStr::new(&name))
+    })
+}
+pub use super::language::language;
 impl Database {
     pub fn txt_prepare(&self, id: &str, settings: &TxtSettings) -> Result<TxtManifest, AppError> {
         let prefs = self.txt_prefs(id)?;
@@ -55,18 +57,14 @@ impl Database {
             params["paragraphMode"]
         );
         let hash = blake3::hash(canonical.as_bytes()).to_hex()[..16].to_owned();
-        let dir = self.profile.cache.join("txt").join(id).join(hash);
+        let dir = self.profile.cache.join("txt").join(id).join(&hash);
         safe(self, &dir)?;
         let manifest_path = dir.join("manifest.json");
         safe(self, &manifest_path)?;
         if let Ok(bytes) = fs::read(&manifest_path)
             && let Ok(manifest) = serde_json::from_slice::<TxtManifest>(&bytes)
             && manifest.book_id == id
-            && manifest.sections.iter().enumerate().all(|(i, s)| {
-                s.path == dir.join(format!("s{:04}.html", i + 1)).to_string_lossy()
-                    && safe(self, Path::new(&s.path)).is_ok()
-                    && Path::new(&s.path).is_file()
-            })
+            && complete(&dir, &manifest)
         {
             self.txt_book(id).and_then(|b| {
                 if b.file_missing {
@@ -78,26 +76,45 @@ impl Database {
                     Ok(b)
                 }
             })?;
+            let basis = self.txt_basis(id)?;
+            if basis.params.as_deref() != Some(&hash) {
+                let (text, _) = self.txt_decode(id, &prefs)?;
+                let sections = split::split(&text, pattern, max, settings.fallback_chunk_chars)?;
+                let text = Prepared {
+                    text: &text,
+                    sections: &sections,
+                    shape: shape(&sample(&text)),
+                    mode,
+                    total: manifest.total_chars,
+                };
+                self.txt_move_places(&manifest, &hash, basis, &text)?;
+            }
             self.txt_metadata(&manifest)?;
             return Ok(manifest);
         }
         let (text, enc) = self.txt_decode(id, &prefs)?;
         let sections = split::split(&text, pattern, max, settings.fallback_chunk_chars)?;
-        let lang = language(&text);
+        let sampled = sample(&text);
+        let book_shape = shape(&sampled);
         fs::create_dir_all(&dir).map_err(io_error)?;
         safe(self, &dir)?;
+        // A link left under a page name would redirect the write.
+        for entry in fs::read_dir(&dir).map_err(io_error)?.flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_symlink()) {
+                fs::remove_file(entry.path()).map_err(io_error)?;
+            }
+        }
         let mut manifest = TxtManifest {
             book_id: id.into(),
-            encoding: enc,
-            detected_encoding: enc,
-            lang,
+            encoding: enc.used,
+            detected_encoding: enc.detected,
+            lang: language::language(&sampled).into(),
             total_chars: text.encode_utf16().count() as u64,
             sections: Vec::with_capacity(sections.len()),
         };
         for (i, s) in sections.iter().enumerate() {
-            let path = dir.join(format!("s{:04}.html", i + 1));
-            safe(self, &path)?;
-            let html = html::render(&s.title, &text[s.heading_end..s.end], &manifest.lang, mode);
+            let path = dir.join(page_name(i));
+            let html = html::section(s, &text, &manifest.lang, mode, book_shape);
             fs::write(&path, html).map_err(io_error)?;
             manifest.sections.push(TxtSection {
                 index: i as u32,
@@ -105,12 +122,22 @@ impl Database {
                 path: path.to_string_lossy().into_owned(),
                 start_char: s.start_char,
                 chars: s.chars,
+                continued: s.continued,
             });
         }
         crate::storage::atomic_write(
             &manifest_path,
             &serde_json::to_value(&manifest).map_err(io_error)?,
         )?;
+        let basis = self.txt_basis(id)?;
+        let text = Prepared {
+            text: &text,
+            sections: &sections,
+            shape: book_shape,
+            mode,
+            total: manifest.total_chars,
+        };
+        self.txt_move_places(&manifest, &hash, basis, &text)?;
         self.txt_metadata(&manifest)?;
         Ok(manifest)
     }

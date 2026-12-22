@@ -282,7 +282,7 @@ try {
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(':memory:');
   db.exec(read(path.join(c, 'db-schema.sql')));
-  check(db.prepare('PRAGMA user_version').get().user_version === 3, 'user_version');
+  check(db.prepare('PRAGMA user_version').get().user_version === 4, 'user_version');
   db.exec('PRAGMA foreign_keys = ON');
   const bid = '3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d';
   const ins = db.prepare('INSERT INTO books(id,format,title,file_name,file_rel_path,file_size,added_at) VALUES (?,?,?,?,?,?,?)');

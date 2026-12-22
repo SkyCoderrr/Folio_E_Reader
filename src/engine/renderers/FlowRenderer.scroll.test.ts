@@ -224,6 +224,19 @@ it('keeps external anchoring corrections instead of writing stale absolute anima
   expect(renderer.getScrollTop()).toBe(2030);
 });
 
+it('reports the position about once a second while auto-scroll never comes to rest', () => {
+  const seen: number[] = [];
+  renderer.on('relocate', ({ locator }) => seen.push(locator.progress));
+  renderer.setScrollTop(5200); // the end: the one place this file's locator mock tells apart
+  time = 1;
+  for (let i = 0; i < 70; i++) {
+    renderer.scrollElement!.dispatchEvent(new Event('scroll'));
+    time += 16;
+    vi.advanceTimersByTime(16);
+  }
+  expect(seen).toEqual([1]);
+});
+
 it('asking for a page past the end is reported; the page that reaches the end is not', () => {
   let asked = 0;
   renderer.on('pastEnd', () => asked++);

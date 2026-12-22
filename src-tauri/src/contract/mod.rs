@@ -615,6 +615,10 @@ pub enum TxtEncoding {
     #[serde(rename = "shift_jis")] ShiftJis,
     #[serde(rename = "euc-kr")] EucKr,
     #[serde(rename = "windows-1252")] Windows1252,
+    #[serde(rename = "euc-jp")] EucJp,
+    #[serde(rename = "windows-1251")] Windows1251,
+    #[serde(rename = "koi8-r")] Koi8R,
+    #[serde(rename = "windows-1250")] Windows1250,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -635,7 +639,15 @@ pub struct TxtPrefsSetArgs { pub book_id: BookId, pub patch: TxtPrefsPatch }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct TxtSection { pub index: u32, pub title: String, pub path: AbsPath, pub start_char: u64, pub chars: u64 }
+pub struct TxtSection {
+    pub index: u32,
+    pub title: String,
+    pub path: AbsPath,
+    pub start_char: u64,
+    pub chars: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continued: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
