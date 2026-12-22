@@ -195,8 +195,8 @@ export function stripFrameWidth(columns: number, g: Pick<PagedGeometry, 'pitch'>
 /** One page step (ADR-005): ease-out duration, ms. */
 export const STEP_MS = 180;
 
-/** Click zones (LM-03): left third = previous, right third = next, middle = nothing. */
-export function clickZone(x: number, left: number, width: number): -1 | 0 | 1 {
+/** Tap zones (touch): left third = previous, right third = next, middle = nothing. */
+export function tapZone(x: number, left: number, width: number): -1 | 0 | 1 {
   if (!(width > 0)) return 0;
   const t = (x - left) / width;
   if (t < 1 / 3) return -1;
@@ -204,41 +204,96 @@ export function clickZone(x: number, left: number, width: number): -1 | 0 | 1 {
   return 0;
 }
 
+/** Narrowest click zone at each side: with small margins it reaches into the text column. */
+export const MIN_MARGIN_ZONE_PX = 48;
+
 /**
- * Wheel → page turns. Deltas accumulate until they pass a threshold, then one page turns and the
- * gesture is locked until the wheel has been quiet for `quietMs` (touchpad inertia, fast spins).
- * Line-mode deltas count as 16 px per line, page-mode as one threshold.
+ * Click zones (LM-03) for a mouse or pen: the margins beside the text, where nothing can be
+ * selected. A click on text belongs to the text (select a word, follow a link, clear a selection);
+ * turning the page there lost the reader's place on every double-click. `x` is relative to the
+ * reader's left edge. `onText`: the zone reaches into the text column here (small margins), so the
+ * caller must check that the click is not on a word.
+ */
+export function marginZone(
+  x: number,
+  width: number,
+  g: Pick<PagedGeometry, 'frameLeft' | 'frameW'>,
+): { dir: -1 | 0 | 1; onText: boolean } {
+  const textRight = g.frameLeft + g.frameW;
+  const min = Math.min(MIN_MARGIN_ZONE_PX, width / 3);
+  const dir = x < Math.max(g.frameLeft, min) ? -1 : x >= Math.min(textRight, width - min) ? 1 : 0;
+  return { dir, onText: x >= g.frameLeft && x < textRight };
+}
+
+/** Events closer together than this are one stream (touchpads send one per frame, 8-16 ms). */
+const WHEEL_STREAM_GAP_MS = 40;
+/** Smallest mouse-wheel notch: one line per notch on a 200 % display is 16.7 px. */
+const WHEEL_NOTCH_MIN_PX = 12;
+
+/**
+ * A discrete wheel event, i.e. a mouse-wheel notch: one page each, at any notch size and cadence.
+ * It is a line/page-mode delta, or a sizeable one after a pause.
+ */
+export function isWheelNotch(px: number, deltaMode: number, gapMs: number): boolean {
+  return px !== 0 && (deltaMode !== 0 || (gapMs > WHEEL_STREAM_GAP_MS && Math.abs(px) >= WHEEL_NOTCH_MIN_PX));
+}
+
+/**
+ * Wheel → page turns, one page per gesture.
+ *  - A mouse-wheel notch (isWheelNotch) turns a page at once, in either direction.
+ *  - A stream (touchpad, free-spinning wheel) turns one page when its travel passes the threshold,
+ *    then is ignored for as long as it lasts, inertia included. It ends with `quietMs` of quiet, a
+ *    reversal, or a clear new push: the smoothed speed had died down to half its peak and then rose
+ *    to more than twice its lowest (raw deltas are too noisy to compare).
+ * A page turned by a notch locks the stream too: a touchpad swipe may start with one large event.
  */
 export class WheelPager {
   #sum = 0;
-  #lockedUntil = 0;
-  #last = 0;
+  #last = -Infinity;
+  /** Direction of the page turned by the running stream; 0 = the next travel may turn a page. */
+  #locked: -1 | 0 | 1 = 0;
+  #level = 0;
+  #peak = 0;
+  #low = 0;
   constructor(
     readonly thresholdPx = 40,
     readonly quietMs = 160,
-    readonly maxLockMs = 700,
   ) {}
 
-  feed(deltaY: number, deltaMode: number, now: number): -1 | 0 | 1 {
-    const px = deltaMode === 1 ? deltaY * 16 : deltaMode === 2 ? deltaY * this.thresholdPx : deltaY;
-    const quiet = now - this.#last > this.quietMs;
+  feed(delta: number, deltaMode: number, now: number): -1 | 0 | 1 {
+    const px = deltaMode === 1 ? delta * 16 : deltaMode === 2 ? delta * this.thresholdPx : delta;
+    const gap = now - this.#last;
+    const dir = Math.sign(px) as -1 | 0 | 1;
+    if (dir === 0) return 0;
     this.#last = now;
-    if (this.#lockedUntil > 0) {
-      if (!quiet && now < this.#lockedUntil) return 0;
-      this.#lockedUntil = 0;
+    if (gap > this.quietMs) this.reset();
+    if (isWheelNotch(px, deltaMode, gap)) return this.#turn(dir, Math.abs(px));
+    if (dir === this.#locked) {
+      if (!this.#newPush(Math.abs(px))) return 0;
+      this.#locked = 0;
       this.#sum = 0;
     }
-    if (quiet || Math.sign(px) !== Math.sign(this.#sum)) this.#sum = 0;
+    if (dir !== Math.sign(this.#sum)) this.#sum = 0;
     this.#sum += px;
-    if (Math.abs(this.#sum) < this.thresholdPx) return 0;
-    const dir = this.#sum > 0 ? 1 : -1;
-    this.#sum = 0;
-    this.#lockedUntil = now + this.maxLockMs;
-    return dir;
+    return Math.abs(this.#sum) < this.thresholdPx ? 0 : this.#turn(dir, Math.abs(px));
   }
 
   reset(): void {
     this.#sum = 0;
-    this.#lockedUntil = 0;
+    this.#locked = 0;
+  }
+
+  #turn(dir: 1 | -1, px: number): 1 | -1 {
+    this.#sum = 0;
+    this.#locked = dir;
+    this.#level = this.#peak = this.#low = px;
+    return dir;
+  }
+
+  #newPush(px: number): boolean {
+    this.#level += (px - this.#level) * 0.35;
+    if (this.#level > this.#peak) this.#peak = this.#low = this.#level;
+    this.#low = Math.min(this.#low, this.#level);
+    return this.#low < this.#peak / 2 && this.#level > Math.max(WHEEL_NOTCH_MIN_PX, 2 * this.#low);
   }
 }

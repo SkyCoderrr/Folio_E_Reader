@@ -11,6 +11,7 @@
  * window width (LM-03, verified at 3440 px in PaginatorRenderer.test.ts).
  */
 import { frameBaseCss } from '../flow/frameCss';
+import { FIT_ATTR, SOLO_ATTR } from './fitContent';
 import type { PagedGeometry } from './pagedMath';
 
 export function pagedFrameCss(g: PagedGeometry): string {
@@ -27,6 +28,7 @@ export function pagedFrameCss(g: PagedGeometry): string {
   column-fill: auto !important;
   column-rule: none !important;
   overflow: hidden !important;
+  touch-action: pan-y !important; /* horizontal swipes turn pages (pagedPointer.ts) */
 }
 :root > body, :root body *, :root body *::before, :root body *::after {
   columns: auto !important;
@@ -39,5 +41,25 @@ export function pagedFrameCss(g: PagedGeometry): string {
   max-width: 100% !important; max-height: ${Math.max(16, g.textH)}px !important;
   break-inside: avoid !important;
 }
+/* Nothing may be wider than its column: the columns sit side by side, so an overflowing line is
+   drawn over the text of the next page. Code keeps its line breaks and wraps the long ones; what
+   CSS cannot fit is marked by fitContent.ts. Inline code is left alone: its source line breaks
+   must not become visible ones. */
+:root pre, :root pre * { white-space: pre-wrap !important; overflow-wrap: anywhere !important; }
+:root code, :root kbd, :root samp, :root tt { overflow-wrap: anywhere !important; }
+:root table { max-width: 100% !important; }
+:root td, :root th { overflow-wrap: break-word !important; }
+:root [${FIT_ATTR}] {
+  box-sizing: border-box !important;
+  width: auto !important; min-width: 0 !important; max-width: 100% !important;
+}
+:root [${FIT_ATTR}]:not(pre, pre *) { white-space: normal !important; }
+:root table[${FIT_ATTR}] :is(td, th, col, colgroup, td *, th *) {
+  width: auto !important; min-width: 0 !important; white-space: normal !important;
+}
+:root table[${FIT_ATTR}="break"] :is(td, th, td *, th *) { overflow-wrap: anywhere !important; }
+/* An image alone in its block sits on the text baseline, so the line box is taller than the image:
+   a full-height image then spills an empty line onto the next page. */
+:root [${SOLO_ATTR}] { vertical-align: bottom !important; }
 `;
 }

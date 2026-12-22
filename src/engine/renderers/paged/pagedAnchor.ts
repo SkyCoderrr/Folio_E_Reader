@@ -79,16 +79,6 @@ export function firstVisibleInColumn(
   return bisectByKey(doc, t, pagedKey(x0, 0, g), (x, y) => pagedKey(x, y, g));
 }
 
-/** Content right edge (document x) of a section: union of every box in its body. */
-export function contentRight(doc: Document): number {
-  const body = doc.body ?? doc.documentElement;
-  if (!body) return 0;
-  const r = doc.createRange();
-  r.selectNodeContents(body);
-  const rect = r.getBoundingClientRect();
-  return rect.width > 0 || rect.height > 0 ? rect.right : 0;
-}
-
 /** Monotonic reading-order key of a point in a section document (paged: column, then y). */
 export type PointKey = (x: number, y: number) => number;
 
