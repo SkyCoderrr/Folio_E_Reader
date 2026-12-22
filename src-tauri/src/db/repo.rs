@@ -90,7 +90,12 @@ pub(super) fn get(c: &Connection, db: &Database, id: &str) -> Result<BookRecord,
     .ok_or_else(|| missing(id))?
 }
 // Filesystem inspection must never run under the SQLite connection mutex.
-fn inspect(db: &Database, mut book: BookRecord) -> BookRecord {
+fn inspect(db: &Database, books: Vec<BookRecord>) -> Vec<BookRecord> {
+    let mut books: Vec<_> = books.into_iter().map(|b| inspect_one(db, b)).collect();
+    crate::library_folder::unmark_waiting(db, &mut books);
+    books
+}
+fn inspect_one(db: &Database, mut book: BookRecord) -> BookRecord {
     let path = std::path::Path::new(&book.file_path);
     // A copy shorter than the imported book lost its end. Opening it would silently show part
     // of the book; reported as missing, importing the book again restores it.
@@ -110,7 +115,7 @@ impl Database {
     pub fn get(&self, id: &str) -> Result<BookRecord, AppError> {
         validate_id(id)?;
         self.with(|c| get(c, self, id))
-            .map(|book| inspect(self, book))
+            .map(|book| inspect(self, vec![book]).remove(0))
     }
     pub fn set_finished(&self, id: &str, finished: bool) -> Result<BookRecord, AppError> {
         validate_id(id)?;
@@ -125,7 +130,7 @@ impl Database {
             tx.commit().map_err(db_error)?;
             Ok(book)
         })
-        .map(|book| inspect(self, book))
+        .map(|book| inspect(self, vec![book]).remove(0))
     }
     pub fn list(&self) -> Result<Vec<BookRecord>, AppError> {
         self.with(|c| {
@@ -140,7 +145,12 @@ impl Database {
                 .map(|r| r.map_err(db_error).and_then(|r| r))
                 .collect::<Result<Vec<_>, AppError>>()
         })
-        .map(|books| books.into_iter().map(|book| inspect(self, book)).collect())
+        .map(|books| {
+            books
+                .into_iter()
+                .map(|book| inspect(self, vec![book]).remove(0))
+                .collect()
+        })
     }
     pub fn insert(&self, book: &NewBook) -> Result<BookRecord, AppError> {
         validate_id(&book.id)?;
@@ -153,7 +163,7 @@ impl Database {
             let result = get(&tx, self, &book.id)?;
             tx.commit().map_err(db_error)?;
             Ok(result)
-        }).map(|book| inspect(self, book))
+        }).map(|book| inspect(self, vec![book]).remove(0))
     }
     /// EPUBs without a cover that this version of the cover search has not seen.
     pub(crate) fn books_without_cover(&self, scan: i64) -> Result<Vec<String>, AppError> {
@@ -238,11 +248,22 @@ impl Database {
         };
         for book in books {
             let mut failures = Vec::new();
-            let paths = [
+            let mut paths = vec![
                 PathBuf::from(&book.file_path),
                 self.profile.covers.join(format!("{}.jpg", book.id)),
                 self.profile.cache.join("txt").join(&book.id),
             ];
+            // While a move to another folder is unfinished, the copy may still be in an old one.
+            let (leftovers, unreachable) = crate::library_folder::leftovers(&self.profile, &book);
+            if !paths[0].is_file() {
+                failures.extend(unreachable.iter().map(|folder| {
+                    format!(
+                        "A copy may remain in {}, which is unavailable",
+                        folder.display()
+                    )
+                }));
+            }
+            paths.extend(leftovers);
             for path in paths {
                 let remove = self.managed_path(&path).and_then(|_| {
                     let result = if path.is_dir() {
@@ -271,7 +292,11 @@ impl Database {
     }
     pub fn open_book(&self, id: &str) -> Result<BookOpenResult, AppError> {
         validate_id(id)?;
-        let book = self.get(id)?;
+        let mut book = self.get(id)?;
+        if !book.file_missing && !std::path::Path::new(&book.file_path).exists() {
+            crate::library_folder::fetch(self, &book)?;
+            book = self.get(id)?;
+        }
         if book.file_missing {
             return Err(
                 AppError::new(ErrorCode::BookFileMissing, "Library copy is missing")
