@@ -47,7 +47,9 @@
 
 .exitFullscreen {
   display: inline-flex;
+  flex: none;
   align-items: center;
+  white-space: nowrap;
   gap: var(--space-2);
   height: var(--icon-button);
   margin-right: var(--space-2);
@@ -91,4 +93,9 @@
 .kbd {
   font: var(--fw-regular) var(--fs-caption) / var(--lh-caption) var(--font-ui);
   opacity: 0.7;
+}
+@media (max-width: 640px) {
+  .kbd {
+    display: none; /* the title needs the room more */
+  }
 }
