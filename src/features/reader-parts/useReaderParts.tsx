@@ -10,7 +10,7 @@ import { bookHref, type Footnote } from './footnotes';
 import { ImageViewer, type ViewerImage } from './ImageViewer';
 import { surfaceOf, useBookMove, type AnchorRect, type Place } from './place';
 import { ReaderContextMenu } from './ReaderContextMenu';
-import type { ReaderContext } from './readerContext';
+import type { PointedContext, ReaderContext } from './readerContext';
 import { readerMenuItems, type ReaderMenuInfo } from './readerMenu';
 import type { SelectionActions } from './selectionMenu';
 import { useLast } from './useLast';
@@ -25,6 +25,8 @@ export interface ReaderPartsOptions
   onSearch: (text: string) => void;
   /** Keep a note beside the page. */
   onKeepNote?: (note: Footnote) => void;
+  /** BookInteractionHandlers.onText. */
+  onText?: (sectionIndex: number, x: number, y: number) => boolean;
   onToggleBookmark: (context: ReaderContext) => void;
   onContents: () => void;
   onAppearance: () => void;
@@ -48,6 +50,8 @@ type Open =
 export interface ReaderParts {
   /** Stable. Call for every renderer 'load' event with the book it belongs to. */
   attach: (event: LoadEvent, source: BookSource) => () => void;
+  /** Stable. The context menu for something that was not right-clicked. */
+  openMenu: (asked: PointedContext) => void;
   open: boolean;
   /**
    * The picture viewer or the link dialog is open: keep the chrome from hiding (ReaderChrome
@@ -145,11 +149,13 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
         onFollow: (href) => latest.current.onNavigate(href),
         onExternalLink: (url) => show({ kind: 'link', url }),
         onImage: (image) => show({ kind: 'image', image }),
+        onText: (...at) => latest.current.onText?.(...at) ?? false,
         onContext,
       });
     },
     [show, showNote],
   );
+  const openMenu = useCallback(({ context, place }: PointedContext) => show({ kind: 'menu', context, place }), [show]);
   useBookMove(open && 'place' in open ? open.place : null, close);
   const context = open?.kind === 'menu' ? open.context : null;
   const clicked = useLast(context);
@@ -188,6 +194,7 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
   };
   return {
     attach,
+    openMenu,
     open: open !== null,
     covers: open?.kind === 'image' || open?.kind === 'link',
     close,

@@ -50,6 +50,16 @@
   --page-accent: #d9a55b;
   --page-accent-text: #d9a55b;
 
+  /* Highlights: the tint behind the text on the page, and the mark that stands for it elsewhere */
+  --note-amber: #644f20;
+  --note-amber-line: #ca9d33;
+  --note-green: #0d4326;
+  --note-green-line: #57bc80;
+  --note-blue: #28457d;
+  --note-blue-line: #77a4f6;
+  --note-rose: #6e2146;
+  --note-rose-line: #e380aa;
+
   /* Generated book covers: muted cloth colours, the same in every theme; the ink is >= 7:1 on each */
   --cover-ink: #eceae6;
   --cover-line: rgb(255 255 255 / 0.08);

@@ -261,3 +261,18 @@ it('an entry that leads nowhere says so and moves nothing; over other entries it
   act(() => row('Two').click());
   expect(p.onNavigate).toHaveBeenCalledExactlyOnceWith('b');
 });
+
+it('goes into the notes with the keyboard: to the current one, else the first', () => {
+  const list = (current: boolean) =>
+    createElement('div', {}, [
+      createElement('button', { key: 0, tabIndex: 0 }, 'Export'),
+      createElement('ul', { key: 1 }, [
+        createElement('li', { key: 1 }, createElement('button', { 'data-note-row': '' }, 'One')),
+        createElement('li', { key: 2 }, createElement('button', { 'data-note-row': '', 'aria-current': current || undefined }, 'Two')),
+      ]),
+    ]);
+  render({ tab: 'notes', notes: list(false), focusStamp: 1 });
+  expect(document.activeElement!.textContent).toBe('One');
+  render({ tab: 'notes', notes: list(true), focusStamp: 2 });
+  expect(document.activeElement!.textContent).toBe('Two');
+});

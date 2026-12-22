@@ -13,7 +13,7 @@ import {
 import { toast } from 'sonner';
 import { moveSummary } from '../state/importSummary';
 import { useLibrary, errorMessage } from '../state/libraryStore';
-import { DEFAULT_KEYMAP, actionScope } from '../engine/input/keymap';
+import { DEFAULT_KEYMAP, actionScope, effectiveKeymap } from '../engine/input/keymap';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { actionLabel } from '../features/settings/actionLabels';
 import { Button, Dialog } from '../ui/kit';
@@ -71,6 +71,7 @@ export function SettingsScreen({
     };
   }, [restoreFocus]);
   const { settings, patch, error, rejected } = useSettings();
+  const keymap = effectiveKeymap(settings.keybindings);
   useEffect(() => {
     shown.current = error;
     dismissSettingsError(); // shown here from now on, or no longer true
@@ -186,7 +187,7 @@ export function SettingsScreen({
             actionId,
             label: actionLabel(actionId),
             scope: actionScope(actionId),
-            chords: settings.keybindings[actionId] ?? DEFAULT_KEYMAP[actionId] ?? [],
+            chords: keymap[actionId] ?? [],
             defaults: DEFAULT_KEYMAP[actionId] ?? [],
           }))}
           onRebind={(id, chords) => patch({ keybindings: { [id]: chords } })}

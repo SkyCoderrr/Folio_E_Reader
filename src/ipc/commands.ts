@@ -46,6 +46,20 @@ export const bookmarksList = (bookId: string) => invoke('bookmarks_list', { book
 export const bookmarkAdd = (args: import('@contract/types').BookmarkAddArgs) =>
   invoke('bookmark_add', args);
 export const bookmarkRemove = (bookmarkId: string) => invoke('bookmark_remove', { bookmarkId });
+/** `null` = the highlights and notes of every book. */
+export const annotationsList = (bookId: string | null) => invoke('annotations_list', { bookId });
+export const annotationAdd = (args: import('@contract/types').AnnotationAddArgs) =>
+  invoke('annotation_add', args);
+/** `from` is the annotation the change was made from; a newer one in the library wins. */
+export const annotationUpdate = (
+  from: Pick<import('@contract/types').Annotation, 'id' | 'updatedAt'>,
+  patch: import('@contract/types').AnnotationPatch,
+) => invoke('annotation_update', { id: from.id, expectedUpdatedAt: from.updatedAt, patch });
+export const annotationRemove = (id: string) => invoke('annotation_remove', { id });
+export const annotationsCount = (bookIds: string[]) => invoke('annotations_count', { bookIds });
+/** Asks where to save; resolves to the path, or null when the user cancelled. */
+export const textExport = (suggestedName: string, text: string) =>
+  invoke('text_export', { suggestedName, text });
 
 export const bossGetStatus = () => invoke('boss_get_status', {});
 export const bossSetShortcut = (shortcut: import('@contract/types').Chord) =>

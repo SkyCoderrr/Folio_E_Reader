@@ -1,6 +1,7 @@
 /** What Folio draws on the book page itself: search marks, and the notice for a missing chapter. */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { noteMarks } from '../annotations/colors';
 import { placeholderCss } from '../renderers/paged/placeholderFrame';
 import { searchMarks } from '../search/highlight';
 import { contrast, mix, parseHex } from './color';
@@ -15,10 +16,13 @@ const THEMES: Theme[] = [
 ];
 const rgb = (hex: string) => parseHex(hex)!;
 const name = (t: Theme) => `${t.background} ${t.text} ${t.accent}`;
-/** The mark over the page, from its color-mix(in srgb, #hex N%, transparent). */
-const painted = (mark: string, page: string) => {
-  const [, hex, percent] = /(#[0-9a-f]{6}) (\d+)%/.exec(mark)!;
-  return mix(rgb(page), rgb(hex!), Number(percent) / 100);
+/** A colour of #RRGGBB or #RRGGBBAA over what is below it. */
+const over = (below: string, color: string) =>
+  mix(rgb(below), rgb(color), color.length > 7 ? parseInt(color.slice(7), 16) / 255 : 1);
+const selected = (t: Theme & { selection?: string }) => {
+  const colors = { ...DEFAULT_READING_STYLE.colors, ...t, selection: t.selection ?? `${t.accent}52` };
+  const [, on, ink] = /::selection \{ background-color: (#\w+) !important; color: (#\w+)/.exec(compileStyle({ ...DEFAULT_READING_STYLE, colors }).css)!;
+  return { on: on!, ink: ink! };
 };
 
 describe('search marks', () => {
@@ -28,9 +32,28 @@ describe('search marks', () => {
       const { current, others } = searchMarks(t);
       // A theme with text that cannot be told from its page has nothing to protect.
       if (plain < 1.5) return false;
-      return [current, others].some((m) => contrast(rgb(t.text), painted(m, t.background)) < Math.min(4.5, plain * 0.75) - 0.01);
+      return [current, others].some((m) => contrast(rgb(t.text), over(t.background, m)) < Math.min(4.5, plain * 0.75) - 0.01);
     });
     expect(bad.map(name)).toEqual([]);
+  });
+
+  it('and the selection have readable text, on the page and in a highlight of every colour', () => {
+    const bad: string[] = [];
+    for (const t of THEMES) {
+      const { current, others, ink, othersInk } = searchMarks(t);
+      const marks = { current: { on: current, ink }, others: { on: others, ink: othersInk }, selection: selected(t) };
+      for (const below of [t.background, ...Object.values(noteMarks(t)).map((m) => m.fill)])
+        for (const [what, mark] of Object.entries(marks))
+          if (contrast(rgb(mark.ink), over(below, mark.on)) < 4.45) bad.push(`${what} on ${below}, ${name(t)}`);
+    }
+    expect(bad).toEqual([]);
+  });
+  it('leave the text its own colour where that is readable', () => {
+    for (const { text, background, accent, selection } of BUILTIN_PRESETS.map((p) => p.style.colors).slice(0, 2)) {
+      const { ink, othersInk } = searchMarks({ text, background, accent });
+      expect([ink, othersInk]).toEqual([text.toLowerCase(), text.toLowerCase()]);
+      expect(selected({ text, background, accent, selection }).ink).toBe(text.toLowerCase());
+    }
   });
 
   it('underline the current match at 3:1, and follow the accent', () => {

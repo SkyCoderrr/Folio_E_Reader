@@ -16,7 +16,8 @@
 .reading {
   position: absolute;
   inset: 0;
-  /* Not hidden: a hidden box can still be scrolled by focus or scrollIntoView, and nothing scrolls it back. */
+  /* Not `hidden`: such a box is still scrolled by focus, scrollIntoView or a selection that goes past
+     the page (the closed panels are beside it), and nothing scrolls it back. */
   overflow: clip;
   background: var(--page-bg);
   color: var(--page-text);

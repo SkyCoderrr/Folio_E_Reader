@@ -79,7 +79,7 @@ export function quotationMarkdown(paragraphs: readonly string[], source: Quotati
 }
 
 /** What would turn into markup, and nothing else: the text is read as it stands as well. */
-const escapeText = (text: string): string =>
+export const escapeText = (text: string): string =>
   text
     .replace(/[\\`*]/g, '\\$&')
     .replace(/(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, '\\_')
@@ -88,7 +88,7 @@ const escapeText = (text: string): string =>
     .replace(/&(?=#?\w+;)/g, '\\&')
     .replace(/\[(?=\[|[^\]]*\][([:])/g, '\\[');
 /** Marks that mean something only where a line starts. */
-const escapeLine = (line: string): string =>
+export const escapeLine = (line: string): string =>
   escapeText(line)
     .replace(/^(?=#{1,6}(?:\s|$)|[-+](?:\s|$)|>|={2,}\s*$|-{2,}\s*$)/, '\\')
     .replace(/^(\d{1,9})(?=[.)](?:\s|$))/, '$1\\');

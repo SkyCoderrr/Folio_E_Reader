@@ -85,51 +85,49 @@ pub fn atomic_write(path: &Path, value: &serde_json::Value) -> Result<(), AppErr
     file.write_all(&bytes).map_err(io_error)?;
     file.sync_all().map_err(io_error)?;
     drop(file);
+    replace(&temporary, path).map_err(io_error)
+}
+/// Rename that takes the place of an existing file in one step. On Windows the call returns only
+/// after the new name is on disk.
+pub(crate) fn replace(source: &Path, target: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     {
-        use std::os::windows::ffi::OsStrExt;
-        use windows::{
-            Win32::Storage::FileSystem::{
-                MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
-            },
-            core::PCWSTR,
+        use windows::Win32::Storage::FileSystem::{
+            MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
         };
-        let src: Vec<u16> = temporary.as_os_str().encode_wide().chain(Some(0)).collect();
-        let dst: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-        unsafe {
-            MoveFileExW(
-                PCWSTR(src.as_ptr()),
-                PCWSTR(dst.as_ptr()),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
-            )
-        }
-        .map_err(io_error)?;
+        move_file(
+            source,
+            target,
+            MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+        )
     }
     #[cfg(not(windows))]
-    fs::rename(temporary, path).map_err(io_error)?;
-    Ok(())
+    fs::rename(source, target)
+}
+#[cfg(windows)]
+fn move_file(
+    source: &Path,
+    target: &Path,
+    flags: windows::Win32::Storage::FileSystem::MOVE_FILE_FLAGS,
+) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::{Win32::Storage::FileSystem::MoveFileExW, core::PCWSTR};
+    let wide =
+        |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
+    let (source, target) = (wide(source), wide(target));
+    unsafe { MoveFileExW(PCWSTR(source.as_ptr()), PCWSTR(target.as_ptr()), flags) }
+        .map_err(|error| std::io::Error::from_raw_os_error(error.code().0 & 0xffff))
 }
 /// Rename that never replaces an existing file. On Windows the call returns only after the
 /// new name is on disk, so the caller may delete another copy next.
 pub(crate) fn rename_new(source: &Path, target: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
     {
-        use std::os::windows::ffi::OsStrExt;
-        use windows::{
-            Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW},
-            core::PCWSTR,
-        };
-        let wide =
-            |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
-        let (source, target) = (wide(source), wide(target));
-        unsafe {
-            MoveFileExW(
-                PCWSTR(source.as_ptr()),
-                PCWSTR(target.as_ptr()),
-                MOVEFILE_WRITE_THROUGH,
-            )
-        }
-        .map_err(|error| std::io::Error::from_raw_os_error(error.code().0 & 0xffff))
+        move_file(
+            source,
+            target,
+            windows::Win32::Storage::FileSystem::MOVEFILE_WRITE_THROUGH,
+        )
     }
     #[cfg(not(windows))]
     {

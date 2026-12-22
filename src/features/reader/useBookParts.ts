@@ -3,6 +3,7 @@ import { fontStack } from '../../engine/style/compileStyle';
 import { invoke } from '../../ipc/commands';
 import { useSettings } from '../../state/settingsStore';
 import { useShortcuts } from '../../ui/useShortcut';
+import { noteMenu } from '../notes/noteMenu';
 import { copyFailed, passageActions } from '../passages/passageActions';
 import { useReaderParts, type ReaderParts } from '../reader-parts/useReaderParts';
 import type { ReaderSession } from './session/ReaderSession';
@@ -32,6 +33,8 @@ export function useBookParts(
     ...passages,
     theme,
     bookmarked,
+    ...noteMenu(session, { highlight: sc('annotation.highlight'), note: sc('annotation.note') }),
+    onText: (...at) => session?.notes.clicked(...at) ?? false,
     shortcuts: {
       search: sc('search.open'),
       bookmark: sc('bookmark.toggle'),

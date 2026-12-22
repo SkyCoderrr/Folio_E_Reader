@@ -1,6 +1,6 @@
 import defaults from '../../../contract/settings.defaults.json';
 import type { EpubStyleOverride, ReadingStyle } from './readingStyle';
-import { faded, farthest, parseHex, readable, toHex } from './color';
+import { faded, farthest, mix, parseHex, readable, toHex } from './color';
 import { MARK, PARAGRAPHS, SIZED_BLOCKS } from './bookMarks';
 import type { CompiledStyle } from './types';
 
@@ -85,7 +85,9 @@ export function compileStyle(
     `body [${MARK.fill}]${WIN} { fill: currentColor !important; }`,
     `body [${MARK.stroke}]${WIN} { stroke: currentColor !important; }`,
     ...(brightness(colors.background) < 0.4 ? darkPageArt(colors.text) : []),
-    `::selection { background-color: ${colors.selection} !important; color: ${colors.text} !important; }`,
+    `::selection { ${selectedText(colors)} }`,
+    // A picture is seen through it.
+    `:is(img, svg, video, canvas, object, embed)::selection { background-color: ${colors.selection} !important; }`,
     // All descendants, including publisher wrappers and pseudo-elements, stay single column.
     `html, body, body *, body *::before, body *::after {\n  columns: auto !important;\n  column-count: 1 !important;\n  column-width: auto !important;\n  column-span: none !important;\n}`,
     `body :where(:lang(zh), :lang(ja), :lang(ko)), body:where(:lang(zh), :lang(ja), :lang(ko)) {\n  line-break: strict${important};\n  word-break: normal${important};\n  overflow-wrap: anywhere${important};\n  text-justify: inter-character${important};\n}`,
@@ -132,6 +134,18 @@ export function compileStyle(
     foreground: colors.text,
     notice: noticeColors(colors.background, colors.text),
   };
+}
+
+/**
+ * The tint (#RRGGBBAA) as it looks on the page, without what else is behind it: selected text can lie
+ * in a highlight. The text is its own colour, or as far from it as reading on the tint takes. Just short of opaque, because Chromium lightens a selection that is.
+ */
+function selectedText(colors: ReadingStyle['colors']): string {
+  const tint = colors.selection;
+  const alpha = tint.length === 9 ? Number.parseInt(tint.slice(7), 16) / 255 : 1;
+  const under = mix(parseHex(colors.background)!, parseHex(tint)!, alpha);
+  const ink = toHex(readable(parseHex(colors.text)!, [under], 4.5, farthest(under)));
+  return `background-color: ${toHex(under)}fe !important; color: ${ink} !important;`;
 }
 
 /** The reading colours with enough contrast for a message (4.5:1) or an icon (3:1). */

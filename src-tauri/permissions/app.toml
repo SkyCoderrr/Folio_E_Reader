@@ -43,3 +43,13 @@ commands.allow = ["book_set_finished"]
 identifier = "allow-window-set-background"
 description = "Set the colour of the native window parts."
 commands.allow = ["window_set_background"]
+
+[[permission]]
+identifier = "allow-annotations"
+description = "Read, add, change and remove the user's highlights and notes."
+commands.allow = ["annotations_list","annotation_add","annotation_update","annotation_remove","annotations_count"]
+
+[[permission]]
+identifier = "allow-text-export"
+description = "Save text to a file the user picks in a save dialog."
+commands.allow = ["text_export"]

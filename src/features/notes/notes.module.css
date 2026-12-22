@@ -1,0 +1,444 @@
+/* Highlights and notes: the bar at a passage, the note card, and the lists (sidebar and library). */
+:is(.dotButton, .row, .card)[data-note-color='amber'] {
+  --mark: var(--note-amber-line);
+  --tint: var(--note-amber);
+}
+:is(.dotButton, .row, .card)[data-note-color='green'] {
+  --mark: var(--note-green-line);
+  --tint: var(--note-green);
+}
+:is(.dotButton, .row, .card)[data-note-color='blue'] {
+  --mark: var(--note-blue-line);
+  --tint: var(--note-blue);
+}
+:is(.dotButton, .row, .card)[data-note-color='rose'] {
+  --mark: var(--note-rose-line);
+  --tint: var(--note-rose);
+}
+
+/* The four colours: the tint as it is on the page, in a ring that can be seen on any surface. */
+.dots {
+  display: inline-flex;
+  flex: none;
+}
+.dotButton {
+  display: inline-grid;
+  place-items: center;
+  width: var(--icon-button-dense);
+  height: var(--icon-button);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  cursor: default;
+}
+.dot {
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--mark);
+  border-radius: 50%;
+  background: var(--tint);
+}
+/* Chosen: a second ring; not told by the colour alone. */
+.dotButton[aria-pressed='true'] .dot {
+  outline: 2px solid var(--text-1);
+  outline-offset: 2px;
+}
+.divider {
+  align-self: center;
+  width: 1px;
+  height: 20px;
+  margin-inline: var(--space-1);
+  background: var(--border-strong);
+}
+.space {
+  flex: 1;
+}
+.icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--icon-button-dense);
+  height: var(--icon-button-dense);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  cursor: default;
+}
+@media (hover: hover) and (pointer: fine) {
+  .dotButton:hover,
+  .icon:hover {
+    background: var(--active-tint);
+  }
+  .icon:hover,
+  .more:hover {
+    color: var(--text-1);
+  }
+  .more:hover {
+    text-decoration: underline;
+  }
+}
+
+/* The bar at a passage */
+.strip {
+  position: fixed;
+  z-index: 40; /* over the page and its panels, under menus and dialogs */
+  max-width: min(320px, calc(100vw - var(--space-4)));
+  border: 1px solid var(--float-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-float);
+  color: var(--text-1);
+  box-shadow: var(--popover-shadow);
+  user-select: none;
+  animation: appear var(--dur-popover-in) var(--ease-out);
+}
+/* Above the passage, the names of the buttons go up too, away from its words. */
+.strip[data-side='above'] [role='tooltip'] {
+  top: auto;
+  bottom: calc(100% + var(--space-2));
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+.stripBar {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  padding: var(--space-1);
+}
+.stripNote {
+  max-height: calc(7 * var(--lh-body));
+  margin: 0;
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  overflow-y: auto;
+  border-block-start: 1px solid var(--border);
+  /* The bar decides the width; the note wraps in it. */
+  width: 0;
+  min-width: 100%;
+  box-sizing: border-box;
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  scrollbar-width: thin;
+}
+
+/* The note card */
+.card {
+  position: fixed;
+  z-index: 41;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--float-border);
+  border-radius: var(--radius-xl);
+  background: var(--surface-float);
+  color: var(--text-1);
+  box-shadow: var(--popover-shadow);
+  font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
+  animation: appear var(--dur-popover-in) var(--ease-out);
+}
+.cardQuote {
+  flex: none;
+  max-height: calc(2 * var(--lh-caption));
+  margin: 0;
+  padding-inline-start: var(--space-3);
+  overflow: hidden;
+  border-inline-start: 3px solid var(--mark);
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.field {
+  flex: 0 1 auto;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(3 * var(--lh-body) + 2 * var(--space-2));
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--quiet-mark);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+  color: var(--text-1);
+  font: inherit;
+  resize: none;
+  field-sizing: content;
+  scrollbar-width: thin;
+}
+.field::placeholder {
+  color: var(--text-3);
+}
+.field:focus-visible {
+  outline-offset: -1px;
+}
+.cardStatus {
+  flex: none;
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.cardStatus:empty {
+  display: none;
+}
+.cardStatus[data-problem] {
+  color: var(--danger-text);
+}
+.cardFoot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* The lists */
+.panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--text-2);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+}
+.filter {
+  flex: none;
+  padding: var(--space-3) var(--space-3) var(--space-1);
+}
+.search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding-inline: var(--space-3) var(--space-1);
+  border: 1px solid var(--quiet-mark);
+  border-radius: var(--radius-md);
+  background: var(--surface-0);
+}
+.search:focus-within {
+  outline: var(--focus-ring) solid var(--accent);
+  outline-offset: -1px;
+}
+.searchIcon {
+  flex: none;
+  color: var(--text-3);
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.search input:focus-visible {
+  outline: none; /* the field around it shows the ring */
+}
+.search input::placeholder {
+  color: var(--text-3);
+}
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--control-h);
+  margin-block-start: var(--space-1);
+}
+.count {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  /* bottom: clear the reader footer that overlays the sidebar's foot */
+  padding-block-end: calc(var(--reader-footer-h, 0px) + var(--space-3));
+  scroll-padding-block: 36px calc(var(--reader-footer-h, 0px) + var(--space-3));
+  scrollbar-width: thin;
+}
+.groupHead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-1) calc(var(--space-2) + var(--space-3));
+  overflow: hidden;
+  background: var(--surface-1);
+  color: var(--text-1);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-weight: var(--fw-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.groupHint {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-1) calc(var(--space-2) + var(--space-3));
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.rows {
+  margin: 0;
+  padding: 0 var(--space-2);
+  list-style: none;
+}
+.row {
+  position: relative;
+}
+.main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  box-sizing: border-box;
+  width: 100%;
+  padding: var(--space-2) var(--space-3) var(--space-2) calc(var(--space-3) + var(--space-3));
+  border: 0;
+  border-radius: var(--radius-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: var(--lh-body);
+  text-align: start;
+  cursor: default;
+}
+.bar {
+  position: absolute;
+  inset-block: var(--space-3);
+  inset-inline-start: var(--space-3);
+  width: 3px;
+  border-radius: 2px;
+  background: var(--mark);
+}
+.quote,
+.note > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--note-lines, 4);
+  line-clamp: var(--note-lines, 4);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.row[data-whole] :is(.quote, .note > span) {
+  -webkit-line-clamp: none;
+  line-clamp: none;
+}
+.quote {
+  color: var(--text-1);
+}
+.note {
+  display: flex;
+  gap: var(--space-2);
+}
+.note > svg {
+  flex: none;
+  margin-block-start: 3px;
+}
+.note > span {
+  min-width: 0;
+  white-space: pre-line;
+}
+.place {
+  color: var(--text-3);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  font-variant-numeric: tabular-nums;
+}
+/* On the line of the progress, behind it. */
+.more {
+  position: absolute;
+  inset-block-end: var(--space-1);
+  inset-inline-start: calc(2 * var(--space-3) + 5ch);
+  padding: var(--space-1);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+  cursor: default;
+}
+.main[aria-current='true'] {
+  background: var(--accent-tint);
+}
+.main[aria-current='true'] .place {
+  color: var(--text-2);
+}
+/* On the line of the progress, which leaves the end free: they never cover the words. */
+.rowActions {
+  position: absolute;
+  inset-block-end: 2px;
+  inset-inline-end: var(--space-1);
+  display: flex;
+  opacity: 0;
+}
+.row:focus-within .rowActions {
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .row:hover .rowActions {
+    opacity: 1;
+  }
+  .row:hover .main:not([aria-current='true']) {
+    background: var(--hover-tint);
+  }
+}
+@media (hover: none) {
+  .rowActions {
+    opacity: 1;
+  }
+}
+.dotButton:focus-visible,
+.icon:focus-visible,
+.more:focus-visible,
+.main:focus-visible {
+  outline: var(--focus-ring) solid var(--accent);
+  outline-offset: -2px;
+}
+.empty {
+  padding: var(--space-6) var(--space-5);
+  color: var(--text-3);
+  line-height: var(--lh-body);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.empty p {
+  margin: 0;
+  text-wrap: balance;
+}
+.empty .emptyTitle {
+  margin-block-end: var(--space-1);
+  color: var(--text-1);
+  font-weight: var(--fw-strong);
+}
+.empty > button {
+  margin-block-start: var(--space-4);
+}
+.spoken {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

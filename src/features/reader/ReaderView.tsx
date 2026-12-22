@@ -27,6 +27,8 @@ import { ArrivalTick } from './ArrivalTick';
 import { EndOfBook } from './EndOfBook';
 import { JumpPill } from './JumpPill';
 import { FailedStatus, OpeningStatus } from './ReaderStatus';
+import { NotesLayer } from './NotesLayer';
+import { NotesTab } from './NotesTab';
 import { SearchTab } from './SearchTab';
 import { ReferencePanel } from '../passages/ReferencePanel';
 import { ReferenceButton } from '../passages/ReferenceButton';
@@ -206,6 +208,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
             { label: 'Appearance', shortcut: sc('appearance.toggle'), onSelect: () => session.toggleAppearance(false) },
             { label: 'Contents', shortcut: sc('toc.toggle'), onSelect: () => session.showSidebar('contents', false, true) },
             { label: 'Bookmarks', shortcut: sc('bookmarks.show'), onSelect: () => session.showSidebar('bookmarks', false) },
+            { label: 'Highlights and notes', shortcut: sc('notes.show'), onSelect: () => session.showSidebar('notes', false) },
             { label: 'Search in book', shortcut: sc('search.open'), onSelect: () => session.openSearch(false) },
             { label: bookmarked ? 'Remove bookmark' : 'Add bookmark', shortcut: sc('bookmark.toggle'), onSelect: session.toggleBookmark },
             { label: 'Go to…', shortcut: sc('position.goto'), onSelect: () => session.setGoto(true) },
@@ -265,6 +268,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
       ) : null,
     [session, search, searchField],
   );
+  const notesTab = useMemo(() => (session ? <NotesTab session={session} /> : null), [session]);
   const appearanceOpen = state?.appearance.open ?? false;
   const sidebarToggle = useMemo(
     () => (session ? { open: sidebarOpen, onToggle: session.toggleSidebar } : undefined),
@@ -424,6 +428,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
           tab={state.sidebar.tab}
           onTabChange={session.setSidebarTab}
           search={searchTab}
+          notes={notesTab}
           toc={state.toc}
           spans={state.spans}
           reading={state.reading}
@@ -451,6 +456,9 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
         instant={state?.appearance.byKey ?? false}
         onClose={() => session?.closeAppearance()}
       />
+      {session && ready && !failed && (
+        <NotesLayer session={session} host={host} openMenu={parts.openMenu} focusHome={focusHome} />
+      )}
       {session && ready && !failed && (
         <ReferencePanel session={session} host={host} pages={effectivePages} position={position} focusHome={focusHome} />
       )}

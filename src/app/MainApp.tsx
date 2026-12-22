@@ -11,6 +11,9 @@ import { Toaster } from '../ui/Toaster';
 import { listenForBookDrops } from './dragDrop';
 import { QuitContext } from './quitContext';
 import { LibraryDialogs, LibraryScreen } from './LibraryScreen';
+import { NotesScreen } from './NotesScreen';
+import { noteEditor } from '../features/notes/noteEditor';
+import { cancelNoteVisit, visitNote } from '../features/notes/noteVisit';
 import { StartupScreen } from './StartupScreen';
 import { StatsScreen } from './StatsScreen';
 import { SettingsScreen } from './SettingsScreen';
@@ -28,6 +31,8 @@ export default function MainApp() {
   const [, layoutChanged] = useState(0);
   useEffect(() => watchKeyboardLayout(() => layoutChanged((v) => v + 1)), []);
   const [statsOpen, setStatsOpen] = useState(false);
+  /** The Notes screen: of one book, or of all (null). */
+  const [notesOf, setNotesOf] = useState<{ bookId: string | null } | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   // #13: Settings is a full-window overlay; Escape closes it through the app router below.
   useOverlay('app.settings', 'screen', settingsOpen, () => setSettingsOpen(false));
@@ -59,6 +64,7 @@ export default function MainApp() {
   const [attempt, setAttempt] = useState(0);
   const saveRef = useRef<(() => Promise<void>) | null>(null);
   const quitting = useRef(false);
+  const draftWarned = useRef(false);
   const back = useCallback(() => useLibrary.getState().close(), []);
   const quit = useCallback(() => {
     if (quitting.current) return;
@@ -68,7 +74,7 @@ export default function MainApp() {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([
-          Promise.all([saveRef.current?.(), flushSettings()]),
+          Promise.all([saveRef.current?.(), flushSettings(), noteEditor.save()]),
           new Promise<void>((resolve) => {
             timer = setTimeout(resolve, 1500);
           }),
@@ -77,6 +83,15 @@ export default function MainApp() {
         console.warn('Position flush failed', e);
       } finally {
         clearTimeout(timer);
+      }
+      if (noteEditor.changed() && !draftWarned.current) {
+        // Once: what was typed is worth a second close.
+        draftWarned.current = true;
+        quitting.current = false;
+        toast.error('Your note could not be saved. Copy it, or close Folio again to quit without it.', {
+          id: 'note-draft',
+        });
+        return;
       }
       await invoke('app_quit', {});
     })().catch((e: unknown) => {
@@ -94,6 +109,7 @@ export default function MainApp() {
       }
       setSettingsOpen(false);
       setStatsOpen(false);
+      setNotesOf(null);
     })().catch(report);
   }, []);
   useEffect(() => {
@@ -113,6 +129,7 @@ export default function MainApp() {
             .then(() => {
               setSettingsOpen(false);
               setStatsOpen(false);
+              setNotesOf(null);
               back();
             })
             .catch(report);
@@ -213,6 +230,18 @@ export default function MainApp() {
               void useLibrary.getState().open(id).then((ok) => ok && setStatsOpen(false));
             }}
           />
+        ) : notesOf ? (
+          <NotesScreen
+            bookId={notesOf.bookId}
+            onBack={() => setNotesOf(null)}
+            onOpen={async ({ bookId, id }) => {
+              visitNote(bookId, id);
+              const ok = await useLibrary.getState().open(bookId);
+              if (ok) setNotesOf(null);
+              else cancelNoteVisit();
+              return ok;
+            }}
+          />
         ) : opened ? (
           <ReaderView
             key={opened.id}
@@ -225,7 +254,10 @@ export default function MainApp() {
             saveRef={saveRef}
           />
         ) : (
-          <LibraryScreen onStats={() => setStatsOpen(true)} onSettings={openSettings} />
+          <LibraryScreen onStats={() => setStatsOpen(true)}
+            onNotes={(bookId) => setNotesOf({ bookId })}
+            onSettings={openSettings}
+          />
         )}
       </div>
       {settingsOpen && (

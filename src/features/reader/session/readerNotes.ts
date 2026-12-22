@@ -1,0 +1,869 @@
+/**
+ * Highlights and notes in the open book: which there are, where they are in the text as it is now,
+ * the marks on the page, and what is selected or was clicked. It never moves the reader.
+ *
+ * A highlight is drawn only where its own words are (engine/annotations/anchor.ts). The file of an
+ * EPUB never changes, so there each section is checked when it is on the page. A TXT can be divided
+ * or decoded anew at any time: every place is checked as soon as the text is there, a passage that
+ * went elsewhere is looked for in the whole book, and one that is not found keeps its old anchor, so
+ * that it is back when the text is.
+ */
+import type {
+  Annotation,
+  AnnotationAddArgs,
+  AnnotationAnchor,
+  AnnotationColor,
+  Locator,
+} from '@contract/types';
+import { toast } from 'sonner';
+import {
+  contextOf,
+  findPlaces,
+  holds,
+  readText,
+  thePlace,
+  wanted,
+  type ReadText,
+} from '../../../engine/annotations/anchor';
+import type { NoteMarks } from '../../../engine/annotations/colors';
+import {
+  clearNotes,
+  onTop,
+  paintNotes,
+  POINTED,
+  type NoteSpan,
+} from '../../../engine/annotations/paint';
+import type { BookSource } from '../../../engine/book/BookSource';
+import { readSection } from '../../../engine/book/readSection';
+import type { LoadEvent } from '../../../engine/renderers/Renderer';
+import {
+  buildSectionText,
+  offsetOfBoundary,
+  sectionString,
+  type SectionText,
+} from '../../../engine/renderers/flow/sectionText';
+import { spanRange, type TextPoint, type TextSpan } from '../../../engine/search';
+import { NOTE_MAX, QUOTE_MAX } from '../../../ipc/annotationLimits';
+import { pageBox, type Box } from '../../notes/beside';
+import { noteEditor } from '../../notes/noteEditor';
+import {
+  failed,
+  inOrder,
+  noteStore,
+  removeWithUndo,
+  samePlace,
+  tellJoined,
+} from '../../notes/noteStore';
+import { NO_FILTER, type NoteFilter } from '../../notes/noteText';
+import { selectWithKeys } from '../../notes/selectKeys';
+import { watchSelection } from '../../notes/selectionWatch';
+import { readPassage } from '../../passages/passage';
+import { textLocator } from '../../passages/reference';
+import { placeOf, type Place } from '../../reader-parts/place';
+
+export interface ReaderNotesHooks {
+  /** The colours of the marks, and of the text on them, in the reading theme. */
+  look(): { marks: NoteMarks; ink: string };
+  /** Chapter and progress of a place; `sure` once the book has been measured. */
+  describe(at: TextPoint): { chapter: string | null; progress: number; sure: boolean };
+  /** The CFI of the start of a passage in an EPUB. */
+  cfi(sectionIndex: number, range: Range): string | null;
+  /** Whether a place can be read on the page shown. */
+  shows(at: Locator): boolean;
+  /** The first character on the page. */
+  start(): TextPoint | null;
+  /** The match of a search that is marked on the page shown. */
+  match(): (TextSpan & { sectionIndex: number }) | null;
+  /** The reader gave these keys a job of their own. */
+  taken(chord: string): boolean;
+}
+
+/** The small bar at a passage: at selected text, or at a highlight that was clicked. */
+export interface Strip {
+  /** Another number each time it appears. */
+  stamp: number;
+  /** null: selected text. */
+  id: string | null;
+  /** The document of the passage: selected text keeps the focus in it. */
+  doc: Document;
+  /** The lines of the passage that are on screen, in the app window. */
+  lines: readonly Box[];
+  /** Where the highlight was clicked. */
+  at: { x: number; y: number } | null;
+  /** It goes when this moves. */
+  place: Place;
+}
+export interface NotesState {
+  status: 'loading' | 'ready' | 'error';
+  /** In the order of the text. */
+  rows: readonly Annotation[];
+  /** Those whose words are not in the text as it is now, or not in one certain place. */
+  lost: ReadonlySet<string>;
+  /** Those that nothing can be said about yet: a part of the text could not be read. */
+  unread: ReadonlySet<string>;
+  strip: Strip | null;
+  /** Another number each time the text was laid out in another way (scroll, pages, a new TXT). */
+  layout: number;
+  /** The Notes tab: what it shows, and the row that was opened last. They outlive the sidebar. */
+  filter: NoteFilter;
+  opened: string | null;
+}
+
+/** A piece of text on the page: the thing that is highlighted, noted, copied. */
+export interface Marked {
+  doc: Document;
+  iframe: HTMLIFrameElement;
+  sectionIndex: number;
+  startChar: number;
+  endChar: number;
+  range: Range;
+}
+
+/** What a highlight is found by in the text. */
+type Marking = Pick<Annotation, 'id' | 'anchor' | 'quote' | 'prefix' | 'suffix'>;
+/** What is made of a piece of text: another highlight, or one that is there already. */
+type Plan = { same: Annotation } | { add: AnnotationAddArgs; over: Annotation[] };
+
+interface Mounted {
+  doc: Document;
+  iframe: HTMLIFrameElement;
+  text: SectionText;
+  /** The same without what is not read; made when there is something to check. */
+  read: ReadText | null;
+  /** Whether the words of a highlight are at its anchor in this document. */
+  held: Map<string, { anchor: AnnotationAnchor; ok: boolean }>;
+  spans: NoteSpan[];
+  painted: string;
+  /** The selection was let go over the text of the next section. */
+  crossed(): boolean;
+}
+
+/** The highlight that is still being written about has no id of its own yet. */
+const NEW_ID = String(Number.MAX_SAFE_INTEGER);
+/** A first look at every place of a TXT waits until the page is there. */
+const CHECK_DELAY_MS = 600;
+/** Then again after so long, where a part of the text could not be read; three times longer each time. */
+const RETRY_MS = 5000;
+const RETRIES = 4;
+/** A place in the book is another one from here on. */
+const MOVED = 0.0005;
+const SELECT_FIRST = 'notes-select';
+const NOTHING: ReadonlySet<string> = new Set();
+
+export class ReaderNotes {
+  readonly #bookId: string;
+  readonly #surface: HTMLElement;
+  readonly #hooks: ReaderNotesHooks;
+  #state: NotesState = {
+    status: 'loading',
+    rows: [],
+    lost: NOTHING,
+    unread: NOTHING,
+    strip: null,
+    layout: 0,
+    filter: NO_FILTER,
+    opened: null,
+  };
+  readonly #listeners = new Set<() => void>();
+  readonly #stops: (() => void)[];
+  readonly #docs = new Map<number, Mounted>();
+  #source: BookSource | null = null;
+  /** The text is on the page, and the pages of the source are the ones shown. */
+  #mounted = false;
+  #abort: AbortController | null = null;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #disposed = false;
+  #stamp = 0;
+  /** Every place was looked at in the text as it is now. Until then those of a TXT are not trusted. */
+  #placed = false;
+  /** A look at the places is under way. */
+  #looking = false;
+  /** Who waits for the end of it. */
+  #waiting: (() => void)[] = [];
+  /** Sections that could not be read, and how often that was tried again. */
+  #failed: ReadonlySet<number> = new Set();
+  #tries = 0;
+  /** The highlight that is just being made. The next one looks at what is there after it. */
+  #making: Promise<unknown> = Promise.resolve();
+  /** The highlight whose bar was open when the button went down: a click on it closes the bar. */
+  #pressed: string | null = null;
+  /** Made or changed last: Ctrl+Shift+N writes on it while it is on the page. */
+  #recent: string | null = null;
+
+  constructor(bookId: string, surface: HTMLElement, hooks: ReaderNotesHooks) {
+    this.#bookId = bookId;
+    this.#surface = surface;
+    this.#hooks = hooks;
+    this.#stops = [
+      noteStore.subscribe((change) => {
+        if (change.row.bookId !== bookId) return;
+        const { row } = change;
+        const was = change.kind === 'put' ? change.was : undefined;
+        const rows = this.#state.rows.filter((r) => r.id !== row.id);
+        const isNew = rows.length === this.#state.rows.length;
+        const lost = new Set(this.#state.lost);
+        const unread = new Set(this.#state.unread);
+        if (change.kind === 'put') {
+          rows.push(row);
+          rows.sort(inOrder);
+          if (was !== undefined && this.#wasLost.delete(was)) lost.add(row.id);
+          // Written while a TXT got new pages: its place is one on the old ones.
+          else if (isNew && this.#source?.format === 'txt') this.#checkLater(CHECK_DELAY_MS);
+        } else if (lost.delete(row.id)) this.#wasLost.add(row.id);
+        if (change.kind === 'gone') unread.delete(row.id);
+        this.#set({
+          rows,
+          lost,
+          unread,
+          ...(change.kind === 'gone' && this.#state.strip?.id === row.id ? { strip: null } : {}),
+        });
+        this.paint();
+      }),
+      noteEditor.subscribe(() => this.paint()),
+    ];
+    const press = () => this.#pressAnywhere();
+    surface.addEventListener('pointerdown', press, true);
+    this.#stops.push(() => surface.removeEventListener('pointerdown', press, true));
+    this.#stops.push(
+      selectWithKeys(surface, {
+        sections: () =>
+          [...this.#docs]
+            .filter(([, { doc }]) => doc.defaultView)
+            .map(([index, entry]) => ({ index, ...entry }))
+            .sort((a, b) => a.index - b.index),
+        start: hooks.start,
+        taken: hooks.taken,
+        onChange: this.closeStrip,
+      }),
+    );
+  }
+  readonly #wasLost = new Set<string>();
+
+  getState = (): NotesState => this.#state;
+  subscribe = (fn: () => void): (() => void) => {
+    this.#listeners.add(fn);
+    return () => void this.#listeners.delete(fn);
+  };
+  #set(patch: Partial<NotesState>): void {
+    if (this.#disposed) return;
+    this.#state = { ...this.#state, ...patch };
+    this.#listeners.forEach((fn) => fn());
+  }
+
+  // ───────────── the book ─────────────
+
+  load = async (): Promise<void> => {
+    this.#set({ status: 'loading' });
+    try {
+      const { annotations } = await noteStore.list(this.#bookId);
+      this.#placed = false;
+      this.#set({ status: 'ready', rows: [...annotations].sort(inOrder) });
+      this.paint();
+      if (this.#mounted) this.#checkAll();
+    } catch (error) {
+      console.warn('[notes] list', error);
+      this.#set({ status: 'error' });
+    }
+  };
+
+  /** Another text: what is known about places in the old one says nothing about it. */
+  useSource(source: BookSource): void {
+    this.unmounted();
+    this.#source = source;
+    this.#placed = false;
+    this.#failed = new Set();
+    this.#tries = 0;
+  }
+  /** The page goes: the bar with it. A note that is being written stays. */
+  unmounted(): void {
+    this.#mounted = false;
+    this.#abort?.abort();
+    this.#looking = false;
+    clearTimeout(this.#timer);
+    this.#docs.clear();
+    this.closeStrip();
+  }
+  /** The text is on the page. */
+  mounted(): void {
+    this.#mounted = true;
+    this.#set({ layout: this.#state.layout + 1 });
+    this.#checkAll();
+  }
+
+  dispose(): void {
+    this.#stops.forEach((stop) => stop());
+    this.unmounted();
+    this.#disposed = true;
+    this.#listeners.clear();
+    this.#looked();
+  }
+
+  /** Every renderer 'load' event: marks and listeners belong to the document. */
+  loaded({ index, doc }: LoadEvent): void {
+    const iframe = doc.defaultView?.frameElement as HTMLIFrameElement | null | undefined;
+    if (!iframe) return;
+    const entry: Mounted = {
+      doc,
+      iframe,
+      text: buildSectionText(doc),
+      read: null,
+      held: new Map(),
+      spans: [],
+      painted: '',
+      crossed: watchSelection(doc, iframe, {
+        onGone: () => this.#pressAnywhere(),
+        onSettled: () => {
+          const marked = this.#selected();
+          if (marked?.doc === doc) this.#show(null, marked);
+        },
+      }),
+    };
+    this.#docs.set(index, entry);
+    let frame = 0;
+    doc.addEventListener('pointermove', (e) => {
+      if (frame || (!entry.spans.length && !doc.documentElement.hasAttribute(POINTED))) return;
+      const { clientX, clientY, buttons } = e;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        doc.documentElement.toggleAttribute(
+          POINTED,
+          buttons === 0 && this.#hit(entry, clientX, clientY) !== null,
+        );
+      });
+    });
+    this.#paintIn(index, entry);
+    // What could not be read before can be read now.
+    if (this.#failed.has(index)) this.#checkLater(CHECK_DELAY_MS);
+  }
+
+  // ───────────── where they are ─────────────
+
+  /** The words of a highlight are where its anchor says, in this document. */
+  #holds(entry: Mounted, row: Marking): boolean {
+    const known = entry.held.get(row.id);
+    if (known?.anchor === row.anchor) return known.ok;
+    entry.read ??= readText(entry.doc, entry.text);
+    const ok = holds(entry.read, row.anchor, wanted(row));
+    entry.held.set(row.id, { anchor: row.anchor, ok });
+    return ok;
+  }
+
+  /**
+   * The words are at an anchor, and it is the place in the book it was before. A chapter that is in a
+   * TXT twice has the same words in both copies, and dividing the text anew can give one the number
+   * the other had.
+   */
+  #stayed({ anchor }: Marking): boolean {
+    return this.#source?.format !== 'txt' || this.#away(anchor)(anchor) < MOVED;
+  }
+  #isHere(entry: Mounted, row: Marking): boolean {
+    return this.#holds(entry, row) && (this.#placed || this.#stayed(row));
+  }
+  /** How far places are from where an anchor was in the book. */
+  #away =
+    ({ progress }: AnnotationAnchor) =>
+    ({ sectionIndex, startChar }: { sectionIndex: number; startChar: number }): number =>
+      Math.abs(this.#hooks.describe({ sectionIndex, charOffset: startChar }).progress - progress);
+
+  #checkAll(): void {
+    if (this.#source?.format === 'txt') this.#checkLater(CHECK_DELAY_MS);
+    else this.refresh();
+  }
+  #checkLater(ms: number): void {
+    if (!this.#mounted || this.#disposed) return;
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => void this.#check(), ms);
+  }
+  /** Looks at every place, and looks for the passages that are not at theirs. */
+  async #check(): Promise<void> {
+    clearTimeout(this.#timer);
+    this.#abort?.abort();
+    const { signal } = (this.#abort = new AbortController());
+    this.#looking = true;
+    try {
+      await this.#look(signal);
+    } catch (error) {
+      console.warn('[notes] places', error);
+    }
+    if (signal.aborted) return; // another one is on its way, or comes with the next page
+    this.#looking = false;
+    this.#looked();
+  }
+  #looked(): void {
+    this.#waiting.splice(0).forEach((go) => go());
+  }
+
+  async #look(signal: AbortSignal): Promise<void> {
+    await noteStore.settled(); // the rows as they are when everything that was asked for is written
+    const source = this.#source;
+    if (!source || signal.aborted) return;
+    const sections = new Map<number, Annotation[]>();
+    for (const row of this.#state.rows) {
+      const at = row.anchor.sectionIndex;
+      sections.set(at, [...(sections.get(at) ?? []), row]);
+    }
+    const away: Annotation[] = [];
+    const lost = new Set<string>();
+    /** Nothing is said about a passage as long as it could be in a section that cannot be read. */
+    const unread = new Set<string>();
+    const failing = new Set<number>();
+    for (const [index, own] of sections) {
+      let read: ReadText | null = null;
+      if (index < source.sections.length)
+        try {
+          read = readText(await readSection(source, index));
+        } catch (error) {
+          console.warn(`[notes] section ${index}`, error);
+          failing.add(index);
+          own.forEach((row) => unread.add(row.id));
+          continue;
+        }
+      if (signal.aborted) return;
+      for (const row of own)
+        if (!read || !holds(read, row.anchor, wanted(row)) || !this.#stayed(row)) away.push(row);
+      await new Promise((r) => setTimeout(r)); // reading comes first
+      if (signal.aborted) return;
+    }
+    if (away.length) {
+      const search = await findPlaces(source, away.map(wanted), signal);
+      if (signal.aborted) return;
+      search.unread.forEach((index) => failing.add(index));
+      const moves = away.map(async (row, i) => {
+        if (search.unread.length) return void unread.add(row.id);
+        const to = thePlace(search.found[i]!, this.#away(row.anchor));
+        if (!to) return void lost.add(row.id);
+        const { chapter, progress } = this.#hooks.describe({
+          sectionIndex: to.sectionIndex,
+          charOffset: to.startChar,
+        });
+        const anchor = { ...to, cfi: null, progress, chapterTitle: chapter };
+        if (!(await this.#move(row, anchor, signal))) unread.add(row.id);
+      });
+      // Only then are the rows those of this text: until they are written, the old anchors stand there.
+      await Promise.all(moves);
+      if (signal.aborted) return;
+    }
+    this.#placed = true;
+    this.#failed = failing;
+    this.#set({ lost, unread });
+    this.refresh();
+    this.paint();
+    if (unread.size && this.#tries < RETRIES) this.#checkLater(RETRY_MS * 3 ** this.#tries++);
+  }
+
+  /**
+   * Stores a place that was found, unless the highlight is at another one by the time that is written,
+   * or removed. False when it could not be stored.
+   */
+  #move(
+    { id, anchor: from }: Annotation,
+    anchor: AnnotationAnchor,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    return noteStore
+      .update(id, { anchor }, (row) => !signal?.aborted && samePlace(row.anchor, from))
+      .then(
+        () => true,
+        (error) => {
+          console.warn('[notes] place', error);
+          return false;
+        },
+      );
+  }
+
+  /**
+   * Chapter and progress as the book has them now: a TXT was divided anew, or an EPUB was measured
+   * after a highlight had been made. The list of all books shows what is stored.
+   */
+  refresh(): void {
+    if (!this.#mounted || this.#state.status !== 'ready' || !this.#trusted()) return;
+    for (const row of this.#state.rows) {
+      const { anchor } = row;
+      if (this.#state.lost.has(row.id) || this.#state.unread.has(row.id)) continue;
+      const { chapter, progress, sure } = this.#hooks.describe({
+        sectionIndex: anchor.sectionIndex,
+        charOffset: anchor.startChar,
+      });
+      if (!sure) return;
+      if (chapter === anchor.chapterTitle && Math.abs(progress - anchor.progress) < MOVED) continue;
+      void this.#move(row, { ...anchor, chapterTitle: chapter, progress });
+    }
+  }
+  /** The anchors are places in the text as it is now. */
+  #trusted(): boolean {
+    return this.#placed || this.#source?.format !== 'txt';
+  }
+
+  /** Where to go for a highlight; null when that is not known, or not yet (whenPlaced). */
+  locatorOf(id: string): Locator | null {
+    const row = this.#state.rows.find((r) => r.id === id);
+    const { lost, unread } = this.#state;
+    if (!row || !this.#trusted() || lost.has(id) || unread.has(id)) return null;
+    const { sectionIndex, startChar, progress } = row.anchor;
+    return textLocator({ sectionIndex, charOffset: startChar }, progress);
+  }
+  /** Once the places have been looked at: a TXT may just have been divided anew. */
+  async whenPlaced(id: string): Promise<Locator | null> {
+    await noteStore.settled(); // the list itself may still be on its way
+    if (!this.#disposed && (!this.#trusted() || this.#state.unread.has(id)))
+      await new Promise<void>((done) => {
+        this.#waiting.push(done);
+        if (this.#mounted && !this.#looking) void this.#check();
+      });
+    return this.locatorOf(id);
+  }
+
+  // ───────────── the marks ─────────────
+
+  /** What is drawn: every highlight, and the one a note is just being written for. */
+  #shown(): readonly (Pick<
+    Annotation,
+    'id' | 'anchor' | 'quote' | 'prefix' | 'suffix' | 'color'
+  > & { noted: boolean })[] {
+    const draft = noteEditor.get();
+    const over = new Set(draft?.over.map((row) => row.id));
+    const kept = this.#state.rows.filter((row) => !over.has(row.id));
+    const rows = kept.map((row) => ({
+      ...row,
+      color: draft?.row?.id === row.id ? draft.color : row.color,
+      noted: row.note !== null,
+    }));
+    const add = draft?.bookId === this.#bookId ? draft.add : null;
+    return add ? [...rows, { ...add, id: NEW_ID, color: draft!.color, noted: true }] : rows;
+  }
+
+  /** Brings the marks up to date in every mounted section (also after a change of the theme). */
+  paint = (): void => {
+    if (this.#disposed) return;
+    for (const [index, entry] of this.#docs) {
+      if (entry.doc.defaultView) this.#paintIn(index, entry);
+      else this.#docs.delete(index);
+    }
+  };
+  #paintIn(index: number, entry: Mounted): void {
+    const { marks, ink } = this.#hooks.look();
+    let astray = false;
+    entry.spans = this.#shown()
+      .filter((row) => {
+        if (row.anchor.sectionIndex !== index) return false;
+        const ok = this.#isHere(entry, row);
+        const { lost, unread } = this.#state;
+        if (!ok && row.id !== NEW_ID && !lost.has(row.id) && !unread.has(row.id)) astray = true;
+        return ok;
+      })
+      .map(({ id, anchor, color, noted }) => ({
+        id,
+        startChar: anchor.startChar,
+        endChar: anchor.endChar,
+        color,
+        noted,
+      }));
+    if (astray && !this.#looking) this.#checkLater(CHECK_DELAY_MS);
+    const painted = entry.spans.length ? JSON.stringify([entry.spans, ink, marks]) : '';
+    if (painted === entry.painted) return;
+    entry.painted = painted;
+    if (painted) paintNotes(entry.doc, entry.text, entry.spans, marks, ink);
+    else {
+      clearNotes(entry.doc);
+      entry.doc.documentElement.removeAttribute(POINTED);
+    }
+  }
+
+  /** The highlight one sees at a point of a section document. */
+  #hit(entry: Mounted, x: number, y: number): NoteSpan | null {
+    const under = entry.spans.filter((span) => {
+      const range = spanRange(entry.doc, entry.text, {
+        charOffset: span.startChar,
+        length: span.endChar - span.startChar,
+      });
+      const box = range?.getBoundingClientRect();
+      if (!range || !box || y < box.top || y > box.bottom) return false;
+      return Array.from(range.getClientRects()).some(
+        (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom,
+      );
+    });
+    return under.sort(onTop)[0] ?? null;
+  }
+  /** The highlight at a point of the app window, in one of the sections. */
+  hitAt(sectionIndex: number, x: number, y: number): Annotation | null {
+    const entry = this.#docs.get(sectionIndex);
+    if (!entry?.doc.defaultView) return null;
+    const frame = entry.iframe.getBoundingClientRect();
+    const hit = this.#hit(entry, x - frame.left, y - frame.top);
+    return (hit && this.#state.rows.find((r) => r.id === hit.id)) ?? null;
+  }
+
+  // ───────────── the bar ─────────────
+
+  /** A plain click in the text, in coordinates of its document. True when it was on a highlight. */
+  clicked(sectionIndex: number, x: number, y: number): boolean {
+    const entry = this.#docs.get(sectionIndex);
+    const pressed = this.#pressed;
+    this.#pressed = null;
+    if (!entry || !(entry.doc.getSelection()?.isCollapsed ?? true)) return false;
+    const hit = this.#hit(entry, x, y);
+    if (!hit || hit.id === NEW_ID) return false;
+    const marked = this.#markedAt(sectionIndex, entry, hit.startChar, hit.endChar);
+    const frame = entry.iframe.getBoundingClientRect();
+    if (marked && hit.id !== pressed)
+      this.#show(hit.id, marked, { x: frame.left + x, y: frame.top + y });
+    return true;
+  }
+  #pressAnywhere(): void {
+    this.#pressed = this.#state.strip?.id ?? null;
+    this.closeStrip();
+  }
+  closeStrip = (): void => {
+    if (this.#state.strip) this.#set({ strip: null });
+  };
+  #show(id: string | null, marked: Marked, at: Strip['at'] = null): void {
+    const lines = this.#linesOf(marked);
+    if (!lines.length) return;
+    const node = marked.range.startContainer;
+    this.#set({
+      strip: {
+        stamp: ++this.#stamp,
+        id,
+        doc: marked.doc,
+        lines,
+        at,
+        place: placeOf(node.parentElement ?? marked.doc.documentElement, marked.iframe),
+      },
+    });
+  }
+  /** The lines of a passage that are on screen. */
+  #linesOf({ range, iframe }: Marked): Box[] {
+    const frame = iframe.getBoundingClientRect();
+    const page = pageBox(this.#surface, iframe);
+    return Array.from(range.getClientRects?.() ?? []) // not in jsdom
+      .map((r) => ({
+        left: Math.max(page.left, frame.left + r.left),
+        top: Math.max(page.top, frame.top + r.top),
+        right: Math.min(page.right, frame.left + r.right),
+        bottom: Math.min(page.bottom, frame.top + r.bottom),
+      }))
+      .filter((b) => b.right - b.left > 1 && b.bottom - b.top > 1);
+  }
+  #markedAt(
+    sectionIndex: number,
+    { doc, iframe, text }: Mounted,
+    startChar: number,
+    endChar: number,
+  ): Marked | null {
+    const range = spanRange(doc, text, { charOffset: startChar, length: endChar - startChar });
+    return range && { doc, iframe, sectionIndex, startChar, endChar, range };
+  }
+
+  /** The selected text, without the white space around it. */
+  #selected(): Marked | null {
+    for (const [index, entry] of this.#docs) {
+      const s = entry.doc.defaultView && entry.doc.getSelection();
+      if (!s || s.isCollapsed || !s.rangeCount) continue;
+      const range = s.getRangeAt(0);
+      const raw = sectionString(entry.text);
+      let start = offsetOfBoundary(entry.text, range.startContainer, range.startOffset);
+      let end = offsetOfBoundary(entry.text, range.endContainer, range.endOffset);
+      while (start < end && /\s/.test(raw[start]!)) start++;
+      while (end > start && /\s/.test(raw[end - 1]!)) end--;
+      if (start < end) return this.#markedAt(index, entry, start, end);
+    }
+    return null;
+  }
+  /** The match of a search on the page: marked, and as good as selected. */
+  #match(): Marked | null {
+    const hit = this.#hooks.match();
+    const entry = hit && this.#docs.get(hit.sectionIndex);
+    return entry?.doc.defaultView
+      ? this.#markedAt(hit!.sectionIndex, entry, hit!.charOffset, hit!.charOffset + hit!.length)
+      : null;
+  }
+  /** What the open bar is about. */
+  current(): Marked | null {
+    const id = this.#state.strip?.id;
+    if (!id) return this.#selected();
+    for (const [index, entry] of this.#docs) {
+      const span = entry.spans.find((s) => s.id === id);
+      if (span) return this.#markedAt(index, entry, span.startChar, span.endChar);
+    }
+    return null;
+  }
+
+  // ───────────── what the reader does ─────────────
+
+  /** The text that is meant: selected, or else found by a search. Or a word on why there is none. */
+  #meant(): Marked | string {
+    const marked = this.#selected() ?? this.#match();
+    if (!marked) return 'Select some text first, with the mouse or with Shift and an arrow key.';
+    if (this.#docs.get(marked.sectionIndex)!.crossed())
+      return 'A highlight has to stay inside one chapter. Select up to its end, or from the start of the next one.';
+    return marked;
+  }
+
+  /** What becomes of a piece of text, seen from the highlights that are there now. Or a word on why not. */
+  #plan(meant: Marked, color: AnnotationColor): Plan | string {
+    const { doc, sectionIndex } = meant;
+    const entry = this.#docs.get(sectionIndex);
+    if (entry?.doc !== doc) return 'This page is gone. Select the text again.';
+    // One highlight comes in place of those that it runs over, over all of their text.
+    let { startChar, endChar } = meant;
+    let over: Annotation[] = [];
+    for (let grown = true; grown;) {
+      const all = this.#state.rows.filter(
+        (row) =>
+          row.anchor.sectionIndex === sectionIndex &&
+          row.anchor.startChar < endChar &&
+          row.anchor.endChar > startChar &&
+          this.#isHere(entry, row),
+      );
+      grown = all.length > over.length;
+      over = all;
+      startChar = Math.min(startChar, ...over.map((r) => r.anchor.startChar));
+      endChar = Math.max(endChar, ...over.map((r) => r.anchor.endChar));
+    }
+    const same = over.find((r) => r.anchor.startChar === startChar && r.anchor.endChar === endChar);
+    if (same && over.length === 1) return { same };
+    const marked = this.#markedAt(sectionIndex, entry, startChar, endChar);
+    const words = marked && readPassage(doc, marked.range, sectionIndex);
+    if (!words) return 'There is no text in this selection.';
+    const quote = words.paragraphs.join('\n');
+    const most = QUOTE_MAX.toLocaleString();
+    if (quote.length > QUOTE_MAX)
+      return over.length
+        ? `Joined with the highlight it runs over, this is too long. A highlight can have up to ${most} characters.`
+        : `This is too long for one highlight. Select up to ${most} characters.`;
+    const notes = [...new Set(over.flatMap((r) => r.note ?? []))].join('\n\n');
+    if (notes.length > NOTE_MAX) return 'The notes of these highlights are too long to be joined.';
+    const start = marked!.range.cloneRange();
+    start.collapse(true);
+    const { chapter, progress } = this.#hooks.describe({ sectionIndex, charOffset: startChar });
+    return {
+      over,
+      add: {
+        bookId: this.#bookId,
+        anchor: {
+          sectionIndex,
+          startChar,
+          endChar,
+          cfi: this.#hooks.cfi(sectionIndex, start),
+          progress,
+          chapterTitle: chapter,
+        },
+        quote,
+        ...contextOf(doc, entry.text, startChar, endChar),
+        color,
+        note: notes || null,
+        ...(over.length ? { createdAt: Math.min(...over.map((r) => r.createdAt)) } : {}),
+      },
+    };
+  }
+
+  /** Colours the selected text, or the highlight the bar is open for. The selection stays if it fails. */
+  highlight = async (color: AnnotationColor = noteStore.color()): Promise<void> => {
+    const id = this.#state.strip?.id;
+    if (id) return this.recolor(id, color);
+    const meant = this.#meant();
+    if (typeof meant === 'string') return void toast(meant, { id: SELECT_FIRST });
+    const found = !this.#selected();
+    const making = this.#making.then(() => this.#mark(meant, color, found));
+    this.#making = making;
+    return making;
+  };
+  /** `found`: by a search, not selected. */
+  async #mark(meant: Marked, color: AnnotationColor, found: boolean): Promise<void> {
+    let plan = this.#plan(meant, color);
+    if (typeof plan === 'object' && 'over' in plan && this.#isWritten(plan)) {
+      // The note goes with the highlights as they were; then they are joined.
+      if (!(await noteEditor.free())) return;
+      noteEditor.discard();
+      plan = this.#plan(meant, color);
+    }
+    if (typeof plan === 'string') return void toast(plan, { id: SELECT_FIRST });
+    try {
+      if ('same' in plan) {
+        this.#recent = plan.same.id;
+        if (plan.same.color !== color) await noteStore.update(plan.same.id, { color });
+      } else {
+        const joined = plan.over.length
+          ? await noteStore.join(plan.add, plan.over)
+          : { row: await noteStore.add(plan.add), gone: [] };
+        this.#recent = joined.row.id;
+        tellJoined(joined);
+      }
+      // The mark of the search hides the colour.
+      if (found) toast('Highlighted', { id: SELECT_FIRST, duration: 2000 });
+      meant.doc.getSelection()?.removeAllRanges();
+      this.closeStrip();
+    } catch (error) {
+      failed(
+        'The highlight could not be saved. The text is still selected: try again.',
+        'note-write',
+      )(error);
+    }
+  }
+  /** The note that is being written belongs to a highlight that a new one would run over. */
+  #isWritten({ add: { anchor }, over }: Extract<Plan, { over: unknown }>): boolean {
+    const draft = noteEditor.get();
+    if (draft?.bookId !== this.#bookId) return false;
+    if (draft.row) return over.some((row) => row.id === draft.row!.id);
+    const at = draft.add!.anchor;
+    return (
+      at.sectionIndex === anchor.sectionIndex &&
+      at.startChar < anchor.endChar &&
+      at.endChar > anchor.startChar
+    );
+  }
+  recolor = async (id: string, color: AnnotationColor): Promise<void> => {
+    if (this.#state.rows.find((r) => r.id === id)?.color === color) return;
+    await noteStore
+      .update(id, { color })
+      .catch(failed('The colour could not be changed.', 'note-write'));
+  };
+
+  /** Opens the note of the highlight in question, or of the selected text; the highlight comes with it. */
+  write = async (): Promise<void> => {
+    const id = this.#state.strip?.id;
+    const lines = this.#state.strip?.lines ?? [];
+    if (id) return this.edit(id, lines);
+    await this.#making;
+    if (!this.#selected() && !this.#match() && this.#recent) {
+      const at = this.locatorOf(this.#recent);
+      if (at && this.#hooks.shows(at)) return this.edit(this.#recent);
+    }
+    const meant = this.#meant();
+    if (typeof meant === 'string') return void toast(meant, { id: SELECT_FIRST });
+    const near = this.#linesOf(meant);
+    if (!(await noteEditor.free())) return;
+    const plan = this.#plan(meant, noteStore.color());
+    if (typeof plan === 'string') return void toast(plan, { id: SELECT_FIRST });
+    await noteEditor.open('same' in plan ? { row: plan.same } : plan, near);
+    meant.doc.getSelection()?.removeAllRanges();
+    this.closeStrip();
+  };
+  edit = async (id: string, near?: readonly Box[]): Promise<void> => {
+    const row = this.#state.rows.find((r) => r.id === id);
+    if (!row) return;
+    this.#recent = id;
+    await noteEditor.open({ row }, near ?? this.#linesOnPage(id));
+    this.closeStrip();
+  };
+  /** Where the passage of the note that is being written is now; nothing when it is not on the page. */
+  draftLines = (): Box[] => {
+    const draft = noteEditor.get();
+    return draft ? this.#linesOnPage(draft.row?.id ?? NEW_ID) : [];
+  };
+  #linesOnPage(id: string): Box[] {
+    for (const [index, entry] of this.#docs) {
+      const span = entry.doc.defaultView && entry.spans.find((s) => s.id === id);
+      const marked = span && this.#markedAt(index, entry, span.startChar, span.endChar);
+      if (marked) return this.#linesOf(marked);
+    }
+    return [];
+  }
+  remove = async (id: string): Promise<void> => {
+    const row = this.#state.rows.find((r) => r.id === id);
+    if (row) await removeWithUndo(row);
+  };
+
+  setFilter = (filter: NoteFilter): void => this.#set({ filter });
+  setOpened = (opened: string | null): void => this.#set({ opened });
+}

@@ -207,6 +207,29 @@ export function pageContext(
   };
 }
 
+/** The menu for a piece of text that need not be selected, at a point of the app window. */
+export function passageContext(
+  { iframe, sectionIndex, range }: { iframe: HTMLIFrameElement; sectionIndex: number; range: Range },
+  at: { x: number; y: number },
+): PointedContext {
+  const doc = iframe.contentDocument!;
+  const blocks = readingBlocks(doc, range);
+  const passage = readPassage(doc, range, sectionIndex);
+  return {
+    context: {
+      ...at,
+      sectionIndex,
+      charOffset: offsetOfBoundary(buildSectionText(doc), range.startContainer, range.startOffset),
+      selection: passage?.paragraphs.join('\n') ?? '',
+      searchText: blocks.length === 1 ? blocks[0]! : '',
+      passage,
+      image: null,
+      link: null,
+    },
+    place: placeOf(range.startContainer.parentElement ?? doc.documentElement, iframe),
+  };
+}
+
 function largestPicture(pages: HTMLIFrameElement[], page: DOMRect): Element | null {
   let best: Element | null = null;
   let most = 0;

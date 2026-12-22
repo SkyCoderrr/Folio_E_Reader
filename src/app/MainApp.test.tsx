@@ -35,8 +35,17 @@ vi.mock('./SettingsScreen', () => ({ SettingsScreen: () => <button>pane</button>
 vi.mock('./StatsScreen', () => ({
   StatsScreen: ({ onBack }: { onBack(): void }) => <button onClick={onBack}>stats</button>,
 }));
+vi.mock('./NotesScreen', () => ({
+  NotesScreen: ({ bookId, onOpen }: { bookId: string | null; onOpen(row: unknown): Promise<boolean> }) => (
+    <button onClick={() => void onOpen({ id: '7', bookId: books[1]!.id })}>notes of {bookId ?? 'all'}</button>
+  ),
+}));
 
 import MainApp from './MainApp';
+import { noteEditor } from '../features/notes/noteEditor';
+import { noteStore } from '../features/notes/noteStore';
+import { takeNoteVisit } from '../features/notes/noteVisit';
+import { noteRow } from '../features/notes/testRows';
 import { useLibrary } from '../state/libraryStore';
 import { overlays } from '../state/overlayStore';
 
@@ -242,4 +251,49 @@ it('never offers to remove a book while its folder is unplugged, and notices whe
   await act(async () => void window.dispatchEvent(new Event('focus')));
   await settle();
   expect(host.textContent).not.toContain('books cannot be opened');
+});
+
+it('opens a book from the Notes screen at the highlight, once', async () => {
+  await start();
+  await act(async () => button('Notes').click());
+  await act(async () => button('notes of all').click());
+  await settle();
+  expect(host.textContent).toContain(`reading ${books[1]!.title}`);
+  expect(takeNoteVisit(books[1]!.id)).toBe('7');
+  expect(takeNoteVisit(books[1]!.id)).toBeNull();
+});
+
+it('does not go to the highlight later when its book did not open', async () => {
+  await start();
+  const respond = ipc.invoke.getMockImplementation()!;
+  ipc.invoke.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name === 'book_open') throw { code: 'BOOK_FILE_MISSING', message: '' };
+    return respond(name, args);
+  });
+  await act(async () => button('Notes').click());
+  await act(async () => button('notes of all').click());
+  await settle();
+  expect(host.textContent).toContain('notes of all');
+  expect(takeNoteVisit(books[1]!.id)).toBeNull();
+});
+
+it('saves the note that is being written before it quits, and stays once when that fails', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  const quits = () => ipc.invoke.mock.calls.filter(([n]) => n === 'app_quit').length;
+  const update = vi.spyOn(noteStore, 'update').mockRejectedValue({ code: 'DB_ERROR', message: '' });
+  await start();
+  await noteEditor.open({ row: noteRow('1') });
+  noteEditor.edit({ text: 'Typed' });
+  const before = quits();
+  const close = async () => {
+    await act(async () => ipc.listeners.get('app://close-requested')!(null));
+    await settle();
+  };
+  await close();
+  expect(update).toHaveBeenCalledWith('1', { note: 'Typed' });
+  expect(quits()).toBe(before);
+  expect(document.body.textContent).toContain('close Folio again to quit without it');
+  await close();
+  expect(quits()).toBe(before + 1);
+  noteEditor.discard();
 });

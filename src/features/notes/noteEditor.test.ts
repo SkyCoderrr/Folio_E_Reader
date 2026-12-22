@@ -1,0 +1,137 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { noteEditor } from './noteEditor';
+import { addArgs, noteRow } from './testRows';
+
+const { store, toast } = vi.hoisted(() => {
+  const listeners: ((change: unknown) => void)[] = [];
+  return {
+    store: {
+      listeners,
+      add: vi.fn(),
+      update: vi.fn(),
+      join: vi.fn(),
+      subscribe: (fn: (change: unknown) => void) => listeners.push(fn),
+    },
+    toast: { error: vi.fn() },
+  };
+});
+vi.mock('./noteStore', () => ({ noteStore: store, tellJoined: vi.fn() }));
+vi.mock('sonner', () => ({ toast }));
+const tell = (change: unknown) => store.listeners.forEach((fn) => fn(change));
+const add = addArgs(noteRow('1'));
+const dbError = { code: 'DB_ERROR', message: '' };
+
+beforeEach(() => {
+  noteEditor.discard();
+  vi.resetAllMocks();
+  store.add.mockResolvedValue(noteRow('5'));
+  store.update.mockResolvedValue(noteRow('1'));
+  vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+});
+
+describe('writing a note', () => {
+  it('makes the highlight only when it is saved', async () => {
+    await noteEditor.open({ add });
+    expect(noteEditor.close()).toBe(true); // nothing was typed: as if it had not been asked for
+    expect(store.add).not.toHaveBeenCalled();
+    await noteEditor.open({ add });
+    noteEditor.edit({ text: 'A thought\n' });
+    noteEditor.edit({ color: 'blue' });
+    await noteEditor.save();
+    expect(store.add).toHaveBeenCalledWith({ ...add, color: 'blue', note: 'A thought' });
+    expect(noteEditor.get()).toBeNull();
+  });
+  it('asks before typed words are dropped, and goes on when typing goes on', async () => {
+    await noteEditor.open({ row: noteRow('1', { note: 'old' }) });
+    noteEditor.edit({ text: 'new' });
+    expect(noteEditor.close()).toBe(false);
+    expect(noteEditor.get()).toMatchObject({ asking: true, text: 'new' });
+    noteEditor.edit({ text: 'newer' });
+    expect(noteEditor.get()!.asking).toBe(false);
+    noteEditor.edit({ text: 'old' });
+    expect(noteEditor.close()).toBe(true);
+  });
+  it('writes only what is different', async () => {
+    await noteEditor.open({ row: noteRow('1', { note: 'old' }) });
+    noteEditor.edit({ color: 'rose' });
+    await noteEditor.save();
+    expect(store.update).toHaveBeenCalledWith('1', { color: 'rose' });
+  });
+  it('removes a note that was emptied, and keeps its highlight', async () => {
+    await noteEditor.open({ row: noteRow('1', { note: 'old' }) });
+    noteEditor.edit({ text: ' \n' });
+    await noteEditor.save();
+    expect(store.update).toHaveBeenCalledWith('1', { note: null });
+  });
+  it('keeps the words when they could not be saved, and says so', async () => {
+    store.add.mockRejectedValueOnce(dbError);
+    await noteEditor.open({ add });
+    noteEditor.edit({ text: 'Kept' });
+    expect(await noteEditor.save()).toBe(false);
+    expect(noteEditor.get()).toMatchObject({ text: 'Kept', saving: false });
+    expect(noteEditor.get()!.problem).toBeTruthy();
+    expect(await noteEditor.save()).toBe(true);
+  });
+  it('saves one note before another is opened, and does not open it when that fails', async () => {
+    await noteEditor.open({ row: noteRow('1') });
+    noteEditor.edit({ text: 'First' });
+    store.update.mockRejectedValueOnce(dbError);
+    await noteEditor.open({ row: noteRow('2') });
+    expect(noteEditor.get()).toMatchObject({ text: 'First' });
+    expect(toast.error).toHaveBeenCalledOnce();
+    await noteEditor.open({ row: noteRow('2') });
+    expect(store.update).toHaveBeenLastCalledWith('1', { note: 'First' });
+    expect(noteEditor.get()!.row!.id).toBe('2');
+  });
+  it('saves once however often it is asked to', async () => {
+    await noteEditor.open({ add });
+    noteEditor.edit({ text: 'Once' });
+    await Promise.all([noteEditor.save(), noteEditor.save(), noteEditor.leave()]);
+    expect(store.add).toHaveBeenCalledOnce();
+  });
+  it('is saved when its book is left, not when another one is', async () => {
+    await noteEditor.open({ add });
+    noteEditor.edit({ text: 'Mine' });
+    await noteEditor.leave('c'.repeat(32));
+    expect(store.add).not.toHaveBeenCalled();
+    await noteEditor.leave(add.bookId);
+    expect(store.add).toHaveBeenCalledOnce();
+  });
+  it('outlives the highlight it was written for', async () => {
+    const row = noteRow('1', { note: 'old' });
+    await noteEditor.open({ row });
+    noteEditor.edit({ text: 'new' });
+    tell({ kind: 'gone', row });
+    expect(noteEditor.get()).toMatchObject({ row: null, text: 'new' });
+    await noteEditor.save();
+    expect(store.add).toHaveBeenCalledWith({ ...add, note: 'new' });
+  });
+  it('belongs to its highlight again when Undo brings that back', async () => {
+    const row = noteRow('1', { note: 'old' });
+    await noteEditor.open({ row });
+    noteEditor.edit({ text: 'new', color: 'blue' });
+    tell({ kind: 'gone', row });
+    tell({ kind: 'put', row: noteRow('7') }); // another one
+    expect(noteEditor.get()!.row).toBeNull();
+    tell({ kind: 'put', row: { ...row, id: '9' }, was: '1' });
+    expect(noteEditor.get()).toMatchObject({ row: { id: '9' }, text: 'new', color: 'blue' });
+    await noteEditor.save();
+    expect(store.add).not.toHaveBeenCalled();
+    expect(store.update).toHaveBeenCalledWith('9', { note: 'new', color: 'blue' });
+  });
+  it('takes the place of the highlights that its passage runs over, once it is saved', async () => {
+    store.join.mockResolvedValue({ row: noteRow('9'), gone: [] });
+    const over = [noteRow('1', { note: 'old' })];
+    await noteEditor.open({ add: { ...add, note: 'old' }, over });
+    expect(noteEditor.close()).toBe(true); // nothing was typed
+    await noteEditor.open({ add: { ...add, note: 'old' }, over });
+    noteEditor.edit({ text: 'old and new' });
+    await noteEditor.save();
+    expect(store.join).toHaveBeenCalledWith({ ...add, note: 'old and new' }, over);
+  });
+  it('closes with its highlight when nothing was changed', async () => {
+    await noteEditor.open({ row: noteRow('1') });
+    tell({ kind: 'gone', row: noteRow('1') });
+    expect(noteEditor.get()).toBeNull();
+  });
+});

@@ -85,13 +85,15 @@ export class PagedFrames {
       position: 'relative',
       width: '100%',
       height: '100%',
-      overflow: 'hidden',
+      overflow: 'clip',
       outline: 'none',
       overscrollBehavior: 'contain',
     });
     const clip = document.createElement('div');
     clip.className = 'er-paged-clip';
-    Object.assign(clip.style, { position: 'absolute', overflow: 'hidden', contain: 'layout paint' });
+    // `clip`, not `hidden`: the browser scrolls a hidden box to show the end of a selection that is
+    // made longer past the page, and the columns would stand askew from then on.
+    Object.assign(clip.style, { position: 'absolute', overflow: 'clip', contain: 'layout paint' });
     root.append(clip);
     host.append(root);
     this.root = root;

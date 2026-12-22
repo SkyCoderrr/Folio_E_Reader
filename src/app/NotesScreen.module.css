@@ -1,0 +1,109 @@
+.screen {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background: var(--surface-0);
+}
+.title {
+  margin: 0;
+  overflow: hidden;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+.page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  color: var(--text-2);
+  font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
+}
+/* Focused by the screen itself, never by Tab. */
+.page:focus-visible {
+  outline: none;
+}
+/* One column that stays readable on a very wide window; the scroll bar is at the window's edge. */
+.tools,
+.list > * {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  margin-inline: auto;
+}
+.tools {
+  flex: none;
+  padding: var(--space-3) var(--space-2) var(--space-2);
+}
+.scope {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline: var(--space-4) var(--space-2);
+}
+.scope > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scope > button {
+  flex: none;
+}
+.list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable both-edges;
+  padding-block-end: var(--space-7);
+  scroll-padding-block: 36px var(--space-4);
+  --note-lines: 8; /* there is room to read here */
+}
+/* The headings that stay on top while their part scrolls stand on this screen's own surface. */
+.list h3 {
+  background: var(--surface-0);
+}
+.book {
+  padding: var(--space-5) var(--space-4) var(--space-1) calc(var(--space-2) + var(--space-3));
+}
+.bookTitle {
+  margin: 0;
+  color: var(--text-1);
+  font-size: var(--fs-subtitle);
+  line-height: var(--lh-subtitle);
+  letter-spacing: var(--tracking-subtitle);
+  font-weight: var(--fw-strong);
+  overflow-wrap: anywhere;
+}
+.bookLine {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.message {
+  max-width: 360px;
+  margin: auto;
+  padding: 0 var(--space-5) 12vh;
+  text-align: center;
+}
+.message p {
+  margin: 0;
+}
+.message .messageTitle {
+  margin-block-end: var(--space-2);
+  color: var(--text-1);
+  font-size: var(--fs-subtitle);
+  line-height: var(--lh-subtitle);
+  font-weight: var(--fw-strong);
+}
+.message button {
+  margin-block-start: var(--space-5);
+}
+.loading {
+  animation: loading var(--dur-hover) var(--ease-out) 400ms both;
+}
+@keyframes loading {
+  from {
+    opacity: 0;
+  }
+}

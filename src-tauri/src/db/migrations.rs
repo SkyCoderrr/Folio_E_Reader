@@ -3,13 +3,14 @@ use crate::contract::{AppError, ErrorCode};
 use rusqlite::{Connection, OpenFlags, backup::Backup};
 use std::{path::Path, time::Duration};
 
-pub const VERSION: i64 = 4;
+pub const VERSION: i64 = 5;
 // Immutable, numbered migration; do not embed the latest contract snapshot here.
 const MIGRATIONS: &[&str] = &[
     include_str!("001_initial.sql"),
     include_str!("002_chapter_read.sql"),
     include_str!("003_epub_section_chars.sql"),
     include_str!("004_txt_encodings.sql"),
+    include_str!("005_annotations.sql"),
 ];
 
 /// `library`: the library folder in use, where version 1 kept the files of its books.

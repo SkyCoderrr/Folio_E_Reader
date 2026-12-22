@@ -1,3 +1,4 @@
+pub mod annotations;
 mod bookmarks;
 mod chapters;
 mod epub_chars;

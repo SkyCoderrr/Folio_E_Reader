@@ -21,6 +21,8 @@ describe('PagedFrames backdrop', () => {
       expect(f.root.style.backgroundColor).not.toBe('');
       expect(f.root.style.backgroundImage === '' || f.root.style.backgroundImage === 'none').toBe(true);
       expect([...f.root.children].map((c) => c.className)).toEqual(['er-paged-clip']);
+      // A box that the browser can scroll is moved by a selection that goes past the page.
+      expect([f.root.style.overflow, f.clip.style.overflow]).toEqual(['clip', 'clip']);
       f.destroy();
       host.remove();
     });

@@ -296,7 +296,7 @@ describe('paintSearchHits', () => {
     vi.stubGlobal('Highlight', FakeHighlight);
     vi.stubGlobal('CSS', { highlights });
     const text = () => [...highlights].map(([k, h]) => [k, h.ranges.map(String)]);
-    const colors = { current: 'gold', others: 'khaki', underline: 'gold' };
+    const colors = { current: 'gold', others: 'khaki', underline: 'gold', ink: 'black', othersInk: 'black' };
     const others = [
       { charOffset: 4, length: 3 },
       { charOffset: 14, length: 3 },

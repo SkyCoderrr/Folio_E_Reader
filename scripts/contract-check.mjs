@@ -175,7 +175,8 @@ const tsConst = (name) => [...new RegExp(`export const ${name} = \\[(.*?)\\] as 
 const tsActions = tsConst('ACTION_IDS');
 const rs = read(path.join(c, 'rust-types.md'));
 const version = /export const CONTRACT_VERSION = '([^']+)'/.exec(ts)[1];
-check(version === '0.10.0', 'CONTRACT_VERSION expected 0.10.0');
+check(version === '0.11.0', 'CONTRACT_VERSION expected 0.11.0');
+for (const f of ['README.md', 'commands.md', 'events.md', 'errors.md', 'settings.md', 'db-schema.md', 'db-schema.sql', 'file-layout.md', 'rust-types.md', 'settings.schema.json']) check(read(path.join(c, f)).split('\n').slice(0, 5).join('\n').includes(version), `${f} heading is not ${version}`);
 check(rs.includes(`pub const CONTRACT_VERSION: &str = "${version}";`), 'Rust contract version != TS');
 check(examples.app_info.result.contractVersion === version, 'app_info contract version != TS');
 const rustBlock = rs.split(/```rust\r?\n/)[1].split(/\r?\n```/)[0] + '\n';
@@ -184,7 +185,7 @@ const rsActions = [...rs.split('pub enum ActionId')[1].split('\n}')[0].matchAll(
 check(eq(tsActions, schema.$defs.ActionId.enum), 'ActionId TS != schema');
 check(eq(tsActions, rsActions), `ActionId TS != Rust (${tsActions.length} vs ${rsActions.length})`);
 check(eq([...tsActions].sort(), [...kmActions].sort()), `ActionId != keymap: ${tsActions.filter((a) => !kmActions.includes(a))} | ${kmActions.filter((a) => !tsActions.includes(a))}`);
-check(tsActions.length === 38, 'ActionId count');
+check(tsActions.length === 41, 'ActionId count');
 check(eq(tsConst('SETTINGS_PANES'), schema.properties.ui.properties.settingsLastPane.enum), 'panes');
 check(eq(tsConst('BUILTIN_PRESET_IDS'), ['builtin.dark', 'builtin.sepia', 'builtin.light', 'builtin.night']), 'builtin ids');
 
@@ -209,7 +210,7 @@ const idx = [...cmdMd.matchAll(/^\| `(\w+)` \| (M\d) \| ([^|]+) \|/gm)].map((m) 
 check(eq(idx.map((x) => x[0]), tsCmds.map((x) => x[0])), 'commands.md index != TS Commands');
 const early = idx.filter(([, m]) => ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M7', 'M8'].includes(m)).map(([n]) => n);
 check(eq([...early].sort(), Object.keys(examples).sort()), `examples != M0-M8: ${early.filter((n) => !examples[n])} | ${Object.keys(examples).filter((n) => !early.includes(n))}`);
-check(tsCmds.length === 45 && early.length === 45, `counts ${tsCmds.length} ${early.length}`);
+check(tsCmds.length === 51 && early.length === 51, `counts ${tsCmds.length} ${early.length}`);
 for (const [n] of tsCmds) {
   check(cmdMd.includes('### `' + n + '`'), `no section ${n}`);
   check(readme.includes('`' + n + '`'), `README map misses ${n}`);
@@ -239,13 +240,20 @@ check(JSON.stringify(Object.keys(examples.book_open.result)) === JSON.stringify(
 check(JSON.stringify(Object.keys(examples.library_remove.result)) === JSON.stringify(tsFields('LibraryRemoveResult')), 'LibraryRemoveResult keys');
 const locFields = tsFields('Locator');
 for (const l of [examples.kv_get.result, examples.kv_set.args.value, examples.position_get.result, examples.position_save.args.locator, examples.book_open.result.locator]) check(JSON.stringify(Object.keys(l)) === JSON.stringify(locFields), 'Locator keys');
+for (const a of [examples.annotation_add.result, examples.annotation_update.result, ...examples.annotations_list.result.annotations]) {
+  check(JSON.stringify(Object.keys(a)) === JSON.stringify(tsFields('Annotation')), 'Annotation keys');
+  check(JSON.stringify(Object.keys(a.anchor)) === JSON.stringify(tsFields('AnnotationAnchor')), 'AnnotationAnchor keys');
+  check(tsConst('ANNOTATION_COLORS').includes(a.color), 'annotation color');
+}
+const { patch: annotationPatch } = examples.annotation_update.args;
+for (const [k, v] of Object.entries(annotationPatch)) check(eq(examples.annotation_update.result[k], v), `annotation_update result.${k} != patch`);
 for (const p of eventsEx['import://item']) check(JSON.stringify(Object.keys(p)) === JSON.stringify(tsFields('ImportItemPayload')), 'ImportItemPayload keys');
 check(JSON.stringify(Object.keys(eventsEx['import://done'][0])) === JSON.stringify(tsFields('ImportDonePayload')), 'ImportDonePayload keys');
 check(eq(eventsEx['import://item'].map((p) => p.index), [0, 1, 2, 3]), 'import item order');
 const done = eventsEx['import://done'][0], items = eventsEx['import://item'];
 check(done.added === items.filter((i) => i.outcome === 'added').length && done.duplicates === items.filter((i) => i.outcome === 'duplicate').length && done.failed.length === items.filter((i) => i.outcome === 'failed').length && done.unsupported.length === items.filter((i) => i.outcome === 'unsupported').length && done.total === items.length, 'import done summary != items');
 for (const [name, ex] of Object.entries(examples)) {
-  const visit = (v) => { if (!v || typeof v !== 'object') return; for (const [k, x] of Object.entries(v)) { if (k === 'bookId') check(/^[0-9a-f]{32}$/.test(x), 'bad bookId ' + name); if (k === 'bookmarkId' || (k === 'id' && 'locator' in v)) check(/^[1-9][0-9]*$/.test(x), 'bad bookmark id ' + name); else if (k === 'id' && !('locator' in v) && !String(x).startsWith('custom.')) check(/^[0-9a-f]{32}$/.test(x), 'bad book id ' + name); visit(x); } }; visit(ex);
+  const visit = (v) => { if (!v || typeof v !== 'object') return; for (const [k, x] of Object.entries(v)) { if (k === 'bookId' && !(x === null && name === 'annotations_list')) check(/^[0-9a-f]{32}$/.test(x), 'bad bookId ' + name); if (k === 'bookmarkId' || (k === 'id' && ('locator' in v || name.startsWith('annotation')))) check(/^[1-9][0-9]*$/.test(x), 'bad row id ' + name); else if (k === 'id' && !String(x).startsWith('custom.')) check(/^[0-9a-f]{32}$/.test(x), 'bad book id ' + name); visit(x); } }; visit(ex);
 }
 const jobRx = /^[A-Za-z0-9_-]{1,64}$/; check(jobRx.test(examples.library_import.args.jobId), 'jobId pattern');
 check(/^[A-Za-z0-9._:-]{1,128}$/.test(examples.kv_get.args.key), 'kv key pattern');
@@ -256,7 +264,7 @@ for (const [g, v] of Object.entries(patched.styleOverrides)) if (Object.keys(v).
 check(eq(patched, examples.settings_patch.result), 'settings_patch example result != merge(settings_get, patch)');
 check(eq(examples.settings_set.args.settings, examples.settings_set.result), 'settings_set result != args');
 
-for (const name of ['txt_prepare', 'txt_preview_split', 'txt_prefs_set', 'bookmarks_list', 'bookmark_add', 'bookmark_remove', 'stats_session_save', 'stats_query', 'book_set_total_chars', 'window_show_system_menu', 'window_set_background', 'open_external_url', 'app_take_open_files', 'book_set_finished']) {
+for (const name of ['txt_prepare', 'txt_preview_split', 'txt_prefs_set', 'bookmarks_list', 'bookmark_add', 'bookmark_remove', 'stats_session_save', 'stats_query', 'book_set_total_chars', 'window_show_system_menu', 'window_set_background', 'open_external_url', 'app_take_open_files', 'book_set_finished', 'annotations_list', 'annotation_add', 'annotation_update', 'annotation_remove', 'annotations_count', 'text_export']) {
   const row = cmdMd.split('\n').find((line) => line.startsWith('| `' + name + '` |'));
   check(row?.includes('| stable |'), 'new command is not stable: ' + name);
   check(cmdMd.split('\n').some((line) => line.startsWith('### `' + name + '`') && line.endsWith('stable')), 'section is not stable: ' + name);
@@ -282,7 +290,9 @@ try {
   const { DatabaseSync } = await import('node:sqlite');
   const db = new DatabaseSync(':memory:');
   db.exec(read(path.join(c, 'db-schema.sql')));
-  check(db.prepare('PRAGMA user_version').get().user_version === 4, 'user_version');
+  check(db.prepare('PRAGMA user_version').get().user_version === 5, 'user_version')
+  check(read(path.join(c, 'db-schema.sql')).split('\n')[0].includes('schema v5'), 'db-schema.sql heading');
+  for (const f of ['README.md', 'db-schema.md']) check(allText.includes('SQLite schema v5') && !/SQLite schema v[^5]/.test(read(path.join(c, f))), `${f} names another schema version`);
   db.exec('PRAGMA foreign_keys = ON');
   const bid = '3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d';
   const ins = db.prepare('INSERT INTO books(id,format,title,file_name,file_rel_path,file_size,added_at) VALUES (?,?,?,?,?,?,?)');
@@ -298,8 +308,19 @@ try {
   let threw = false; try { db.prepare("INSERT INTO book_prefs(book_id, txt_encoding) VALUES (?, 'auto')").run(bid); } catch { threw = true; }
   check(threw, 'SQL accepts txt_encoding auto');
   db.prepare('INSERT INTO chapter_read VALUES (?, ?, 0)').run(bid, 's:0#');
+  const mark = (over) => {
+    const a = examples.annotation_add.result;
+    const row = { book_id: bid, section_index: a.anchor.sectionIndex, start_char: a.anchor.startChar, end_char: a.anchor.endChar, cfi: a.anchor.cfi, progress: a.anchor.progress, chapter_title: a.anchor.chapterTitle, quote: a.quote, prefix: a.prefix, suffix: a.suffix, color: a.color, note: a.note, created_at: 0, updated_at: 0, ...over };
+    db.prepare(`INSERT INTO annotations(${Object.keys(row)}) VALUES (${Object.keys(row).map(() => '?')})`).run(...Object.values(row));
+  };
+  for (const color of tsConst('ANNOTATION_COLORS')) mark({ color });
+  mark({ quote: '回'.repeat(4000), prefix: '回'.repeat(64), suffix: '回'.repeat(64), note: '回'.repeat(20000) });
+  for (const bad of [{ color: 'red' }, { quote: '' }, { note: '' }, { end_char: examples.annotation_add.result.anchor.startChar }, { start_char: -1 }, { progress: 1.1 }, { book_id: 'x' }, { quote: 'a'.repeat(12001) }]) {
+    let threw = false; try { mark(bad); } catch { threw = true; }
+    check(threw, `SQL accepts annotation ${JSON.stringify(bad).slice(0, 60)}`);
+  }
   db.exec('DELETE FROM books');
-  for (const t of ['positions', 'bookmarks', 'book_prefs', 'sessions', 'chapter_read', 'epub_section_chars']) check(db.prepare(`SELECT count(*) AS n FROM ${t}`).get().n === 0, `cascade ${t}`);
+  for (const t of ['positions', 'bookmarks', 'annotations', 'book_prefs', 'sessions', 'chapter_read', 'epub_section_chars']) check(db.prepare(`SELECT count(*) AS n FROM ${t}`).get().n === 0, `cascade ${t}`);
   console.log('sqlite checks ran');
 } catch (e) { fails.push('sqlite: ' + e.message); }
 

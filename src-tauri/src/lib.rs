@@ -10,6 +10,7 @@ pub mod profile;
 pub mod settings;
 pub mod storage;
 mod system;
+pub mod text_export;
 pub mod txt;
 use contract::TitleBarMode;
 use std::sync::Arc;
@@ -302,7 +303,13 @@ pub fn run() {
             commands::stats_query,
             commands::book_set_total_chars,
             commands::book_set_section_chars,
-            commands::bookmark_remove
+            commands::bookmark_remove,
+            commands::annotations_list,
+            commands::annotation_add,
+            commands::annotation_update,
+            commands::annotation_remove,
+            commands::annotations_count,
+            commands::text_export
         ])
         .build(tauri::generate_context!());
     match result {

@@ -37,7 +37,7 @@ const ELEMENT = 1;
 const TEXT = 3;
 
 /** Where a run of reading text sits in the raw string; `gap` = what separates it from the last. */
-interface Run {
+export interface Run {
   start: number;
   end: number;
   gap: 'block' | 'line' | null;
@@ -99,7 +99,7 @@ export function readingBlocks(doc: Document, range: Range): string[] {
   return blocks.map((b) => b.trim()).filter(Boolean);
 }
 
-function readingRuns(doc: Document, text: SectionText): Run[] {
+export function readingRuns(doc: Document, text: SectionText): Run[] {
   const runs: Run[] = [];
   let node = 0; // next entry of text.nodes; both walks are in document order
   let gap: Run['gap'] = null;
