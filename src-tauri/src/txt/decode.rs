@@ -127,8 +127,9 @@ pub fn detect(bytes: &[u8]) -> Option<TxtEncoding> {
         let end = text.iter().rposition(|b| *b != 0).map_or(0, |i| i + 1);
         let zeros = text[..end].iter().filter(|b| **b == 0).count();
         if end == 0 || zeros * 1000 > end {
-            // Korean, Thai or Arabic UTF-16 has NULs in its spaces and line ends only.
-            return bare_utf16(bytes, !mostly_utf8(bytes));
+            // Korean, Thai or Arabic UTF-16 has NULs in its spaces and line ends only. The bytes of
+            // Thai are all in the ASCII range.
+            return bare_utf16(bytes, bytes.is_ascii() || !mostly_utf8(bytes));
         }
         if zeros > 0
             && !mostly_utf8(&text[..end])

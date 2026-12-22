@@ -777,6 +777,29 @@ fn a_page_that_lost_its_content_is_rebuilt() {
         assert_eq!(db.txt_prepare(ID, &st).unwrap(), manifest);
         assert!(fs::read(path).unwrap() == page);
     }
+    // Pages that were whole long after they were written are not opened each time.
+    let dir = std::path::Path::new(path).parent().unwrap();
+    let checked = dir.join("checked");
+    db.txt_prepare(ID, &st).unwrap();
+    assert!(!checked.exists(), "too early to tell");
+    let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    let file = fs::File::options()
+        .write(true)
+        .open(dir.join("manifest.json"));
+    file.unwrap().set_modified(hour_ago).unwrap();
+    fs::write(path, []).unwrap();
+    db.txt_prepare(ID, &st).unwrap();
+    assert!(!checked.exists(), "written again just now");
+    let file = fs::File::options()
+        .write(true)
+        .open(dir.join("manifest.json"));
+    file.unwrap().set_modified(hour_ago).unwrap();
+    db.txt_prepare(ID, &st).unwrap();
+    assert!(checked.exists());
+    // A missing page is still noticed, and the new pages count as unchecked.
+    fs::remove_file(path).unwrap();
+    assert_eq!(db.txt_prepare(ID, &st).unwrap(), manifest);
+    assert!(fs::read(path).unwrap() == page && !checked.exists());
 }
 #[test]
 fn new_encodings_can_be_stored() {
