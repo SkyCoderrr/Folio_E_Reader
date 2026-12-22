@@ -2,9 +2,10 @@ import type { BookSource } from './BookSource';
 
 /**
  * Tests: a TXT divided at the lines that match, as the backend does it (src-tauri/src/txt): each
- * section counts all of its text, while its page leaves out the line ends and the indents.
+ * section counts all of its text, while its page leaves out the line ends and the indents. `joined`:
+ * the lines under a heading are one paragraph.
  */
-export function divideTxt(text: string, heading: RegExp): BookSource {
+export function divideTxt(text: string, heading: RegExp, joined = false): BookSource {
   const parts: { title: string | null; lines: string[]; size: number }[] = [];
   for (const line of text.split(/(?<=\n)/)) {
     const own = line.trim();
@@ -16,7 +17,8 @@ export function divideTxt(text: string, heading: RegExp): BookSource {
     parts.at(-1)!.size += line.length;
   }
   const html = parts.map(
-    ({ title, lines }) => `<h2>${title}</h2>${lines.map((l) => `<p>${l}</p>`).join('')}`,
+    ({ title, lines }) =>
+      `<h2>${title}</h2>${(joined ? [lines.join(' ')] : lines).map((l) => `<p>${l}</p>`).join('')}`,
   );
   return {
     format: 'txt',

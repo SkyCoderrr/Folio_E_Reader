@@ -172,6 +172,8 @@ function readingText(
 export interface Surroundings {
   before: string;
   after: string;
+  /** Where paragraphs begin in that, counted from the place itself. */
+  breaks: number[];
 }
 const SURROUNDING_CHARS = 80;
 
@@ -179,10 +181,17 @@ const SURROUNDING_CHARS = 80;
 export function surroundingsOf(index: SectionIndex, at: number): Surroundings {
   const text = (from: number, to: number) => readingText(index, from, to).replace(/\s+/g, '');
   const reach = SURROUNDING_CHARS * 3; // indents and readings of ruby are not counted
-  return {
-    before: text(Math.max(0, at - reach), at).slice(-SURROUNDING_CHARS),
-    after: text(at, at + reach).slice(0, SURROUNDING_CHARS),
-  };
+  const before = text(Math.max(0, at - reach), at).slice(-SURROUNDING_CHARS);
+  const after = text(at, at + reach).slice(0, SURROUNDING_CHARS);
+  const breaks: number[] = [];
+  for (let i = firstRun(index.runs, at - reach); i < index.runs.length; i++) {
+    const { start, gap } = index.runs[i]!;
+    if (start < at - reach) continue;
+    const n = start < at ? -text(start, at).length : text(at, start).length;
+    if (n > after.length || start > at + reach) break;
+    if (gap && n >= -before.length) breaks.push(n);
+  }
+  return { before, after, breaks };
 }
 
 /** First run that ends after `at`. */

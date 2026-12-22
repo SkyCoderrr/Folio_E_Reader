@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Annotation, AnnotationAddArgs, AnnotationPatch } from '@contract/types';
+import { contextOf } from '../../../engine/annotations/anchor';
 import type { BookSource } from '../../../engine/book/BookSource';
 import { divideTxt, filler } from '../../../engine/book/testTxt';
+import { buildSectionText } from '../../../engine/renderers/flow/sectionText';
 import { noteEditor } from '../../notes/noteEditor';
 import { noteMenu } from '../../notes/noteMenu';
 import { noteStore } from '../../notes/noteStore';
@@ -331,10 +333,15 @@ describe('a chapter that is in a TXT twice', () => {
   /** A highlight in chapter 2, as it was made. */
   const placed = async (text: string, quote = QUOTE) => {
     const old = divideTxt(text, ALL);
-    const body = (await old.sections[1]!.createDocument()).body.textContent!;
-    const row = marked('1', 1, body, quote, { note: 'mine' });
-    const progress = progressIn(sizesOf(old), 1, row.anchor.startChar);
-    return { ...row, anchor: { ...row.anchor, progress } };
+    const doc = await old.sections[1]!.createDocument();
+    const words = quote.replace('\n', ''); // on the page a new paragraph is no character
+    const row = marked('1', 1, doc.body.textContent!, words, { quote, note: 'mine' });
+    const { startChar, endChar } = row.anchor;
+    return {
+      ...row,
+      ...contextOf(doc, buildSectionText(doc), startChar, endChar),
+      anchor: { ...row.anchor, progress: progressIn(sizesOf(old), 1, startChar) },
+    };
   };
   const reopen = async (row: Annotation, now: BookSource) => {
     hooks = {
@@ -359,19 +366,22 @@ describe('a chapter that is in a TXT twice', () => {
     return doc;
   };
 
-  it('keeps its highlight when the other copy gets its number', async () => {
-    const now = divideTxt(book(150), WITHOUT_2);
-    await reopen(await placed(book(150)), now);
-    const [row] = notes.getState().rows;
-    expect(row!.anchor).toMatchObject({ sectionIndex: 0, chapterTitle: 'Chapter 1' });
-    const text = (await now.sections[0]!.createDocument()).body.textContent!;
-    expect(text.slice(row!.anchor.startChar, row!.anchor.endChar)).toBe(QUOTE);
-    expect(notes.getState().lost.size).toBe(0);
-    expect(lastPaint(1)).toBeUndefined();
-  });
+  it.each([150, 3000, 8000])(
+    'keeps its highlight when the other copy gets its number (%i)',
+    async (first) => {
+      const now = divideTxt(book(first), WITHOUT_2);
+      await reopen(await placed(book(first)), now);
+      const [row] = notes.getState().rows;
+      expect(row!.anchor).toMatchObject({ sectionIndex: 0, chapterTitle: 'Chapter 1' });
+      const text = (await now.sections[0]!.createDocument()).body.textContent!;
+      expect(text.slice(row!.anchor.startChar, row!.anchor.endChar)).toBe(QUOTE);
+      expect(notes.getState().lost.size).toBe(0);
+      expect(lastPaint(1)).toBeUndefined();
+    },
+  );
   it('is said to be uncertain when the copies are too close to tell them apart', async () => {
-    // So much white space is left out before it that the nearest of the two is the wrong one.
-    const now = divideTxt(book(20_000), WITHOUT_2);
+    // Lines are joined since, so many that the nearest of the two is the wrong one.
+    const now = divideTxt(book(20_000), WITHOUT_2, true);
     const row = await placed(book(20_000));
     await reopen(row, now);
     expect(notes.getState().rows).toEqual([row]);
@@ -392,7 +402,7 @@ describe('a chapter that is in a TXT twice', () => {
     const [before, after] = QUOTE.split(' ') as [string, string];
     const line = (words: string) => words.replace(QUOTE, `${before}\n${after}`);
     const text = line(book(150, `${filler(5000, 3)}\n`)).replace(`${after} `, `${after}\n`);
-    const row = await placed(text, before + after);
+    const row = await placed(text, `${before}\n${after}`);
     await reopen(row, divideTxt(text, /^Chapter [1-4]$|^w700016$/));
     expect(notes.getState().rows).toEqual([row]);
     expect([...notes.getState().unsure]).toEqual(['1']);

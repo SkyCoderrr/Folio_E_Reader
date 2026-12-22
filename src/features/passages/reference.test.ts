@@ -98,35 +98,57 @@ it('tells short words from the same ones next to them by the text around them', 
 
 describe('a chapter that is in the text twice', () => {
   const SAME = filler(250, 7);
+  const MIDDLE = 'w700015 w700016';
+  /** 45 characters before the end of the chapter. */
+  const END = 'w700025 w700026';
   const book = (first: number) =>
-    `Chapter 1\n${filler(first)}\nChapter 2\n${SAME}\nChapter 3\n${SAME}\nChapter 4\n${filler(9000, 2)}\n`;
+    `Chapter 1\n${filler(first)}\nChapter 2\n${SAME}\nChapter 3\n${SAME}\nChapter 4\n${filler(9000, 2)}\nChapter 5\n${filler(9000, 4)}\n`;
   /** Kept in chapter 2 or 3; then the heading of chapter 2 is no longer one. */
-  const divideAgain = async (first: number, chapter = 1) => {
+  const divideAgain = async (
+    first: number,
+    { chapter = 1, words = MIDDLE, was = /^Chapter [1-4]$/, joined = false } = {},
+  ) => {
     const shelf = new ReferenceShelf();
-    const old = divideTxt(book(first), /^Chapter [1-4]$/);
+    const old = divideTxt(book(first), was);
     const text = (await old.sections[chapter]!.createDocument()).body.textContent!;
-    const charOffset = text.indexOf('w700015 w700016');
+    const charOffset = text.indexOf(words);
     shelf.useSource(old);
     shelf.keep({
-      ...passage('w700015 w700016'),
+      ...passage(words),
       target: textLocator({ sectionIndex: chapter, charOffset }, 0.1),
     });
-    const now = divideTxt(book(first), /^Chapter [134]$/);
+    const now = divideTxt(
+      book(first),
+      was.test('Chapter 4') ? /^Chapter [134]$/ : /^Chapter [135]$/,
+      joined,
+    );
     shelf.useSource(now);
     const target = await settled(shelf);
     const page = (await now.sections[0]!.createDocument()).body.textContent!;
-    return { target, first: page.indexOf('w700015 w700016'), second: charOffset };
+    return { target, first: page.indexOf(words), second: charOffset };
   };
-  it('is not taken for the other copy, which has its number now', async () => {
-    const { target, first } = await divideAgain(150);
-    expect(target).toMatchObject({ sectionIndex: 0, charOffset: first });
-  });
+  it.each([150, 3000, 8000])(
+    'is not taken for the other copy, which has its number now (%i)',
+    async (before) => {
+      const { target, first } = await divideAgain(before);
+      expect(target).toMatchObject({ sectionIndex: 0, charOffset: first });
+    },
+  );
+  it.each([150, 3000])(
+    'is not taken for a copy that has more text after it (%i)',
+    async (before) => {
+      // What came after it is beyond the end of its section now, and the copy has "Chapter" there too.
+      const { target, first } = await divideAgain(before, { words: END, was: /^Chapter [125]$/ });
+      expect(target).toMatchObject({ sectionIndex: 0, charOffset: first });
+    },
+  );
   it('follows the copy it was kept from', async () => {
-    const { target, second } = await divideAgain(150, 2);
+    const { target, second } = await divideAgain(150, { chapter: 2 });
     expect(target).toMatchObject({ sectionIndex: 1, charOffset: second });
   });
   it('is said to be uncertain when they are too close to tell them apart', async () => {
-    expect((await divideAgain(8000)).target).toBe('unsure');
+    // Lines are joined since, so many that the nearest of the two is the wrong one.
+    expect((await divideAgain(20_000, { joined: true })).target).toBe('unsure');
   });
 });
 

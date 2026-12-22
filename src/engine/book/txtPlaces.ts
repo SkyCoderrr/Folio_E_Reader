@@ -4,8 +4,9 @@
  * The file never changes, so what is remembered is a place in the whole of it: where its section
  * began, and how far into that the place was. The first is exact. The second is counted on the page,
  * which leaves out line ends and indents, so counted from another start it comes out a little
- * different: by no more than the white space on the way. Text that stands in the file twice looks the
- * same in both places; this is what tells them apart, if they are further from each other than that.
+ * different: by no more than what the pages leave out on the way. Text that stands in the file twice
+ * looks the same in both places; this is what tells them apart, if they are further from each other
+ * than that.
  */
 import type { BookSource } from './BookSource';
 
@@ -53,16 +54,32 @@ function sectionAt(starts: readonly number[], at: number): number {
   return Math.max(0, (next < 0 ? starts.length - 1 : next) - 1);
 }
 
-/** `inked`: how many characters of a section are no white space. */
+/** How much text the page of a section has. */
+export interface PageSize {
+  /** All of it: what the section has more in the file is left out. */
+  chars: number;
+  /** Without the white space. */
+  inked: number;
+}
+
+/**
+ * With the same paragraphs only what is left out between the two starts makes a difference.
+ * `relined`: lines may be joined in another way than when the place was counted. Then it can be all
+ * the way to the place, and a line end that was left out can be a space now: any of those on the page.
+ */
 export function canBe(
   was: TxtPlace,
   now: TxtPlace,
   starts: readonly number[],
-  inked: (section: number) => number,
+  pages: readonly PageSize[],
+  relined: boolean,
 ): boolean {
-  const last = sectionAt(starts, Math.max(was.at, now.at));
-  let white = HEADING_CHARS;
-  for (let i = sectionAt(starts, Math.min(was.from, now.from)); i <= last; i++)
-    white += Math.max(0, starts[i + 1]! - starts[i]! - inked(i));
-  return Math.abs(was.at - now.at) <= white;
+  const from = Math.min(was.from, now.from);
+  const to = relined ? Math.max(was.at, now.at) : Math.max(was.from, now.from);
+  let leftOut = HEADING_CHARS;
+  for (let i = sectionAt(starts, from); from < to && i < pages.length && starts[i]! < to; i++) {
+    const { inked, chars } = pages[i]!;
+    leftOut += Math.max(0, starts[i + 1]! - starts[i]! - (relined ? inked : chars));
+  }
+  return Math.abs(was.at - now.at) <= leftOut;
 }

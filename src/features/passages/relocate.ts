@@ -5,9 +5,22 @@
  * is gone by the time it is needed. A chapter that is in the file twice has the same text around the
  * passage too: only the place in the file tells the copies apart (engine/book/txtPlaces.ts).
  */
-import { squash } from '../../engine/annotations/anchor';
+import {
+  compare,
+  isLikely,
+  isRelined,
+  squash,
+  thePlace,
+  type Candidate,
+} from '../../engine/annotations/anchor';
 import type { BookSource } from '../../engine/book/BookSource';
-import { canBe, divisionOf, inTxt, type TxtPlace } from '../../engine/book/txtPlaces';
+import {
+  canBe,
+  divisionOf,
+  inTxt,
+  type PageSize,
+  type TxtPlace,
+} from '../../engine/book/txtPlaces';
 import {
   BookSearcher,
   isSearchable,
@@ -78,38 +91,34 @@ export async function relocate(
   if (!isSearchable(words)) return 'unsure';
 
   const matches: SearchMatch[] = [];
-  const inked: number[] = [];
+  const pages: PageSize[] = [];
   for await (const batch of searcher.search(words, { signal })) {
     for (const match of batch.matches) matches.push(match);
-    if (inFile && !batch.failed)
-      inked.push(squash((await searcher.section(batch.sectionIndex)).raw).length);
-    else inked.push(0);
+    const raw = inFile && !batch.failed ? (await searcher.section(batch.sectionIndex)).raw : '';
+    pages.push({ chars: raw.length, inked: squash(raw).length });
   }
   if (!matches.length) return 'lost';
 
-  let best: SearchMatch | null = null;
-  let most = -1;
-  let tie = false;
+  const canBeAt = (match: SearchMatch, relined: boolean) =>
+    !inFile ||
+    canBe(inFile, inTxt(division, match.sectionIndex, match.charOffset), division, pages, relined);
+  const places: Candidate<SearchMatch>[] = [];
   for (const match of matches) {
-    const place = inTxt(division, match.sectionIndex, match.charOffset);
-    if (inFile && !canBe(inFile, place, division, (i) => inked[i]!)) continue;
+    if (!canBeAt(match, true)) continue;
     const index = await searcher.section(match.sectionIndex);
-    const likeness = old ? alike(surroundingsOf(index, match.charOffset), old.around) : 0;
-    if (likeness === most) tie = true;
-    if (likeness <= most) continue;
-    [best, most, tie] = [match, likeness, false];
+    places.push({ at: match, ...weigh(surroundingsOf(index, match.charOffset), old?.around) });
   }
-  return best && !tie ? found(best) : 'unsure';
+  // Where nothing around them is as it was, short words can still be the only ones.
+  const likely = places.filter(isLikely);
+  const place = thePlace(likely.length ? likely : places, canBeAt);
+  return place ? found(place) : 'unsure';
 }
 
 const same = (a: Surroundings, b: Surroundings) => a.before === b.before && a.after === b.after;
 
-/** How many characters agree, outwards from the place. A heading put in between ends one side only. */
-function alike(a: Surroundings, b: Surroundings): number {
-  let before = 0;
-  while (before < a.before.length && a.before.at(-1 - before) === b.before.at(-1 - before))
-    before++;
-  let after = 0;
-  while (after < a.after.length && a.after[after] === b.after[after]) after++;
-  return before + after;
+function weigh(now: Surroundings, old: Surroundings | undefined): Omit<Candidate, 'at'> {
+  if (!old) return { sure: true, agreed: 0, relined: false };
+  const from = -Math.min(now.before.length, old.before.length);
+  const to = Math.min(now.after.length, old.after.length);
+  return { ...compare(now, old), relined: isRelined(now.breaks, old.breaks, from, to) };
 }

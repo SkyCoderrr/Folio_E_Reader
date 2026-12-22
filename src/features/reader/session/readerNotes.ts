@@ -36,7 +36,13 @@ import {
 } from '../../../engine/annotations/paint';
 import type { BookSource } from '../../../engine/book/BookSource';
 import { readSection } from '../../../engine/book/readSection';
-import { canBe, divisionOf, inTxt, rememberedPlace } from '../../../engine/book/txtPlaces';
+import {
+  canBe,
+  divisionOf,
+  inTxt,
+  rememberedPlace,
+  type PageSize,
+} from '../../../engine/book/txtPlaces';
 import type { LoadEvent } from '../../../engine/renderers/Renderer';
 import {
   buildSectionText,
@@ -446,7 +452,7 @@ export class ReaderNotes {
       search.unread.forEach((index) => failing.add(index));
       const moves = away.map(async (row, i) => {
         if (search.unread.length) return void unread.add(row.id);
-        const to = thePlace(search.found[i]!, this.#canBe(row, search.inked));
+        const to = thePlace(search.found[i]!, this.#canBe(row, search.pages));
         if (!to) {
           if (search.found[i]!.length) unsure.add(row.id);
           return void lost.add(row.id);
@@ -471,15 +477,18 @@ export class ReaderNotes {
   }
 
   /** Whether a passage that was looked for can be at a place, by where it was in the file. */
-  #canBe({ anchor }: Marking, inked: readonly number[]): (place: Found) => boolean {
+  #canBe(
+    { anchor }: Marking,
+    pages: readonly PageSize[],
+  ): (place: Found, relined: boolean) => boolean {
     const division = this.#division;
     const was =
       this.#source?.format === 'txt'
         ? rememberedPlace(division, anchor.progress, anchor.startChar)
         : null;
     if (!was) return () => true;
-    return ({ sectionIndex, startChar }) =>
-      canBe(was, inTxt(division, sectionIndex, startChar), division, (i) => inked[i]!);
+    return ({ sectionIndex, startChar }, relined) =>
+      canBe(was, inTxt(division, sectionIndex, startChar), division, pages, relined);
   }
 
   /**
