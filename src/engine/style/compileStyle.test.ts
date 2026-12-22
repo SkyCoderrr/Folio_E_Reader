@@ -151,3 +151,35 @@ it('quotes installed font families safely', () => {
   style.font.latin = 'A"; color:red; }\n';
   expect(compileStyle(style).css).toContain('"A\\22 ; color:red; }\\a "');
 });
+
+it('leaves the alignment of centred and right-set paragraphs to the book, except at full override', () => {
+  const css = compileStyle(DEFAULT_READING_STYLE).css;
+  expect(css).toContain('p:not([data-er-align]), div.paragraph:not([data-er-align]) { text-align: justify !important; }');
+  expect(compileStyle(DEFAULT_READING_STYLE, { styleOverride: 'full' }).css).toContain('p, div.paragraph { text-align: justify !important; }');
+  const style = structuredClone(DEFAULT_READING_STYLE);
+  style.text.indentMode = 'force';
+  expect(compileStyle(style).css).toContain(':is(p, div.paragraph)[data-er-align] { text-indent: 0 !important; }');
+});
+
+it('keeps relative sizes of marked blocks, except at full override', () => {
+  const rule = 'calc(20px * var(--er-size, 1))';
+  expect(compileStyle(DEFAULT_READING_STYLE).css).toContain(rule);
+  expect(compileStyle(DEFAULT_READING_STYLE, { styleOverride: 'full' }).css).not.toContain(rule);
+});
+
+it('colours beat publisher rules with ids and !important in every level, and links stay accented', () => {
+  for (const styleOverride of ['minimal', 'balanced', 'full'] as const) {
+    const css = compileStyle(DEFAULT_READING_STYLE, { styleOverride }).css;
+    const win = ':not(#er-x#er-x)';
+    expect(css).toContain(`body *${win}, body *${win}::before`);
+    expect(css).toContain(`body a:any-link${win}, body a:any-link *${win} { color: #D9A55B !important; }`);
+    // Restyling ::first-letter would paint the first letter of a link in the text colour.
+    expect(css).not.toContain('::first-letter');
+  }
+});
+
+it('helps transparent pictures on dark pages only', () => {
+  const [dark, sepia] = BUILTIN_PRESETS.map((p) => compileStyle(p.style).css);
+  expect(dark).toContain('data-er-art="ink"');
+  expect(sepia).not.toContain('data-er-art');
+});
