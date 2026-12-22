@@ -2,6 +2,7 @@
 import type { LocatorBridge } from './flow/flowAnchor';
 import type { SectionFrame } from './flow/sectionFrame';
 import { mediaAt, rangeAtOffset } from './flow/sectionText';
+import { columnOfBox, type PagedGeometry } from './paged/pagedMath';
 
 /** Browser viewport coordinates, including the iframe's scroll/transform placement. */
 export interface LocatorRect {
@@ -18,7 +19,8 @@ export function locatorViewportRect(
   frameAt: (index: number) => SectionFrame | null,
   viewport: HTMLElement | null,
   bridge?: LocatorBridge,
-  columnPitch = 0,
+  /** Paged flow: the columns of the section. */
+  columns?: Pick<PagedGeometry, 'pitch' | 'textW'>,
 ): LocatorRect | null {
   if (!viewport) return null;
   const global =
@@ -61,7 +63,7 @@ export function locatorViewportRect(
         ...box,
         marginLeft:
           origin.left +
-          (columnPitch > 0 ? Math.floor((rect.left + 1) / columnPitch) * columnPitch : 0),
+          (columns ? columnOfBox(rect, columns) * columns.pitch : 0),
       };
   }
   return null;
