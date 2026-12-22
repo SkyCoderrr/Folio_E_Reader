@@ -153,18 +153,21 @@ function Row({ row, entry, span, number, around, measured }: RowProps) {
     }
     case 'bookmark': {
       const { label, excerpt, progress } = row.row;
+      const heading = startsWithTitle(excerpt, label);
       return (
         <>
           <Bookmark size={14} strokeWidth={1.5} className={styles.icon} aria-hidden />
-          <span className={styles.bookmark} title={excerpt ? `${label}\n${excerpt}` : label}>
+          <span className={styles.bookmark} title={excerpt && !heading ? `${label}\n${excerpt}` : excerpt || label}>
             {excerpt && (
               <span className={styles.excerpt} dir="auto">
                 <Marked text={excerpt} marks={row.marks} />
               </span>
             )}
-            <span className={excerpt ? styles.chapter : styles.excerpt} dir="auto">
-              <Marked text={label} marks={row.labelMarks} lead={excerpt ? CHAPTER_LEAD : undefined} />
-            </span>
+            {!heading && (
+              <span className={excerpt ? styles.chapter : styles.excerpt} dir="auto">
+                <Marked text={label} marks={row.labelMarks} lead={excerpt ? CHAPTER_LEAD : undefined} />
+              </span>
+            )}
           </span>
           {measured && <span className={styles.percent}>{bookPercent(progress)}</span>}
         </>
@@ -179,6 +182,10 @@ function Row({ row, entry, span, number, around, measured }: RowProps) {
       );
   }
 }
+
+/** A bookmark on the heading of a chapter: the line it is on says the title already. */
+const startsWithTitle = (excerpt: string, title: string): boolean =>
+  title !== '' && excerpt.replace(/\s+/g, '').startsWith(title.replace(/\s+/g, ''));
 
 /** The text from a little before its first match, with every match marked. */
 function Marked({ text, marks, lead }: { text: string; marks: readonly Span[]; lead?: number }) {

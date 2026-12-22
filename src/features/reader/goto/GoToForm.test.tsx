@@ -195,6 +195,13 @@ it('a bookmark found by its chapter shows that chapter in a part of the row of i
   expect(row.querySelector('[title]')!.getAttribute('title')).toBe(`第383章 水帘洞\n${excerpt}`);
 });
 
+it('a bookmark on a heading names the chapter once', async () => {
+  await render({ bookmarks: [{ id: 'a', label: '第一回 靈根', excerpt: '第一回　靈根 詩曰', progress: 0, createdAt: '' }] });
+  await type('@靈根');
+  expect(chosen()).toBe('第一回　靈根 詩曰0%');
+  expect(container.querySelector('[role="option"] mark')?.textContent).toBe('靈根');
+});
+
 it('keeps its room whatever is typed, and shows no percentages that would still change', async () => {
   await render({ measured: false });
   const height = () => container.querySelector<HTMLElement>('[role="listbox"]')!.style.getPropertyValue('--list-h');

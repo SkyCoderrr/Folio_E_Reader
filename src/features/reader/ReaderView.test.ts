@@ -2745,6 +2745,7 @@ it('a tick stands beside the line of a long jump for a moment, and beside no oth
 it('after a jump to a kept passage the tick stands beside the passage, not at the top of the view', async () => {
   const { ReaderSession } = await import('./session/ReaderSession');
   bookWithText();
+  const frame = controlledFrames();
   const session = new ReaderSession(openExample.result.book as BookRecord, container, { onBack: back });
   await act(async () => session.start());
   const passage = chars(60_000);
@@ -2757,8 +2758,10 @@ it('after a jump to a kept passage the tick stands beside the passage, not at th
   await relocate(chars(12_000));
   await act(async () => session.goToPassage({ ...mocks.current, ...passage }));
   await relocate(top, 'goto');
-  await vi.waitFor(() => expect(session.getState().cue).toMatchObject({ top: 400, height: 20 }));
+  await frame();
+  const { cue } = session.getState();
   session.dispose();
+  expect(cue).toMatchObject({ top: 400, height: 20 });
 });
 
 it('the way back names its chapter', async () => {
