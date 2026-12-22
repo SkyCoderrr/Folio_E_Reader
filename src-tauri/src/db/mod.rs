@@ -56,7 +56,7 @@ pub struct Database {
 impl Database {
     // Keep a persistent availability error so the shell/settings still start.
     pub fn open(profile: Profile, library: PathBuf) -> Self {
-        let connection = migrations::open(&profile.database);
+        let connection = migrations::open(&profile.database, &library);
         if let Err(e) = &connection {
             log::error!("database startup: {e}");
         }

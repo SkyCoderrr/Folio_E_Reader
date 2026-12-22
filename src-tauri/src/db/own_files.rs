@@ -1,12 +1,13 @@
 use super::*;
 use crate::library_folder::same_path;
 use rusqlite::{OptionalExtension, params};
-use std::path::Path;
+use std::{collections::HashSet, ffi::OsString, path::Path};
 
 /// The files of a book that Folio made itself, in every library folder it has used. Only these
 /// are Folio's to delete. A file that was there before, or that the user added from inside such a
-/// folder, may be the only copy there is. None for books from before this was recorded: nothing is
-/// known about their files. Kept in books.meta_json.ownFiles.
+/// folder, may be the only copy there is. None where nothing is known: the book was added by a
+/// build that did not record this yet, or its file was not there when version 1 was upgraded.
+/// Kept in books.meta_json.ownFiles.
 #[derive(Clone, Default)]
 pub(crate) struct OwnFiles(Option<Vec<String>>);
 impl OwnFiles {
@@ -53,6 +54,52 @@ pub(super) fn read(c: &Connection, id: &str) -> Result<OwnFiles, AppError> {
             .and_then(|json| serde_json::from_str(&json).ok()),
     ))
 }
+/// Version 1 kept no such record, but it refused to import a book or to move the library when a file
+/// already had the name, so each book file in its library folder is its own. (Or the user's copy of
+/// that, after a folder change without a move. Nothing tells these apart, and version 1 deleted
+/// them as well.) Only for its databases: later builds also took over files they found.
+pub(super) fn record_version_1(c: &Connection, library: &Path) -> Result<(), AppError> {
+    let mut books = c
+        .prepare("SELECT id,file_rel_path FROM books")
+        .map_err(db_error)?;
+    let books = books
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .and_then(Iterator::collect::<Result<Vec<(String, String)>, _>>)
+        .map_err(db_error)?;
+    if books.is_empty() {
+        return Ok(());
+    }
+    // One look at the folder, because a network drive is slow to answer for each file. While it is
+    // away, its files are taken to be there. A file that is known to be gone is not recorded:
+    // what the user puts in its place later is not Folio's.
+    let there: Option<HashSet<OsString>> = std::fs::read_dir(library)
+        .and_then(|entries| {
+            entries
+                .map(|entry| Ok(entry?.file_name().to_ascii_lowercase()))
+                .collect()
+        })
+        .inspect_err(|e| log::warn!("{} cannot be listed: {e}", library.display()))
+        .ok();
+    for (id, name) in books {
+        if there
+            .as_ref()
+            .is_none_or(|there| there.contains(&OsString::from(&name)))
+        {
+            let mut own = OwnFiles::none();
+            own.add(&library.join(name));
+            write(c, &id, &own)?;
+        }
+    }
+    Ok(())
+}
+fn write(c: &Connection, id: &str, files: &OwnFiles) -> Result<(), AppError> {
+    c.execute(
+        "UPDATE books SET meta_json=json_set(meta_json,'$.ownFiles',json(?2)) WHERE id=?1",
+        params![id, files.to_json().to_string()],
+    )
+    .map_err(db_error)?;
+    Ok(())
+}
 impl Database {
     pub(crate) fn own_files(&self, id: &str) -> Result<OwnFiles, AppError> {
         self.with(|c| read(c, id))
@@ -61,13 +108,6 @@ impl Database {
         if !files.recorded() {
             return Ok(());
         }
-        self.with(|c| {
-            c.execute(
-                "UPDATE books SET meta_json=json_set(meta_json,'$.ownFiles',json(?2)) WHERE id=?1",
-                params![id, files.to_json().to_string()],
-            )
-            .map_err(db_error)?;
-            Ok(())
-        })
+        self.with(|c| write(c, id, files))
     }
 }

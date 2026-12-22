@@ -89,8 +89,8 @@ impl Rights {
             kept: kept.iter().any(|kept| kept == id),
         })
     }
-    /// A file that Folio did not make stays with the user. Where that is not recorded the book was
-    /// added by an older version: its file moves as it always did, and is still there after that.
+    /// A file that Folio did not make stays with the user. Where nothing is known about the files of
+    /// a book, they move as they always did: the book is still there after that.
     fn may_move(&self, path: &Path) -> bool {
         !self.kept && (is_staged(path) || !self.own.recorded() || self.own.has(path))
     }
@@ -852,7 +852,7 @@ mod tests {
         assert!(neighbour.exists());
     }
     #[test]
-    fn a_waiting_book_of_an_older_version_is_moved_but_never_deleted() {
+    fn a_waiting_book_with_unknown_files_is_moved_but_never_deleted() {
         let (_temp, db, id) = setup(b"book");
         let (source, target) = paths(&db, &id);
         fs::write(&source, "book").unwrap();
