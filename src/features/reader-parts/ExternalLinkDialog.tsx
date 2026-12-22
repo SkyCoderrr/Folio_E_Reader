@@ -13,13 +13,15 @@ export interface ExternalLinkDialogProps {
   /** Opens it outside Folio, e.g. (url) => invoke('open_external_url', { url }). May reject. */
   onOpen: (url: string) => Promise<unknown> | void;
   onClose: () => void;
+  /** Where focus goes on close: the reading surface. */
+  focusHome?: () => HTMLElement | null;
 }
 
 /** Shows where a link in a book leads before anything leaves the app: book content is untrusted. */
-export function ExternalLinkDialog({ url, onOpen, onClose }: ExternalLinkDialogProps) {
+export function ExternalLinkDialog({ url, ...rest }: ExternalLinkDialogProps) {
   const shown = useLast(url);
   return shown === null ? null : (
-    <LinkDialog key={shown} open={url !== null} raw={shown} onOpen={onOpen} onClose={onClose} />
+    <LinkDialog key={shown} open={url !== null} raw={shown} {...rest} />
   );
 }
 
@@ -28,7 +30,8 @@ function LinkDialog({
   raw,
   onOpen,
   onClose,
-}: { open: boolean; raw: string } & Pick<ExternalLinkDialogProps, 'onOpen' | 'onClose'>) {
+  focusHome,
+}: { open: boolean; raw: string } & Omit<ExternalLinkDialogProps, 'url'>) {
   const link = parseExternalUrl(raw);
   const [state, setState] = useState<'idle' | 'opening' | 'failed'>('idle');
   const [copied, setCopied] = useState<boolean | null>(null);
@@ -68,7 +71,14 @@ function LinkDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => !next && onClose()}
-      title={blocked ? 'This link cannot be opened' : mail ? 'Write an email?' : 'Open this link in your browser?'}
+      focusHome={focusHome}
+      title={
+        blocked
+          ? 'This link cannot be opened'
+          : mail
+            ? 'Write an email?'
+            : 'Open this link in your browser?'
+      }
       description={
         blocked
           ? 'Folio opens only web and email addresses. You can copy this one instead.'
@@ -78,7 +88,10 @@ function LinkDialog({
       }
       actions={
         <>
-          <Button onClick={onClose}>{blocked ? 'Close' : 'Cancel'}</Button>
+          {/* The safe answer has focus: the key that opened the link may still be down. */}
+          <Button autoFocus onClick={onClose}>
+            {blocked ? 'Close' : 'Cancel'}
+          </Button>
           {!blocked && (
             <Button variant="primary" disabled={state === 'opening'} onClick={() => void go()}>
               {mail ? 'Open mail app' : 'Open in browser'}
@@ -99,7 +112,11 @@ function LinkDialog({
           title={mail ? 'Copy address' : 'Copy link'}
           onClick={() => void copy()}
         >
-          {copied ? <Check size={16} strokeWidth={1.5} aria-hidden /> : <Copy size={16} strokeWidth={1.5} aria-hidden />}
+          {copied ? (
+            <Check size={16} strokeWidth={1.5} aria-hidden />
+          ) : (
+            <Copy size={16} strokeWidth={1.5} aria-hidden />
+          )}
         </button>
       </div>
       <p className={styles.linkStatus} role="status">

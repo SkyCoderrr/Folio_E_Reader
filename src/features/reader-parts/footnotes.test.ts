@@ -24,14 +24,22 @@ function bookOf(...bodies: string[]): BookSource {
     resolveHref(href) {
       const [path, id] = href.split('#');
       const index = Number(path!.slice(1));
-      return index < bodies.length ? { index, anchor: (d) => (id ? d.getElementById(id) : null) } : null;
+      return index < bodies.length
+        ? { index, anchor: (d) => (id ? d.getElementById(id) : null) }
+        : null;
     },
     splitTOCHref: (h) => h.split('#', 2) as [string, string?],
     destroy: () => undefined,
   };
 }
 const html = (nodes: NoteNode[]): string =>
-  nodes.map((n) => (typeof n === 'string' ? n : `<${n.tag}${n.href ? ` href=${n.href}` : ''}>${html(n.children)}</${n.tag}>`)).join('');
+  nodes
+    .map((n) =>
+      typeof n === 'string'
+        ? n
+        : `<${n.tag}${n.href ? ` href=${n.href}` : ''}>${html(n.children)}</${n.tag}>`,
+    )
+    .join('');
 /** Opens the link with id "r" of the first section. */
 async function open(...bodies: string[]) {
   const book = bookOf(...bodies);
@@ -60,7 +68,8 @@ describe('noteLinkKind', () => {
   ])('%s -> %s', (body, expected) => expect(kind(body)).toBe(expected));
 
   it('sees markers raised by a style sheet, in a rendered document', () => {
-    document.body.innerHTML = '<style>.fn { vertical-align: super }</style><p>x<a class="fn" href="#n">*</a> <a href="#n">*</a></p>';
+    document.body.innerHTML =
+      '<style>.fn { vertical-align: super }</style><p>x<a class="fn" href="#n">*</a> <a href="#n">*</a></p>';
     expect([...document.querySelectorAll('a')].map(noteLinkKind)).toEqual(['maybe', null]);
   });
 });
@@ -71,7 +80,12 @@ describe('findFootnote', () => {
       '<p id="p">Text<a id="r" epub:type="noteref" href="s1#n1">1</a></p>',
       '<section epub:type="footnotes"><aside id="n1" epub:type="footnote"><p>A <em>fine</em> note. <a href="s0#p">↩</a></p></aside><aside id="n2" epub:type="footnote"><p>Other</p></aside></section>',
     );
-    expect(note).toEqual({ marker: '1', sectionIndex: 1, href: 's1#n1', content: '<p>A <em>fine</em> note. </p>' });
+    expect(note).toEqual({
+      marker: '1',
+      sectionIndex: 1,
+      href: 's1#n1',
+      content: '<p>A <em>fine</em> note. </p>',
+    });
   });
 
   it('reads the Project Gutenberg shape: an anchor inside the note paragraph', async () => {
@@ -84,23 +98,43 @@ describe('findFootnote', () => {
 
   it('reads list items, table rows, definition lists and empty anchors before the note', async () => {
     const ref = '<p>Text<sup><a id="r" href="s1#n">2</a></sup></p>';
-    expect(await open(ref, '<ol><li>one</li><li id="n">two <a href="s0#r">back</a></li></ol>')).toMatchObject({ content: 'two ' });
-    expect(await open(ref, '<table><tr><td id="n"><a href="s0#r">2</a></td><td>two</td></tr></table>')).toMatchObject({ content: '<div>two</div>' });
-    expect(await open(ref, '<dl><dt id="n"><a href="s0#r">2</a></dt><dd>two <a href="s0#r">2</a></dd></dl>')).toMatchObject({ content: 'two ' });
-    expect(await open(ref, '<div><a id="n"></a><p>2. two</p></div>')).toMatchObject({ content: '<p>two</p>' });
+    expect(
+      await open(ref, '<ol><li>one</li><li id="n">two <a href="s0#r">back</a></li></ol>'),
+    ).toMatchObject({ content: 'two ' });
+    expect(
+      await open(ref, '<table><tr><td id="n"><a href="s0#r">2</a></td><td>two</td></tr></table>'),
+    ).toMatchObject({ content: '<div>two</div>' });
+    expect(
+      await open(
+        ref,
+        '<dl><dt id="n"><a href="s0#r">2</a></dt><dd>two <a href="s0#r">2</a></dd></dl>',
+      ),
+    ).toMatchObject({ content: 'two ' });
+    expect(await open(ref, '<div><a id="n"></a><p>2. two</p></div>')).toMatchObject({
+      content: '<p>two</p>',
+    });
   });
 
   it('accepts a guessed note only with a back link or its own number', async () => {
     const ref = '<p>Text<sup><a id="r" href="s1#n">2</a></sup></p>';
-    expect(await open(ref, '<p id="n">[2] The note.</p>')).toMatchObject({ content: '<p>The note.</p>' });
+    expect(await open(ref, '<p id="n">[2] The note.</p>')).toMatchObject({
+      content: '<p>The note.</p>',
+    });
     expect(await open(ref, '<p id="n">Unrelated paragraph.</p>')).toBeNull();
     expect(await open(ref, '<h2 id="n">2</h2><p>Chapter</p>')).toBeNull();
     // The other end of a back link: the middle of a paragraph of the text.
-    expect(await open('<p>See <sup><a id="r" href="s1#x">2</a></sup></p>', '<p>Long text<a id="x" href="s0#r"><sup>2</sup></a> goes on.</p>')).toBeNull();
+    expect(
+      await open(
+        '<p>See <sup><a id="r" href="s1#x">2</a></sup></p>',
+        '<p>Long text<a id="x" href="s0#r"><sup>2</sup></a> goes on.</p>',
+      ),
+    ).toBeNull();
   });
 
   it('keeps a number that belongs to the sentence', async () => {
-    const note = await open('<p>T<a id="r" epub:type="noteref" href="#n">12</a></p><p id="n">12 men came.</p>');
+    const note = await open(
+      '<p>T<a id="r" epub:type="noteref" href="#n">12</a></p><p id="n">12 men came.</p>',
+    );
     expect(note?.content).toBe('<p>12 men came.</p>');
   });
 
@@ -108,7 +142,9 @@ describe('findFootnote', () => {
     const ref = (h: string) => `<p>T<a id="r" epub:type="noteref" href="${h}">1</a></p>`;
     expect(await open(ref('s1#gone'), '<p>x</p>')).toBeNull();
     expect(await open(ref('s9#n'))).toBeNull();
-    expect(await open(ref('s1#n'), '<section id="n" epub:type="footnotes"><p>x</p></section>')).toBeNull();
+    expect(
+      await open(ref('s1#n'), '<section id="n" epub:type="footnotes"><p>x</p></section>'),
+    ).toBeNull();
     expect(await open(ref('s1#n'), `<div id="n">${'word '.repeat(5000)}</div>`)).toBeNull();
   });
 });
@@ -122,7 +158,15 @@ describe('readNote', () => {
         '<h3>Head</h3><form><input value="q"/></form></aside>',
     );
     expect(readNote(doc.getElementById('n')!)).toEqual([
-      { tag: 'p', children: ['Hi ', 'a fig', { tag: 'b', lang: 'fr', dir: 'ltr', children: ['mot'] }, { tag: 'a', href: 'javascript:alert(1)', children: ['l'] }] },
+      {
+        tag: 'p',
+        children: [
+          'Hi ',
+          'a fig',
+          { tag: 'b', lang: 'fr', dir: 'ltr', children: ['mot'] },
+          { tag: 'a', href: 'javascript:alert(1)', children: ['l'] },
+        ],
+      },
       { tag: 'strong', children: ['Head'] },
     ]);
   });

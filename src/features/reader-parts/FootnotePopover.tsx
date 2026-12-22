@@ -1,4 +1,12 @@
-import { createElement, Fragment, useId, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import {
+  createElement,
+  Fragment,
+  useId,
+  useRef,
+  type CSSProperties,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { X } from 'lucide-react';
 import { useOverlay } from '../../state/overlayStore';
@@ -43,7 +51,15 @@ export interface FootnotePopoverProps {
 const PAGE_KEYS = new Set(['PageDown', 'PageUp', 'ArrowLeft', 'ArrowRight']);
 
 /** A note shown at its marker. Escape, a page key, a press on the page or Close dismisses it. */
-export function FootnotePopover({ note: current, anchor, theme, onClose, onGoToNote, onLink, focusHome }: FootnotePopoverProps) {
+export function FootnotePopover({
+  note: current,
+  anchor,
+  theme,
+  onClose,
+  onGoToNote,
+  onLink,
+  focusHome,
+}: FootnotePopoverProps) {
   const open = current !== null && anchor !== null;
   const note = useLast(current);
   const box = useLast(anchor);
@@ -57,10 +73,13 @@ export function FootnotePopover({ note: current, anchor, theme, onClose, onGoToN
     if (!PAGE_KEYS.has(e.key) && !(e.key === ' ' && e.target === popup.current)) return;
     e.preventDefault();
     const el = body.current;
-    const dir = e.key === 'PageUp' || e.key === 'ArrowLeft' || (e.key === ' ' && e.shiftKey) ? -1 : 1;
+    const dir =
+      e.key === 'PageUp' || e.key === 'ArrowLeft' || (e.key === ' ' && e.shiftKey) ? -1 : 1;
     // A long note is paged first; at its end the key means "read on".
-    const more = el && !e.key.startsWith('Arrow') &&
-      (dir > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0); // prettier-ignore
+    const more =
+      el &&
+      !e.key.startsWith('Arrow') &&
+      (dir > 0 ? el.scrollTop + el.clientHeight < el.scrollHeight - 1 : el.scrollTop > 0);
     if (more) el.scrollBy({ top: dir * el.clientHeight * 0.85 });
     else onClose();
   };
@@ -71,7 +90,8 @@ export function FootnotePopover({ note: current, anchor, theme, onClose, onGoToN
           className={styles.notePositioner}
           anchor={
             box && {
-              getBoundingClientRect: () => new DOMRect(box.left, box.top, box.right - box.left, box.bottom - box.top),
+              getBoundingClientRect: () =>
+                new DOMRect(box.left, box.top, box.right - box.left, box.bottom - box.top),
             }
           }
           side="bottom"
@@ -97,7 +117,13 @@ export function FootnotePopover({ note: current, anchor, theme, onClose, onGoToN
               <>
                 <div className={styles.noteHead}>
                   <span id={title}>{note.marker ? `Note ${note.marker}` : 'Note'}</span>
-                  <button type="button" className={styles.noteClose} aria-label="Close note" title="Close (Esc)" onClick={onClose}>
+                  <button
+                    type="button"
+                    className={styles.noteClose}
+                    aria-label="Close note"
+                    title="Close (Esc)"
+                    onClick={onClose}
+                  >
                     <X size={16} strokeWidth={1.5} aria-hidden />
                   </button>
                 </div>
@@ -106,14 +132,20 @@ export function FootnotePopover({ note: current, anchor, theme, onClose, onGoToN
                   className={styles.noteBody}
                   style={{
                     fontFamily: theme?.fontFamily,
-                    fontSize: theme?.fontSizePx && Math.min(22, Math.max(14, Math.round(theme.fontSizePx * 0.88))),
+                    fontSize:
+                      theme?.fontSizePx &&
+                      Math.min(22, Math.max(14, Math.round(theme.fontSizePx * 0.88))),
                     lineHeight: theme?.lineHeight,
                   }}
                 >
                   {render(note.content, (href) => onLink?.(href, note))}
                 </div>
                 <div className={styles.noteFoot}>
-                  <Button variant="ghost" className={styles.noteGo} onClick={() => onGoToNote(note)}>
+                  <Button
+                    variant="ghost"
+                    className={styles.noteGo}
+                    onClick={() => onGoToNote(note)}
+                  >
                     Go to note
                   </Button>
                 </div>

@@ -25,7 +25,11 @@ export default function ReaderPartsDemo() {
   const host = useRef<HTMLDivElement>(null);
   const renderer = useRef<ScrollRenderer | null>(null);
   const base = useSettings((s) => s.effectiveStyle);
-  const [style] = useState(() => (params.has('light') ? { ...base, colors: { ...base.colors, ...PAPER } as typeof base.colors } : base));
+  const [style] = useState(() =>
+    params.has('light')
+      ? { ...base, colors: { ...base.colors, ...PAPER } as typeof base.colors }
+      : base,
+  );
   const [search, setSearch] = useState<SearchController | null>(null);
   const [focusStamp, setFocusStamp] = useState(1);
   const [bookmarked, setBookmarked] = useState(false);
@@ -35,7 +39,12 @@ export default function ReaderPartsDemo() {
   const accent = style.colors.accent;
 
   const parts = useReaderParts({
-    theme: { ...style.colors, fontFamily: style.font.latin, fontSizePx: style.font.size, lineHeight: style.text.lineHeight },
+    theme: {
+      ...style.colors,
+      fontFamily: style.font.latin,
+      fontSizePx: style.font.size,
+      lineHeight: style.text.lineHeight,
+    },
     bookmarked,
     shortcuts: { search: 'Ctrl+F', bookmark: 'Ctrl+D', contents: 'T', appearance: 'A' },
     onNavigate: (href) => void renderer.current?.goTo({ href }),
@@ -107,9 +116,14 @@ export default function ReaderPartsDemo() {
     <div style={{ display: 'flex', height: '100vh', background: style.colors.background }}>
       <aside
         style={{
-          flex: 'none', display: 'flex', flexDirection: 'column', width: 'var(--sidebar-width)', paddingTop: 'var(--titlebar-h)',
-          background: 'var(--surface-1)', borderInlineEnd: '1px solid var(--border)',
-        }} // prettier-ignore
+          flex: 'none',
+          display: 'flex',
+          flexDirection: 'column',
+          width: 'var(--sidebar-width)',
+          paddingTop: 'var(--titlebar-h)',
+          background: 'var(--surface-1)',
+          borderInlineEnd: '1px solid var(--border)',
+        }}
       >
         {search && state && (
           <SearchPanel
@@ -124,7 +138,13 @@ export default function ReaderPartsDemo() {
         )}
       </aside>
       <main style={{ position: 'relative', flex: 1, minWidth: 0 }}>
-        <div ref={host} className="reader-mount" data-reading-surface="" tabIndex={-1} style={{ outline: 'none' }} />
+        <div
+          ref={host}
+          className="reader-mount"
+          data-reading-surface=""
+          tabIndex={-1}
+          style={{ outline: 'none' }}
+        />
         {parts.open && <span data-testid="part-open" hidden />}
       </main>
       <div style={{ position: 'fixed', right: 12, top: 6 }}>

@@ -3,12 +3,24 @@ import { describe, expect, it, vi } from 'vitest';
 import type { BookSource, TocItem } from '../book/BookSource';
 import { buildSectionText, rangeAtOffset, sectionString } from '../renderers/flow/sectionText';
 import { findNearestSnippet } from '../renderers/flow/textOffsets';
-import { BookSearcher, isSearchable, paintSearchHits, clearSearchHits, spanRange, type SearchHit } from '.';
+import {
+  BookSearcher,
+  isSearchable,
+  paintSearchHits,
+  clearSearchHits,
+  spanRange,
+  type SearchHit,
+} from '.';
 import { foldText } from './fold';
 
-const page = (body: string) => `<!doctype html><html><head><title>T</title></head><body>${body}</body></html>`;
+const page = (body: string) =>
+  `<!doctype html><html><head><title>T</title></head><body>${body}</body></html>`;
 
-function bookOf(bodies: string[], toc: TocItem[] = [], extra: Partial<BookSource> = {}): BookSource {
+function bookOf(
+  bodies: string[],
+  toc: TocItem[] = [],
+  extra: Partial<BookSource> = {},
+): BookSource {
   return {
     format: 'epub',
     metadata: { title: 'T' },
@@ -102,8 +114,10 @@ describe('BookSearcher', () => {
   });
 
   it('never matches across paragraphs or table cells, but does across <br>', async () => {
-    const body = '<p>one</p><p>two</p><table><tr><td>three</td><td>four</td></tr></table>five<br>six';
-    for (const q of ['onetwo', 'one two', 'three four', 'threefour']) expect(await find(bookOf([body]), q)).toEqual([]);
+    const body =
+      '<p>one</p><p>two</p><table><tr><td>three</td><td>four</td></tr></table>five<br>six';
+    for (const q of ['onetwo', 'one two', 'three four', 'threefour'])
+      expect(await find(bookOf([body]), q)).toEqual([]);
     expect(await find(bookOf([body]), 'five six')).toHaveLength(1);
   });
 
@@ -118,7 +132,9 @@ describe('BookSearcher', () => {
 
   it('gives a locator the renderers re-anchor to the same character, also in repeated text', async () => {
     const body = `<p>x${'哈'.repeat(200)}猴${'哈'.repeat(200)}</p>`;
-    const raw = sectionString(buildSectionText(new DOMParser().parseFromString(page(body), 'text/html')));
+    const raw = sectionString(
+      buildSectionText(new DOMParser().parseFromString(page(body), 'text/html')),
+    );
     for (const h of await find(bookOf([body]), '哈哈哈')) {
       const { snippet, charOffset } = h.locator;
       if (snippet) expect(findNearestSnippet(raw, snippet, charOffset)).toBe(charOffset);
@@ -130,7 +146,10 @@ describe('BookSearcher', () => {
       { label: 'One', href: 's1#a' },
       { label: 'Two', href: 's1#b', subitems: [{ label: 'Two.i', href: 's2' }] },
     ];
-    const book = bookOf(['<p>fox</p>', '<h1 id="a">A</h1><p>fox</p><h1 id="b">B</h1><p>fox</p>', '<p>fox</p>'], toc);
+    const book = bookOf(
+      ['<p>fox</p>', '<h1 id="a">A</h1><p>fox</p><h1 id="b">B</h1><p>fox</p>', '<p>fox</p>'],
+      toc,
+    );
     const hits = await find(book, 'FOX');
     expect(hits.map((h) => [h.tocKey, h.chapter])).toEqual([
       [null, null],
@@ -144,8 +163,12 @@ describe('BookSearcher', () => {
   });
 
   it('cuts excerpts at words, inside the paragraph, and shorter for wide characters', async () => {
-    const words = 'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau';
-    const [en] = await find(bookOf([`<h1>Head</h1><p>${words} NEEDLE ${words} ${words}</p>`]), 'needle');
+    const words =
+      'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau';
+    const [en] = await find(
+      bookOf([`<h1>Head</h1><p>${words} NEEDLE ${words} ${words}</p>`]),
+      'needle',
+    );
     expect(en!.excerpt.match).toBe('NEEDLE');
     expect(en!.excerpt.before).toMatch(/^…(?:[a-z]+ )+$/);
     expect(words + ' ').toContain(en!.excerpt.before.slice(1));
@@ -158,9 +181,14 @@ describe('BookSearcher', () => {
 
   it('stops at the limit and says so', async () => {
     const batches = [];
-    for await (const b of new BookSearcher(bookOf(['<p>ab ab</p>', '<p>ab ab ab</p>', '<p>ab</p>'])).search('ab', { maxHits: 4 }))
+    for await (const b of new BookSearcher(
+      bookOf(['<p>ab ab</p>', '<p>ab ab ab</p>', '<p>ab</p>']),
+    ).search('ab', { maxHits: 4 }))
       batches.push([b.hits.length, b.limited]);
-    expect(batches).toEqual([[2, false], [2, true]]);
+    expect(batches).toEqual([
+      [2, false],
+      [2, true],
+    ]);
   });
 
   it('stops when aborted, between sections and while one is being read', async () => {
@@ -171,7 +199,8 @@ describe('BookSearcher', () => {
       return new DOMParser().parseFromString(page('<p>ab</p>'), 'text/html');
     });
     const seen: number[] = [];
-    for await (const b of new BookSearcher(book).search('ab', { signal: abort.signal })) seen.push(b.sectionIndex);
+    for await (const b of new BookSearcher(book).search('ab', { signal: abort.signal }))
+      seen.push(b.sectionIndex);
     expect(seen).toEqual([0]);
     expect(create).toHaveBeenCalledOnce();
   });
@@ -184,10 +213,15 @@ describe('BookSearcher', () => {
     const searcher = new BookSearcher(book);
     const run = async () => {
       const out: unknown[] = [];
-      for await (const b of searcher.search('ab')) out.push([b.sectionIndex, b.hits.length, b.failed, b.progress === 1]);
+      for await (const b of searcher.search('ab'))
+        out.push([b.sectionIndex, b.hits.length, b.failed, b.progress === 1]);
       return out;
     };
-    const expected = [[0, 1, false, false], [1, 0, true, false], [2, 1, false, true]];
+    const expected = [
+      [0, 1, false, false],
+      [1, 0, true, false],
+      [2, 1, false, true],
+    ];
     expect(await run()).toEqual(expected);
     expect(await run()).toEqual(expected);
     expect(read).toHaveBeenCalledOnce();
@@ -196,7 +230,8 @@ describe('BookSearcher', () => {
 
   it('reads broken XHTML the way the renderer shows it', async () => {
     const book = bookOf(['']);
-    const broken = '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>a needle<br></p></body></html>';
+    const broken =
+      '<html xmlns="http://www.w3.org/1999/xhtml"><body><p>a needle<br></p></body></html>';
     let type: DOMParserSupportedType = 'application/xhtml+xml';
     const load = vi.fn(async () => ((type = 'text/html'), 'blob:x')); // as foliate's loader does
     const unload = vi.fn();
@@ -225,9 +260,15 @@ describe('paintSearchHits', () => {
     vi.stubGlobal('Highlight', FakeHighlight);
     vi.stubGlobal('CSS', { highlights });
     const text = () => [...highlights].map(([k, h]) => [k, h.ranges.map(String)]);
-    const others = [{ charOffset: 4, length: 3 }, { charOffset: 14, length: 3 }];
+    const others = [
+      { charOffset: 4, length: 3 },
+      { charOffset: 14, length: 3 },
+    ];
     expect(paintSearchHits(document, { current: others[0]!, others, color: 'gold' })).toBe(true);
-    expect(text()).toEqual([['folio-search-other', ['two']], ['folio-search-current', ['two']]]);
+    expect(text()).toEqual([
+      ['folio-search-other', ['two']],
+      ['folio-search-current', ['two']],
+    ]);
     paintSearchHits(document, { current: { charOffset: 2, length: 7 }, color: 'gold' });
     expect(text()).toEqual([['folio-search-current', ['e two t']]]);
     expect(document.querySelectorAll('#er-search')).toHaveLength(1);

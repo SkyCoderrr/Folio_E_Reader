@@ -60,5 +60,9 @@ export function zoomAt(
 ): View {
   const next = Math.min(maxScale(fit), Math.max(fit, scale));
   const k = next / view.scale;
-  return clampView({ scale: next, x: px - (px - view.x) * k, y: py - (py - view.y) * k }, image, stage);
+  return clampView(
+    { scale: next, x: px - (px - view.x) * k, y: py - (py - view.y) * k },
+    image,
+    stage,
+  );
 }

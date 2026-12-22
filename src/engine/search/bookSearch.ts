@@ -17,7 +17,14 @@ import {
   type TocSpan,
 } from '../../features/toc/tocModel';
 import { foldQuery, isSearchable } from './fold';
-import { excerptOf, indexSection, matchesIn, type Excerpt, type RawMatch, type SectionIndex } from './sectionIndex';
+import {
+  excerptOf,
+  indexSection,
+  matchesIn,
+  type Excerpt,
+  type RawMatch,
+  type SectionIndex,
+} from './sectionIndex';
 
 export interface SearchHit {
   /** Stable within the book: "section:offset". */
@@ -82,7 +89,10 @@ export class BookSearcher {
     this.#plan = planTocAnchors(source, source.toc);
   }
 
-  async *search(query: string, options: SearchOptions = {}): AsyncGenerator<SearchBatch, void, void> {
+  async *search(
+    query: string,
+    options: SearchOptions = {},
+  ): AsyncGenerator<SearchBatch, void, void> {
     const { signal, maxHits = MAX_HITS } = options;
     const needle = foldQuery(query);
     if (!needle || !isSearchable(query)) return;
@@ -90,11 +100,13 @@ export class BookSearcher {
     const sizes = sections.map((s) => s.size);
     let left = maxHits;
     let yieldAt = 0; // the first slice starts after a pause: the keystroke paints first
+    const breathe = async () => {
+      if (performance.now() < yieldAt) return;
+      await pause();
+      yieldAt = performance.now() + SLICE_MS;
+    };
     for (let i = 0; i < sections.length; i++) {
-      if (performance.now() >= yieldAt) {
-        await pause();
-        yieldAt = performance.now() + SLICE_MS;
-      }
+      await breathe();
       if (signal?.aborted) return;
       const batch: SearchBatch = {
         sectionIndex: i,
@@ -113,6 +125,8 @@ export class BookSearcher {
             break;
           }
           left--;
+          await breathe(); // a common word has hundreds of matches in one section
+          if (signal?.aborted) return;
           place ??= this.#place();
           batch.hits.push(this.#hit(i, index, match, place));
         }
@@ -160,7 +174,12 @@ export class BookSearcher {
     return { weights, spans };
   }
 
-  #hit(section: number, index: SectionIndex, match: RawMatch, { weights, spans }: Place): SearchHit {
+  #hit(
+    section: number,
+    index: SectionIndex,
+    match: RawMatch,
+    { weights, spans }: Place,
+  ): SearchHit {
     const { raw } = index;
     const { start, length } = match;
     const progress = Math.min(
@@ -172,7 +191,11 @@ export class BookSearcher {
     // can be a neighbour; the offset alone is exact, because this is the same file.
     const snippet = makeSnippet(raw.slice(start, start + SNIPPET_CHARS * 2));
     const exact = findNearestSnippet(raw, snippet, start) === start;
-    const key = classifyToc(spans, { sectionIndex: section, charOffset: start, progress }).currentKey;
+    const key = classifyToc(spans, {
+      sectionIndex: section,
+      charOffset: start,
+      progress,
+    }).currentKey;
     return {
       id: `${section}:${start}`,
       locator: {

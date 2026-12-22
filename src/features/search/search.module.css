@@ -104,6 +104,8 @@
   overflow-y: auto;
   /* bottom: clear the 28 px reader footer that overlays the sidebar's foot */
   padding-block-end: calc(28px + var(--space-3));
+  /* a row brought into view clears the group heading above and the footer below */
+  scroll-padding-block: 36px 40px;
 }
 .group {
   /* Long lists: groups out of view are not laid out. */

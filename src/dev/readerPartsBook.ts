@@ -8,7 +8,8 @@ ${Array.from({ length: 14 }, (_, i) => `<path d="M0 ${120 * i + 60} C 700 ${120 
 ${['Hertford', 'Meryton', 'Longbourn', 'Netherfield', 'Rosings', 'Lambton', 'Pemberley', 'Matlock'].map((n, i) => `<circle cx="${320 + i * 330}" cy="${1420 - ((i * 7) % 5) * 230}" r="14" fill="rgb(120 40 30)"/><text x="${345 + i * 330}" y="${1410 - ((i * 7) % 5) * 230}" font-size="34" fill="rgb(50 40 30)">${n}</text>`).join('')}
 <text x="1500" y="1730" text-anchor="middle" font-size="60" fill="rgb(50 40 30)">A map of the journey, drawn for this demo</text></svg>`;
 
-const long = 'It was a long walk, and the road was dusty; yet nobody complained, for the evening was mild. ';
+const long =
+  'It was a long walk, and the road was dusty; yet nobody complained, for the evening was mild. ';
 const SECTIONS: [id: string, title: string, body: string][] = [
   [
     'one.xhtml',
@@ -63,7 +64,8 @@ export function demoBook(): BookSource {
       linear: true,
       size: body.length,
       load: async () => url(markup(body), 'application/xhtml+xml'),
-      createDocument: async () => new DOMParser().parseFromString(markup(body), 'application/xhtml+xml'),
+      createDocument: async () =>
+        new DOMParser().parseFromString(markup(body), 'application/xhtml+xml'),
       unload: () => undefined,
       resolveHref: (href) => href,
     })),

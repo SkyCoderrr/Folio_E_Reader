@@ -13,7 +13,15 @@ import { Dialog } from '@base-ui/react/dialog';
 import { Maximize, Minimize, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useOverlay } from '../../state/overlayStore';
 import { IconButton } from '../../ui/IconButton';
-import { clampView, fitScale, maxScale, zoomAt, type Size, type Stage as Room, type View } from './zoomMath';
+import {
+  clampView,
+  fitScale,
+  maxScale,
+  zoomAt,
+  type Size,
+  type Stage as Room,
+  type View,
+} from './zoomMath';
 import { useLast } from './useLast';
 import styles from './ImageViewer.module.css';
 
@@ -45,7 +53,13 @@ const TOOLBAR_PX = 68;
  * arrow keys move, double-click switches between whole picture and close-up, Escape or a click
  * beside the picture closes.
  */
-export function ImageViewer({ image: current, onClose, background, foreground, focusHome }: ImageViewerProps) {
+export function ImageViewer({
+  image: current,
+  onClose,
+  background,
+  foreground,
+  focusHome,
+}: ImageViewerProps) {
   const open = current !== null;
   const image = useLast(current);
   useOverlay(useId(), 'modal', open);
@@ -85,7 +99,8 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
 
   useLayoutEffect(() => {
     const el = stage.current!;
-    const measure = () => setRoom({ width: el.clientWidth, height: el.clientHeight, bottom: TOOLBAR_PX });
+    const measure = () =>
+      setRoom({ width: el.clientWidth, height: el.clientHeight, bottom: TOOLBAR_PX });
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(measure);
@@ -94,7 +109,9 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
   }, []);
 
   const fit = natural ? fitScale(natural, room, image.vector) : 1;
-  const view: View = natural ? clampView(zoomed ?? { scale: fit, x: 0, y: 0 }, natural, room) : { scale: 1, x: 0, y: 0 };
+  const view: View = natural
+    ? clampView(zoomed ?? { scale: fit, x: 0, y: 0 }, natural, room)
+    : { scale: 1, x: 0, y: 0 };
   const isFit = !zoomed || Math.abs(view.scale - fit) < 1e-3;
   // Event handlers outside React's render (native wheel) read the latest geometry here.
   const latest = useRef({ view, natural, room, fit });
@@ -156,7 +173,11 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
     if (other) {
       const was = Math.hypot(last.x - other.x, last.y - other.y);
       const is = Math.hypot(e.clientX - other.x, e.clientY - other.y);
-      if (was > 0) zoomTo((v) => (v.scale * is) / was, ...fromCentre((e.clientX + other.x) / 2, (e.clientY + other.y) / 2));
+      if (was > 0)
+        zoomTo(
+          (v) => (v.scale * is) / was,
+          ...fromCentre((e.clientX + other.x) / 2, (e.clientY + other.y) / 2),
+        );
       pan(dx / 2, dy / 2);
     } else pan(dx, dy);
     pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -239,7 +260,12 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
         )}
       </div>
       <div className={styles.toolbar} role="toolbar" aria-label="Picture">
-        <IconButton label="Zoom out" shortcut="-" disabled={!natural || isFit} onClick={() => zoomTo((v) => v.scale / STEP)}>
+        <IconButton
+          label="Zoom out"
+          shortcut="-"
+          disabled={!natural || isFit}
+          onClick={() => zoomTo((v) => v.scale / STEP)}
+        >
           <ZoomOut size={20} strokeWidth={1.5} aria-hidden />
         </IconButton>
         <output className={styles.percent} aria-label="Zoom">
@@ -253,8 +279,17 @@ function Stage({ image, onClose }: { image: ViewerImage; onClose: () => void }) 
         >
           <ZoomIn size={20} strokeWidth={1.5} aria-hidden />
         </IconButton>
-        <IconButton label={isFit ? 'Enlarge' : 'Whole picture'} shortcut={isFit ? undefined : '0'} disabled={!natural} onClick={() => toggle()}>
-          {isFit ? <Maximize size={18} strokeWidth={1.5} aria-hidden /> : <Minimize size={18} strokeWidth={1.5} aria-hidden />}
+        <IconButton
+          label={isFit ? 'Enlarge' : 'Whole picture'}
+          shortcut={isFit ? undefined : '0'}
+          disabled={!natural}
+          onClick={() => toggle()}
+        >
+          {isFit ? (
+            <Maximize size={18} strokeWidth={1.5} aria-hidden />
+          ) : (
+            <Minimize size={18} strokeWidth={1.5} aria-hidden />
+          )}
         </IconButton>
         <span className={styles.divider} aria-hidden />
         <IconButton label="Close" shortcut="Esc" align="end" onClick={onClose}>

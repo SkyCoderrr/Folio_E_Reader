@@ -22,17 +22,27 @@ const MAX_SEARCH = 200;
 const EXTERNAL = /^(?:https?|mailto):/i;
 
 /** The entries for what was clicked. */
-export function readerMenuItems(ctx: ReaderContext, act: ReaderMenuActions, info: ReaderMenuInfo = {}): MenuEntry[] {
+export function readerMenuItems(
+  ctx: ReaderContext,
+  act: ReaderMenuActions,
+  info: ReaderMenuInfo = {},
+): MenuEntry[] {
   const keys = info.shortcuts ?? {};
   const items: MenuEntry[] = [];
   const { selection, image, link } = ctx;
-  if (selection) items.push({ label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => act.onCopy(selection) });
+  if (selection)
+    items.push({ label: 'Copy', shortcut: 'Ctrl+C', onSelect: () => act.onCopy(selection) });
   // A whole paragraph is copied, not looked up.
   const words = selection.replace(/\s+/g, ' ');
   if (words && words.length <= MAX_SEARCH)
-    items.push({ label: 'Search in book', shortcut: keys.search, onSelect: () => act.onSearch(words) });
+    items.push({
+      label: 'Search in book',
+      shortcut: keys.search,
+      onSelect: () => act.onSearch(words),
+    });
   if (image) items.push({ label: 'View picture', onSelect: () => act.onViewImage(image) });
-  if (link && EXTERNAL.test(link)) items.push({ label: 'Copy link address', onSelect: () => act.onCopyLink(link) });
+  if (link && EXTERNAL.test(link))
+    items.push({ label: 'Copy link address', onSelect: () => act.onCopyLink(link) });
   if (items.length) items.push({ type: 'separator' });
   items.push(
     {

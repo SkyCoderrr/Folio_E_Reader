@@ -2,7 +2,11 @@
  * What was right-clicked in a book page. Reads the section document only (it lives in an iframe of
  * its own realm, so no `instanceof`), and returns plain values in app-window coordinates.
  */
-import { buildSectionText, caretAt, offsetOfBoundary } from '../../engine/renderers/flow/sectionText';
+import {
+  buildSectionText,
+  caretAt,
+  offsetOfBoundary,
+} from '../../engine/renderers/flow/sectionText';
 import type { AnchorRect } from './FootnotePopover';
 import type { ViewerImage } from './ImageViewer';
 
@@ -34,10 +38,18 @@ export function imageAt(target: EventTarget | null): ViewerImage | null {
   let svg = target.closest('svg');
   while (svg?.parentElement?.closest('svg')) svg = svg.parentElement.closest('svg');
   if (!svg) return null;
-  const alt = (svg.getAttribute('aria-label') ?? svg.querySelector('title')?.textContent ?? '').trim();
+  const alt = (
+    svg.getAttribute('aria-label') ??
+    svg.querySelector('title')?.textContent ??
+    ''
+  ).trim();
   const pictures = svg.querySelectorAll('image');
-  if (pictures.length === 1 && !svg.querySelector('path, text, rect, circle, ellipse, polygon, polyline, line, use')) {
-    const src = pictures[0]!.getAttribute('href') ?? pictures[0]!.getAttributeNS(XLINK, 'href') ?? '';
+  if (
+    pictures.length === 1 &&
+    !svg.querySelector('path, text, rect, circle, ellipse, polygon, polyline, line, use')
+  ) {
+    const src =
+      pictures[0]!.getAttribute('href') ?? pictures[0]!.getAttributeNS(XLINK, 'href') ?? '';
     return safeSrc(src) ? { src, alt } : null;
   }
   // As a data: image the drawing cannot run scripts or load anything. Page styles do not reach it,
@@ -45,7 +57,8 @@ export function imageAt(target: EventTarget | null): ViewerImage | null {
   const copy = svg.cloneNode(true) as SVGSVGElement;
   copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
   const box = svg.getBoundingClientRect();
-  if (!copy.getAttribute('viewBox') && box.width && box.height) copy.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
+  if (!copy.getAttribute('viewBox') && box.width && box.height)
+    copy.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
   if (box.width && box.height) {
     copy.setAttribute('width', String(Math.round(box.width)));
     copy.setAttribute('height', String(Math.round(box.height)));
@@ -53,7 +66,11 @@ export function imageAt(target: EventTarget | null): ViewerImage | null {
   const color = svg.ownerDocument.defaultView?.getComputedStyle(svg).color;
   if (color) copy.style.color = color;
   const markup = new XMLSerializer().serializeToString(copy);
-  return { src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`, alt, vector: true };
+  return {
+    src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(markup)}`,
+    alt,
+    vector: true,
+  };
 }
 /** Pictures of the book only: a remote address would be a request to a stranger. */
 const safeSrc = (src: string) => /^(?:blob:|data:image\/)/i.test(src);
@@ -70,12 +87,17 @@ export function clickEnlarges(target: EventTarget | null): boolean {
   return Math.max(w, h) >= 240 && shown.width > 0 && w >= shown.width * 1.25;
 }
 
-export function readerContext(e: MouseEvent, iframe: HTMLIFrameElement, sectionIndex: number): ReaderContext {
+export function readerContext(
+  e: MouseEvent,
+  iframe: HTMLIFrameElement,
+  sectionIndex: number,
+): ReaderContext {
   const doc = iframe.contentDocument!;
   const frame = iframe.getBoundingClientRect();
   const target = e.target;
   const selected = doc.getSelection();
-  const range = selected && !selected.isCollapsed && selected.rangeCount ? selected.getRangeAt(0) : null;
+  const range =
+    selected && !selected.isCollapsed && selected.rangeCount ? selected.getRangeAt(0) : null;
   // Shift+F10 and the menu key: no pointer. Open at the selection, else at the top of the page.
   const keyboard = e.button !== 2 && e.detail === 0 && e.clientX === 0 && e.clientY === 0;
   const box = keyboard && range ? range.getBoundingClientRect() : null;
@@ -100,5 +122,10 @@ export function readerContext(e: MouseEvent, iframe: HTMLIFrameElement, sectionI
 export function hostRect(el: Element, iframe: HTMLIFrameElement): AnchorRect {
   const frame = iframe.getBoundingClientRect();
   const r = el.getClientRects()[0] ?? el.getBoundingClientRect();
-  return { left: frame.left + r.left, top: frame.top + r.top, right: frame.left + r.right, bottom: frame.top + r.bottom };
+  return {
+    left: frame.left + r.left,
+    top: frame.top + r.top,
+    right: frame.left + r.right,
+    bottom: frame.top + r.bottom,
+  };
 }

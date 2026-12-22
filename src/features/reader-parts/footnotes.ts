@@ -30,7 +30,9 @@ const NOTE_REFS = ['noteref', 'doc-noteref'];
 const BACKLINKS = ['backlink', 'doc-backlink', 'referrer'];
 const NOTE_TYPES = ['footnote', 'endnote', 'rearnote', 'note', 'doc-footnote', 'doc-endnote'];
 const NOTE_LISTS = ['footnotes', 'endnotes', 'rearnotes', 'doc-endnotes', 'doc-chapter', 'chapter'];
-const INLINE = new Set('a abbr b bdi bdo big cite code em font i q s small span strong sub sup u'.split(' '));
+const INLINE = new Set(
+  'a abbr b bdi bdo big cite code em font i q s small span strong sub sup u'.split(' '),
+);
 const HEADINGS = /^h[1-6]$/;
 /** 12, [12], (iv), 注3, *, †, ①: what note markers look like. */
 const MARKER =
@@ -46,7 +48,8 @@ const is = (el: Element, words: readonly string[]) => semantics(el).some((s) => 
 const textOf = (n: Node | null) => (n?.textContent ?? '').replace(/\s+/g, ' ').trim();
 
 function isRaised(a: Element): boolean {
-  const only = a.children.length === 1 && textOf(a) === textOf(a.children[0]!) ? a.children[0]! : null;
+  const only =
+    a.children.length === 1 && textOf(a) === textOf(a.children[0]!) ? a.children[0]! : null;
   const around = a.parentElement;
   const candidates = [a, only, around && textOf(around) === textOf(a) ? around : null];
   return candidates.some((el) => {
@@ -106,7 +109,8 @@ export async function findFootnote(
   const href = bookHref(source, sectionIndex, raw);
   const target = source.resolveHref(href);
   if (!target?.anchor) return null;
-  const doc = target.index === sectionIndex ? a.ownerDocument : await readSection(source, target.index);
+  const doc =
+    target.index === sectionIndex ? a.ownerDocument : await readSection(source, target.index);
   const found = target.anchor(doc);
   if (!found || !('nodeType' in found)) return null;
   const note = noteElement(found, kind);
@@ -119,7 +123,11 @@ export async function findFootnote(
     if (back?.index !== sectionIndex) return false;
     if (!to.includes('#')) return target.index !== sectionIndex;
     const at = back.anchor?.(a.ownerDocument);
-    return !!at && 'nodeType' in at && (home.contains(at) || at.contains(home) || at.nextElementSibling === home);
+    return (
+      !!at &&
+      'nodeType' in at &&
+      (home.contains(at) || at.contains(home) || at.nextElementSibling === home)
+    );
   };
   if (kind === 'maybe' && !isNote(note, found, markerOf(a), pointsBack)) return null;
   const marker = markerOf(a);
@@ -143,14 +151,24 @@ function noteElement(target: Element, kind: 'note' | 'maybe'): Element | null {
     el = next;
   }
   if (el.localName === 'td' || el.localName === 'th') el = el.parentElement ?? el;
-  if (el.localName === 'dt' && el.nextElementSibling?.localName === 'dd') el = el.nextElementSibling;
+  if (el.localName === 'dt' && el.nextElementSibling?.localName === 'dd')
+    el = el.nextElementSibling;
   // A paragraph inside <li>, <aside> or <div class="footnote">: the note may have more of them.
   for (let p = el.parentElement; p && p !== body; p = p.parentElement) {
     const wraps =
-      p.localName === 'li' || p.localName === 'dd' || p.localName === 'aside' ||
-      is(p, NOTE_TYPES) || /(?:^|[\s_-])(?:foot|end|rear)?note(?:$|[\s_-])/i.test(p.getAttribute('class') ?? '');
+      p.localName === 'li' ||
+      p.localName === 'dd' ||
+      p.localName === 'aside' ||
+      is(p, NOTE_TYPES) ||
+      /(?:^|[\s_-])(?:foot|end|rear)?note(?:$|[\s_-])/i.test(p.getAttribute('class') ?? '');
     // Not a wrapper around several notes, and not one the target is only a later part of.
-    if (!wraps || !p.contains(el) || !startsWith(p, el) || p.querySelectorAll(':scope > p[id], :scope > div[id]').length > 1) break;
+    if (
+      !wraps ||
+      !p.contains(el) ||
+      !startsWith(p, el) ||
+      p.querySelectorAll(':scope > p[id], :scope > div[id]').length > 1
+    )
+      break;
     el = p;
   }
   if (HEADINGS.test(el.localName) || el === body || is(el, NOTE_LISTS)) return null;
@@ -169,7 +187,12 @@ const startsWith = (outer: Element, inner: Element): boolean => {
 const MAX_CHARS = 20_000;
 const MAX_GUESSED_CHARS = 8000;
 /** Extra evidence for a link that only looks like a marker. */
-function isNote(note: Element, target: Element, marker: string, pointsBack: (a: Element) => boolean): boolean {
+function isNote(
+  note: Element,
+  target: Element,
+  marker: string,
+  pointsBack: (a: Element) => boolean,
+): boolean {
   if (is(note, NOTE_TYPES)) return true;
   const text = textOf(note);
   if (text.length > MAX_GUESSED_CHARS) return false;
@@ -181,12 +204,16 @@ function isNote(note: Element, target: Element, marker: string, pointsBack: (a: 
 }
 
 const KEEP = new Set(
-  ('p div span em i b strong small sup sub u s br hr ul ol li dl dt dd blockquote q cite code pre a ' +
-    'table thead tbody tfoot tr td th caption ruby rt rp bdi bdo figure figcaption').split(' '),
+  (
+    'p div span em i b strong small sup sub u s br hr ul ol li dl dt dd blockquote q cite code pre a ' +
+    'table thead tbody tfoot tr td th caption ruby rt rp bdi bdo figure figcaption'
+  ).split(' '),
 );
 const DROP = new Set(
-  ('script style template noscript iframe object embed video audio canvas form input button select ' +
-    'textarea link meta head title').split(' '),
+  (
+    'script style template noscript iframe object embed video audio canvas form input button select ' +
+    'textarea link meta head title'
+  ).split(' '),
 );
 const VOID = new Set(['br', 'hr']);
 /** White space between their children is only source formatting. */
@@ -194,7 +221,10 @@ const STRUCTURE = new Set('table thead tbody tfoot tr ul ol dl ruby'.split(' '))
 const PARAGRAPHS = new Set(['section', 'article', 'aside', 'header', 'footer', 'main']);
 
 /** The note as an allow-listed tree, without its own number and its links back to the text. */
-export function readNote(note: Element, pointsBack: (a: Element) => boolean = () => false): NoteNode[] {
+export function readNote(
+  note: Element,
+  pointsBack: (a: Element) => boolean = () => false,
+): NoteNode[] {
   const read = (node: Node): NoteNode[] => {
     if (node.nodeType === 3 || node.nodeType === 4) return node.nodeValue ? [node.nodeValue] : [];
     if (node.nodeType !== 1) return [];
@@ -211,9 +241,16 @@ export function readNote(note: Element, pointsBack: (a: Element) => boolean = ()
     }
     let children = [...el.childNodes].flatMap(read);
     if (STRUCTURE.has(tag)) children = children.filter((c) => typeof c !== 'string' || c.trim());
-    const kept = HEADINGS.test(tag) ? 'strong' : PARAGRAPHS.has(tag) ? 'div' : KEEP.has(tag) ? tag : null;
+    const kept = HEADINGS.test(tag)
+      ? 'strong'
+      : PARAGRAPHS.has(tag)
+        ? 'div'
+        : KEEP.has(tag)
+          ? tag
+          : null;
     if (!kept) return children;
-    if (!VOID.has(kept) && !children.some((c) => typeof c !== 'string' || c.trim())) return children.length ? [' '] : [];
+    if (!VOID.has(kept) && !children.some((c) => typeof c !== 'string' || c.trim()))
+      return children.length ? [' '] : [];
     const out: NoteElement = { tag: kept, children: VOID.has(kept) ? [] : children };
     const lang = el.getAttribute('lang') ?? el.getAttribute('xml:lang');
     if (lang) out.lang = lang;
@@ -228,14 +265,19 @@ export function readNote(note: Element, pointsBack: (a: Element) => boolean = ()
   };
   if (note.localName === 'tr') {
     // One row of a table of notes: number and text cells, shown as paragraphs.
-    const cells = [...note.children].map((cell) => ({ tag: 'div', children: [...cell.childNodes].flatMap(read) }));
+    const cells = [...note.children].map((cell) => ({
+      tag: 'div',
+      children: [...cell.childNodes].flatMap(read),
+    }));
     return trimStart(cells);
   }
   // The wrapper itself (li, dd, aside) says nothing outside its list; keep paragraphs.
   const own = read(note);
   const only = own[0];
   const content =
-    own.length === 1 && typeof only === 'object' && ['li', 'dd', 'td', 'div', 'span'].includes(only.tag)
+    own.length === 1 &&
+    typeof only === 'object' &&
+    ['li', 'dd', 'td', 'div', 'span'].includes(only.tag)
       ? only.children
       : own;
   return trimStart(content);
@@ -255,7 +297,8 @@ function withoutMarker(nodes: NoteNode[], marker: string): NoteNode[] {
   if (at < 0) return nodes;
   const after = text.slice(at + marker.length);
   // "12 men": a number that belongs to the sentence has no closing mark.
-  const closed = /^\s*[\])}）］】〕.:、]+\s*/.exec(after)?.[0] ?? (/^\s*$/.test(after) ? after : null);
+  const closed =
+    /^\s*[\])}）］】〕.:、]+\s*/.exec(after)?.[0] ?? (/^\s*$/.test(after) ? after : null);
   if (closed === null) return nodes;
   return trimStart([after.slice(closed.length), ...rest]);
 }
@@ -265,7 +308,9 @@ function trimStart(nodes: NoteNode[]): NoteNode[] {
   const [first, ...rest] = nodes;
   if (first === undefined) return [];
   if (typeof first === 'string') {
-    const text = first.replace(/^[\s\u00a0]*(?:\[\s*\]|\(\s*\))?[\s\u00a0]*[.:]?\s+/, '').replace(/^\s+/, '');
+    const text = first
+      .replace(/^[\s\u00a0]*(?:\[\s*\]|\(\s*\))?[\s\u00a0]*[.:]?\s+/, '')
+      .replace(/^\s+/, '');
     return text ? [text, ...rest] : trimStart(rest);
   }
   const children = VOID.has(first.tag) ? [] : trimStart(first.children);

@@ -4,7 +4,11 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookSource } from '../../engine/book/BookSource';
 import type { SearchHit } from '../../engine/search';
-import { SearchController, type SearchControllerOptions, type SearchState } from './searchController';
+import {
+  SearchController,
+  type SearchControllerOptions,
+  type SearchState,
+} from './searchController';
 import { SearchPanel } from './SearchPanel';
 import { statusText } from './searchStatus';
 
@@ -39,7 +43,11 @@ describe('SearchController', () => {
     c.setQuery('fox');
     expect(c.getState().status).toBe('searching');
     await done();
-    expect(c.getState().groups.map((g) => [g.chapter, g.hits.length])).toEqual([['Chapter 1', 1], ['Chapter 2', 2], ['Chapter 3', 1]]);
+    expect(c.getState().groups.map((g) => [g.chapter, g.hits.length])).toEqual([
+      ['Chapter 1', 1],
+      ['Chapter 2', 2],
+      ['Chapter 3', 1],
+    ]);
     expect(c.getState()).toMatchObject({ count: 4, activeIndex: -1, limited: false, failed: 0 });
   });
 
@@ -70,7 +78,9 @@ describe('SearchController', () => {
     c.step(1);
     c.setQuery('four');
     await done();
-    expect(c.getState().groups.flatMap((g) => g.hits.map((h) => h.excerpt.match))).toEqual(['four']);
+    expect(c.getState().groups.flatMap((g) => g.hits.map((h) => h.excerpt.match))).toEqual([
+      'four',
+    ]);
     expect(c.getState().active).toBeNull();
   });
 
@@ -96,7 +106,10 @@ describe('SearchController', () => {
     c.step(1);
     expect(c.paintFor(1)).toEqual({
       current: { charOffset: 0, length: 3 },
-      others: [{ charOffset: 0, length: 3 }, { charOffset: 9, length: 3 }],
+      others: [
+        { charOffset: 0, length: 3 },
+        { charOffset: 9, length: 3 },
+      ],
     });
     expect(c.paintFor(0)).toEqual({ current: null, others: [{ charOffset: 0, length: 3 }] });
     expect(c.paintFor(7)).toBeNull();
@@ -123,7 +136,13 @@ describe('SearchPanel', () => {
     return c.getState();
   };
   const show = async (s: SearchState, extra = {}) => {
-    const on = { onQueryChange: vi.fn(), onOpen: vi.fn<(h: SearchHit) => void>(), onStep: vi.fn(), onClose: vi.fn(), onRetry: vi.fn() };
+    const on = {
+      onQueryChange: vi.fn(),
+      onOpen: vi.fn<(h: SearchHit) => void>(),
+      onStep: vi.fn(),
+      onClose: vi.fn(),
+      onRetry: vi.fn(),
+    };
     await act(async () => root.render(<SearchPanel state={s} {...on} {...extra} />));
     return on;
   };
@@ -183,8 +202,26 @@ describe('SearchPanel', () => {
     const on = await show({ ...s, limited: true, failed: 2 });
     expect(box.textContent).toContain('first 4 matches');
     expect(box.textContent).toContain('2 sections of this book could not be searched');
-    await act(async () => [...box.querySelectorAll('button')].find((b) => b.textContent === 'Try again')!.click());
+    await act(async () =>
+      [...box.querySelectorAll('button')].find((b) => b.textContent === 'Try again')!.click(),
+    );
     expect(on.onRetry).toHaveBeenCalledOnce();
+  });
+
+  it('renders a long list in pages, as far as the current match, with full counts', async () => {
+    const { c, done } = setup({}, [`<p>${'fox '.repeat(300)}</p>`, THREE[0]!]);
+    c.setQuery('fox');
+    await done();
+    const s = c.getState();
+    await show(s, { focusStamp: 1 });
+    expect(rows()).toHaveLength(120);
+    expect(box.querySelector('h3')!.textContent).toBe('Chapter 1300');
+    await key('ArrowDown');
+    await key('End');
+    expect(rows()).toHaveLength(240);
+    await show({ ...s, activeIndex: 300, active: s.groups[1]!.hits[0]! });
+    expect(rows()).toHaveLength(301);
+    expect(box.querySelector('[aria-current="true"]')!.textContent).toBe('fox one');
   });
 
   it('status text', async () => {

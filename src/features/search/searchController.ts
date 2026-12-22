@@ -4,7 +4,13 @@
  * drive it from shortcuts while the panel is closed.
  */
 import type { BookSource } from '../../engine/book/BookSource';
-import { BookSearcher, foldQuery, isSearchable, type SearchHit, type SearchPaint } from '../../engine/search';
+import {
+  BookSearcher,
+  foldQuery,
+  isSearchable,
+  type SearchHit,
+  type SearchPaint,
+} from '../../engine/search';
 
 export interface SearchGroup {
   /** Unique in the list. */
@@ -46,13 +52,22 @@ export interface SearchControllerOptions {
 }
 
 const IDLE: SearchState = {
-  query: '', status: 'idle', groups: [], count: 0, activeIndex: -1, active: null, progress: 0, limited: false, failed: 0,
-}; // prettier-ignore
+  query: '',
+  status: 'idle',
+  groups: [],
+  count: 0,
+  activeIndex: -1,
+  active: null,
+  progress: 0,
+  limited: false,
+  failed: 0,
+};
 const TYPING_MS = 160;
 const PUBLISH_MS = 100;
 
 const before = (a: TextPosition, b: TextPosition) =>
-  a.sectionIndex < b.sectionIndex || (a.sectionIndex === b.sectionIndex && a.charOffset < b.charOffset);
+  a.sectionIndex < b.sectionIndex ||
+  (a.sectionIndex === b.sectionIndex && a.charOffset < b.charOffset);
 
 export class SearchController {
   readonly #searcher: BookSearcher;
@@ -103,7 +118,8 @@ export class SearchController {
   step = (dir: 1 | -1): void => {
     if (this.#state.status !== 'searching' && this.#state.status !== 'done') return;
     this.#wanted = dir;
-    if (this.#timer !== undefined) void this.#run(this.#state.query); // Enter: no need to wait
+    if (this.#timer !== undefined)
+      void this.#run(this.#state.query); // Enter: no need to wait
     else this.#resolveStep();
   };
 
@@ -120,7 +136,9 @@ export class SearchController {
   /** What to paint in a mounted section (null = nothing): pass to paintSearchHits. */
   paintFor = (sectionIndex: number): Pick<SearchPaint, 'current' | 'others'> | null => {
     const { active, groups } = this.#state;
-    const inSection = groups.flatMap((g) => g.hits).filter((h) => h.locator.sectionIndex === sectionIndex);
+    const inSection = groups
+      .flatMap((g) => g.hits)
+      .filter((h) => h.locator.sectionIndex === sectionIndex);
     if (!inSection.length) return null;
     const span = (h: SearchHit) => ({ charOffset: h.locator.charOffset, length: h.length });
     return {
@@ -148,23 +166,33 @@ export class SearchController {
     const publish = (status: SearchState['status'], progress: number, limited: boolean) => {
       published = performance.now();
       const { active } = this.#state;
-      const activeIndex = active ? this.#hits.findIndex((h) => h.id === active.id && h.length === active.length) : -1;
+      const activeIndex = active
+        ? this.#hits.findIndex((h) => h.id === active.id && h.length === active.length)
+        : -1;
       this.#set({
-        status, progress, limited, failed, activeIndex,
+        status,
+        progress,
+        limited,
+        failed,
+        activeIndex,
         active: this.#hits[activeIndex] ?? null,
         groups: [...this.#groups],
         count: this.#hits.length,
-      }); // prettier-ignore
+      });
       this.#resolveStep();
     };
     this.#set({ status: 'searching', progress: 0 });
     let last = { progress: 0, limited: false };
-    for await (const batch of this.#searcher.search(query, { signal: abort.signal, maxHits: this.#options.maxHits })) {
+    for await (const batch of this.#searcher.search(query, {
+      signal: abort.signal,
+      maxHits: this.#options.maxHits,
+    })) {
       if (this.#abort !== abort) return;
       if (batch.failed) failed++;
       this.#add(batch.hits);
       last = batch;
-      if (this.#hits.length && performance.now() - published > PUBLISH_MS) publish('searching', batch.progress, false);
+      if (this.#hits.length && performance.now() - published > PUBLISH_MS)
+        publish('searching', batch.progress, false);
     }
     if (this.#abort !== abort) return;
     this.#abort = null;
@@ -177,10 +205,12 @@ export class SearchController {
       const group = this.#groups[this.#groups.length - 1];
       const prev = group?.hits[group.hits.length - 1];
       const same =
-        prev && prev.tocKey === hit.tocKey &&
+        prev &&
+        prev.tocKey === hit.tocKey &&
         // Without a table of contents each section is a group of its own.
         (hit.tocKey !== null || prev.locator.sectionIndex === hit.locator.sectionIndex);
-      if (group && same) this.#groups[this.#groups.length - 1] = { ...group, hits: [...group.hits, hit] };
+      if (group && same)
+        this.#groups[this.#groups.length - 1] = { ...group, hits: [...group.hits, hit] };
       else this.#groups.push({ key: hit.id, chapter: hit.chapter, hits: [hit] });
       this.#hits.push(hit);
     }

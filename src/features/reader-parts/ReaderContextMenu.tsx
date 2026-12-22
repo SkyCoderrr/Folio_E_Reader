@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef } from 'react';
+import { useEffect, useId, useMemo, useRef } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import clsx from 'clsx';
 import { useOverlay } from '../../state/overlayStore';
@@ -18,7 +18,12 @@ export interface ReaderContextMenuProps {
 }
 
 /** Menu at a point: arrows, type-ahead, Escape; a press on the page closes it. */
-export function ReaderContextMenu({ at: current, items, onClose, focusHome }: ReaderContextMenuProps) {
+export function ReaderContextMenu({
+  at: current,
+  items,
+  onClose,
+  focusHome,
+}: ReaderContextMenuProps) {
   const open = current !== null;
   const at = useLast(current);
   useOverlay(useId(), 'modal', open);
@@ -26,6 +31,10 @@ export function ReaderContextMenu({ at: current, items, onClose, focusHome }: Re
   // As in ui/Menu: the command runs in the update that closes the menu, and only once.
   const selected = useRef<(() => void) | null>(null);
   const popup = useRef<HTMLDivElement>(null);
+  // A right-click elsewhere moves the open menu; that press took the focus with it.
+  useEffect(() => {
+    if (current) popup.current?.focus();
+  }, [current]);
   const x = at?.x ?? 0;
   const y = at?.y ?? 0;
   const anchor = useMemo(() => ({ getBoundingClientRect: () => new DOMRect(x, y, 0, 0) }), [x, y]);
@@ -58,7 +67,11 @@ export function ReaderContextMenu({ at: current, items, onClose, focusHome }: Re
             finalFocus={() => {
               // A command that opened a panel or dialog keeps the focus it took.
               const focused = document.activeElement;
-              const ours = !focused || focused === document.body || focused.localName === 'iframe' || popup.current?.contains(focused);
+              const ours =
+                !focused ||
+                focused === document.body ||
+                focused.localName === 'iframe' ||
+                popup.current?.contains(focused);
               return ours ? (focusHome?.() ?? true) : false;
             }}
           >
@@ -66,7 +79,11 @@ export function ReaderContextMenu({ at: current, items, onClose, focusHome }: Re
               it.type === 'separator' ? (
                 <Menu.Separator key={i} className={kit.sep} />
               ) : (
-                <Menu.Item key={i} className={clsx(kit.item, it.danger && kit.itemDanger)} onClick={() => void (selected.current = it.onSelect)}>
+                <Menu.Item
+                  key={i}
+                  className={clsx(kit.item, it.danger && kit.itemDanger)}
+                  onClick={() => void (selected.current = it.onSelect)}
+                >
                   {it.label}
                   {it.shortcut ? <span className={kit.shortcut}>{it.shortcut}</span> : null}
                 </Menu.Item>

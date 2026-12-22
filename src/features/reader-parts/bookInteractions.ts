@@ -9,7 +9,13 @@ import type { LoadEvent } from '../../engine/renderers/Renderer';
 import type { AnchorRect } from './FootnotePopover';
 import { bookHref, findFootnote, NOTE_MARKER_CSS, noteLinkKind, type Footnote } from './footnotes';
 import type { ViewerImage } from './ImageViewer';
-import { clickEnlarges, hostRect, imageAt, readerContext, type ReaderContext } from './readerContext';
+import {
+  clickEnlarges,
+  hostRect,
+  imageAt,
+  readerContext,
+  type ReaderContext,
+} from './readerContext';
 
 export interface BookInteractionHandlers {
   onNote(note: Footnote, anchor: AnchorRect): void;

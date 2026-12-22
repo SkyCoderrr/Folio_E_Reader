@@ -3,17 +3,15 @@
  * Locator.charOffset indexes (buildSectionText); block boundaries, line breaks and text that is not
  * part of the reading line (ruby annotations, hidden notes) are marked on the side.
  */
-import {
-  buildSectionText,
-  sectionString,
-  type SectionText,
-} from '../renderers/flow/sectionText';
+import { buildSectionText, sectionString, type SectionText } from '../renderers/flow/sectionText';
 import { BLOCK_BREAK, charWidth, FoldBuilder, type Folded } from './fold';
 
 const BLOCKS = new Set(
-  ('address article aside blockquote body caption center dd details dialog div dl dt fieldset ' +
+  (
+    'address article aside blockquote body caption center dd details dialog div dl dt fieldset ' +
     'figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre section summary ' +
-    'table tbody td tfoot th thead tr ul').split(' '),
+    'table tbody td tfoot th thead tr ul'
+  ).split(' '),
 );
 /** Counted by charOffset but not shown on the reading line. */
 const UNREAD = new Set(['rt', 'rp', 'title', 'desc', 'metadata', 'annotation', 'annotation-xml']);
@@ -45,7 +43,10 @@ export interface Excerpt {
   after: string;
 }
 
-export function indexSection(doc: Document, text: SectionText = buildSectionText(doc)): SectionIndex {
+export function indexSection(
+  doc: Document,
+  text: SectionText = buildSectionText(doc),
+): SectionIndex {
   const raw = sectionString(text);
   const runs: Run[] = [];
   const fold = new FoldBuilder(raw.length);
@@ -54,7 +55,7 @@ export function indexSection(doc: Document, text: SectionText = buildSectionText
   const root = doc.body ?? doc.documentElement;
   let skipping: Node | null = null;
   // Iterative: a broken book can nest deeper than the call stack allows.
-  for (let n: Node | null = root; n && node < text.nodes.length; ) {
+  for (let n: Node | null = root; n && node < text.nodes.length;) {
     if (n.nodeType === ELEMENT) {
       const el = n as Element;
       if (BLOCKS.has(el.localName)) gap = 'block';
@@ -128,7 +129,11 @@ function blockAround(index: SectionIndex, m: RawMatch): [number, number] {
   let a = Math.min(firstRun(runs, m.start), runs.length - 1);
   let b = a;
   while (a > 0 && runs[a]!.gap !== 'block') a--;
-  while (b + 1 < runs.length && (runs[b + 1]!.gap !== 'block' || runs[b + 1]!.start < m.start + m.length)) b++;
+  while (
+    b + 1 < runs.length &&
+    (runs[b + 1]!.gap !== 'block' || runs[b + 1]!.start < m.start + m.length)
+  )
+    b++;
   return [runs[a]?.start ?? 0, runs[b]?.end ?? index.raw.length];
 }
 
@@ -136,12 +141,17 @@ const BEFORE_COLUMNS = 34;
 const AFTER_COLUMNS = 96;
 
 /** Longest end (or start) of `text` within `columns`, cut at a word when there is one near. */
-function clip(text: string, columns: number, side: 'start' | 'end'): { text: string; cut: boolean } {
+function clip(
+  text: string,
+  columns: number,
+  side: 'start' | 'end',
+): { text: string; cut: boolean } {
   const chars = Array.from(text);
   if (side === 'end') chars.reverse();
   let width = 0;
   let n = 0;
-  while (n < chars.length && width + charWidth(chars[n]!) <= columns) width += charWidth(chars[n++]!);
+  while (n < chars.length && width + charWidth(chars[n]!) <= columns)
+    width += charWidth(chars[n++]!);
   if (n === chars.length) return { text, cut: false };
   if (chars[n] !== ' ') {
     // Back to the last space, unless that loses most of the context (long words, Chinese).
@@ -157,8 +167,16 @@ export function excerptOf(index: SectionIndex, m: RawMatch): Excerpt {
   const end = m.start + m.length;
   const [from, to] = blockAround(index, m);
   // A few hundred raw characters are always enough for one excerpt; paragraphs can be huge.
-  const before = clip(readingText(index, Math.max(from, m.start - 600), m.start).trimStart(), BEFORE_COLUMNS, 'end');
-  const after = clip(readingText(index, end, Math.min(to, end + 1200)).trimEnd(), AFTER_COLUMNS, 'start');
+  const before = clip(
+    readingText(index, Math.max(from, m.start - 600), m.start).trimStart(),
+    BEFORE_COLUMNS,
+    'end',
+  );
+  const after = clip(
+    readingText(index, end, Math.min(to, end + 1200)).trimEnd(),
+    AFTER_COLUMNS,
+    'start',
+  );
   return {
     before: before.cut ? `…${before.text.trimStart()}` : before.text,
     match: readingText(index, m.start, end),

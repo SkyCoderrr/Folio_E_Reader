@@ -18,11 +18,38 @@ export const BLOCK_BREAK = '\u0001';
 
 /** Letters Unicode does not decompose, and typographic marks a keyboard does not have. */
 const SPECIAL: Record<string, string> = {
-  ø: 'o', ł: 'l', đ: 'd', ð: 'd', þ: 'th', æ: 'ae', œ: 'oe', ħ: 'h', ŧ: 't',
-  '‘': "'", '’': "'", '‚': "'", '‛': "'", ʼ: "'", '′': "'", '´': "'", '`': "'",
-  '“': '"', '”': '"', '„': '"', '‟': '"', '″': '"', '«': '"', '»': '"',
-  '‐': '-', '‑': '-', '‒': '-', '–': '-', '—': '-', '―': '-', '−': '-',
-}; // prettier-ignore
+  ø: 'o',
+  ł: 'l',
+  đ: 'd',
+  ð: 'd',
+  þ: 'th',
+  æ: 'ae',
+  œ: 'oe',
+  ħ: 'h',
+  ŧ: 't',
+  '‘': "'",
+  '’': "'",
+  '‚': "'",
+  '‛': "'",
+  ʼ: "'",
+  '′': "'",
+  '´': "'",
+  '`': "'",
+  '“': '"',
+  '”': '"',
+  '„': '"',
+  '‟': '"',
+  '″': '"',
+  '«': '"',
+  '»': '"',
+  '‐': '-',
+  '‑': '-',
+  '‒': '-',
+  '–': '-',
+  '—': '-',
+  '―': '-',
+  '−': '-',
+};
 
 /** Invisible formatting: soft hyphens, zero-width spaces and joiners, directional marks, BOM. */
 const INVISIBLE = /[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/;
@@ -32,10 +59,8 @@ const INVISIBLE = /[\u00ad\u061c\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u
  */
 const ACCENTS = /(?![\u3099\u309a])(?=[\p{Script=Inherited}\p{Script=Hebrew}])\p{M}/gu;
 /** White space, one letter built of conjoining jamo, or a character with its combining marks. */
-const CLUSTER =
-  /\s+|[\u1100-\u115f][\u1160-\u11a7]+[\u11a8-\u11ff]*|[\s\S][\p{M}\uff9e\uff9f]*/gu;
-const WIDE =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u;
+const CLUSTER = /\s+|[\u1100-\u115f][\u1160-\u11a7]+[\u11a8-\u11ff]*|[\s\S][\p{M}\uff9e\uff9f]*/gu;
+const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u;
 
 const cache = new Map<string, string>();
 
@@ -149,8 +174,14 @@ export const foldQuery = (query: string): string => foldText(query.trim()).text.
 /** One CJK character is a word; one Latin letter matches half the book. */
 export function isSearchable(query: string): boolean {
   const q = foldQuery(query);
-  return Array.from(q).length > 1 || WIDE.test(q) || /[^\p{ASCII}\p{L}]/u.test(q) || /\p{Script=Hangul}/u.test(q);
+  return (
+    Array.from(q).length > 1 ||
+    WIDE.test(q) ||
+    /[^\p{ASCII}\p{L}]/u.test(q) ||
+    /\p{Script=Hangul}/u.test(q)
+  );
 }
 
 /** Display width in half-width columns, so excerpts are as long in Chinese as in English. */
-export const charWidth = (ch: string): number => (WIDE.test(ch) || /\p{Script=Hangul}/u.test(ch) ? 2 : 1);
+export const charWidth = (ch: string): number =>
+  WIDE.test(ch) || /\p{Script=Hangul}/u.test(ch) ? 2 : 1;
