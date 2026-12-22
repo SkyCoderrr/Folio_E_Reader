@@ -3,7 +3,13 @@
  * the open book and the Notes screen. A change is always made from the row the last write returned
  * (contract/commands.md: a change made from an older one is refused, never merged).
  */
-import type { Annotation, AnnotationAddArgs, AnnotationColor, AnnotationPatch, AnnotationsListResult } from '@contract/types';
+import type {
+  Annotation,
+  AnnotationAddArgs,
+  AnnotationColor,
+  AnnotationPatch,
+  AnnotationsListResult,
+} from '@contract/types';
 import { toast } from 'sonner';
 import {
   annotationAdd,
@@ -15,8 +21,7 @@ import {
 
 export type NoteChange =
   /** Added or changed. `was`: the id it had before it was removed; an id is never used again. */
-  | { kind: 'put'; row: Annotation; was?: string }
-  | { kind: 'gone'; row: Annotation };
+  { kind: 'put'; row: Annotation; was?: string } | { kind: 'gone'; row: Annotation };
 
 const rows = new Map<string, Annotation>();
 const listeners = new Set<(change: NoteChange) => void>();
@@ -36,8 +41,14 @@ function tell(change: NoteChange): void {
   listeners.forEach((fn) => fn(change));
 }
 /** In the order of the text (contract/commands.md, annotations_list). */
-export const inOrder = ({ anchor: a, id: x }: Annotation, { anchor: b, id: y }: Annotation): number =>
-  a.sectionIndex - b.sectionIndex || a.startChar - b.startChar || a.endChar - b.endChar || Number(x) - Number(y);
+export const inOrder = (
+  { anchor: a, id: x }: Annotation,
+  { anchor: b, id: y }: Annotation,
+): number =>
+  a.sectionIndex - b.sectionIndex ||
+  a.startChar - b.startChar ||
+  a.endChar - b.endChar ||
+  Number(x) - Number(y);
 
 const add = async (args: AnnotationAddArgs, was?: string): Promise<Annotation> => {
   const row = await annotationAdd(args);
@@ -55,7 +66,11 @@ export const noteStore = {
     enqueue(async () => {
       const result = await annotationsList(bookId);
       for (const row of result.annotations) rows.set(row.id, row);
-      lastColor ??= result.annotations.reduce<Annotation | null>((a, b) => (a && a.createdAt > b.createdAt ? a : b), null)?.color ?? null;
+      lastColor ??=
+        result.annotations.reduce<Annotation | null>(
+          (a, b) => (a && a.createdAt > b.createdAt ? a : b),
+          null,
+        )?.color ?? null;
       return result;
     }),
   color: (): AnnotationColor => lastColor ?? 'amber',
@@ -76,9 +91,10 @@ export const noteStore = {
       try {
         return await write(mine);
       } catch (error) {
-        const now = isAppError(error) && error.code === 'ANNOTATION_CHANGED'
-          ? (error.details as { annotation?: Annotation } | undefined)?.annotation
-          : undefined;
+        const now =
+          isAppError(error) && error.code === 'ANNOTATION_CHANGED'
+            ? (error.details as { annotation?: Annotation } | undefined)?.annotation
+            : undefined;
         if (!now) throw error;
         tell({ kind: 'put', row: now });
         // Somebody else's words are never written over: the caller asks again if it means to.
@@ -97,7 +113,17 @@ export const noteStore = {
       tell({ kind: 'gone', row });
     }),
   /** Undo of a removal: the same highlight, with the day it was made. */
-  restore: ({ id, bookId, anchor, quote, prefix, suffix, color, note, createdAt }: Annotation): Promise<Annotation> =>
+  restore: ({
+    id,
+    bookId,
+    anchor,
+    quote,
+    prefix,
+    suffix,
+    color,
+    note,
+    createdAt,
+  }: Annotation): Promise<Annotation> =>
     enqueue(() => add({ bookId, anchor, quote, prefix, suffix, color, note, createdAt }, id)),
   /** Once the writes so far are done. */
   settled: (): Promise<void> => enqueue(async () => undefined),
@@ -120,13 +146,17 @@ export async function removeWithUndo(row: Annotation): Promise<void> {
   try {
     await noteStore.remove(row);
   } catch (error) {
-    return failed(`The ${row.note ? 'note' : 'highlight'} could not be removed.`, 'note-remove')(error);
+    return failed(
+      `The ${row.note ? 'note' : 'highlight'} could not be removed.`,
+      'note-remove',
+    )(error);
   }
   toast(`${what} removed`, {
     id: `note-removed-${row.id}`,
     action: {
       label: 'Undo',
-      onClick: () => void noteStore.restore(row).catch(failed(`${what} could not be restored.`, 'note-undo')),
+      onClick: () =>
+        void noteStore.restore(row).catch(failed(`${what} could not be restored.`, 'note-undo')),
     },
   });
 }

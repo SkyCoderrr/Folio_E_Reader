@@ -82,6 +82,8 @@ export interface LibraryViewProps {
   onAddBooks(): void;
   onSettings?(): void;
   onStats?(): void;
+  /** The highlights and notes of one book; null: of all. */
+  onNotes?(bookId: string | null): void;
   onEncoding?(id: string): void;
   onChapterDetection?(id: string): void;
 }
@@ -443,7 +445,7 @@ export function LibraryView(props: LibraryViewProps) {
     const ids = targets.map((b) => b.id);
     const only = targets.length === 1 ? targets[0]! : null;
     const finished = targets.every(isFinished);
-    const { onSetFinished, onEncoding, onChapterDetection } = props;
+    const { onSetFinished, onEncoding, onChapterDetection, onNotes } = props;
     const items: MenuEntry[] = [];
     if (only)
       items.push({
@@ -457,6 +459,7 @@ export function LibraryView(props: LibraryViewProps) {
         onSelect: () => onSetFinished(ids, !finished),
       });
     if (only) items.push({ label: 'Details', onSelect: () => setDetails(only.id) });
+    if (only && onNotes) items.push({ label: 'Highlights and notes', onSelect: () => onNotes(only.id) });
     items.push({ type: 'separator' });
     if (only?.format === 'txt' && !only.fileMissing && onEncoding && onChapterDetection)
       items.push(
@@ -512,6 +515,11 @@ export function LibraryView(props: LibraryViewProps) {
         title="Folio"
         actions={
           <>
+            {props.onNotes && (
+              <Button variant="ghost" onClick={() => props.onNotes?.(null)}>
+                Notes
+              </Button>
+            )}
             <Button variant="ghost" onClick={props.onStats}>
               Reading stats
             </Button>

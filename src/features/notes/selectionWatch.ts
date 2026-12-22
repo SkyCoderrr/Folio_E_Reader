@@ -18,6 +18,7 @@ export function watchSelection(doc: Document, iframe: HTMLIFrameElement, on: Sel
   let down = false;
   let crossed = false;
   let timer = 0;
+  let was = false;
   const selected = () => {
     const s = doc.getSelection();
     return !!s && !s.isCollapsed && s.toString().trim() !== '';
@@ -28,29 +29,47 @@ export function watchSelection(doc: Document, iframe: HTMLIFrameElement, on: Sel
       if (!down && doc.defaultView && selected()) on.onSettled(crossed);
     }, CLICKS_MS);
   };
-  win.addEventListener('pointerdown', (e) => {
-    window.clearTimeout(timer);
-    down = e.button === 0 && e.pointerType !== 'touch'; // a finger scrolls; it selects by holding
-    crossed = false;
-    on.onGone();
-  }, true);
-  win.addEventListener('pointerup', (e) => {
-    if (!down) return;
-    down = false;
-    const frame = iframe.getBoundingClientRect();
-    const under = document.elementFromPoint?.(frame.left + e.clientX, frame.top + e.clientY);
-    crossed = under?.localName === 'iframe' && under !== iframe;
-    if (selected()) later();
-  }, true);
+  win.addEventListener(
+    'pointerdown',
+    (e) => {
+      window.clearTimeout(timer);
+      down = e.button === 0 && e.pointerType !== 'touch'; // a finger scrolls; it selects by holding
+      crossed = false;
+      on.onGone();
+    },
+    true,
+  );
+  win.addEventListener(
+    'pointerup',
+    (e) => {
+      if (!down) return;
+      down = false;
+      const frame = iframe.getBoundingClientRect();
+      const under = document.elementFromPoint?.(frame.left + e.clientX, frame.top + e.clientY);
+      crossed = under?.localName === 'iframe' && under !== iframe;
+      if (selected()) later();
+    },
+    true,
+  );
   win.addEventListener('pointercancel', () => (down = false), true);
-  win.addEventListener('contextmenu', () => {
-    window.clearTimeout(timer);
-    down = false;
-    on.onGone();
-  }, true);
+  win.addEventListener(
+    'contextmenu',
+    () => {
+      window.clearTimeout(timer);
+      down = false;
+      on.onGone();
+    },
+    true,
+  );
   doc.addEventListener('selectionchange', () => {
-    if (down) return;
-    if (selected()) later();
-    else on.onGone();
+    if (down) {
+      was = false; // told at the press
+      return;
+    }
+    const now = selected();
+    if (now) later();
+    // A click puts the caret somewhere: nothing was selected, so nothing went.
+    else if (was) on.onGone();
+    was = now;
   });
 }

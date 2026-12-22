@@ -73,13 +73,32 @@ export const noteEditor = {
   },
   changed: (): boolean => changed(),
   /** Another note that was changed is saved first; if that fails, it stays and this one waits. */
-  async open(what: { row: Annotation } | { add: AnnotationAddArgs }, near: readonly Box[] = []): Promise<void> {
-    if (changed() && !(await this.save())) return;
+  async open(
+    what: { row: Annotation } | { add: AnnotationAddArgs },
+    near: readonly Box[] = [],
+  ): Promise<void> {
+    if (changed() && !(await this.save())) {
+      // It may belong to another book, where it is not on the screen.
+      toast.error('The note you wrote before could not be saved, so this one has to wait.', {
+        id: 'note-draft',
+        action: { label: 'Discard it', onClick: () => set(null) },
+      });
+      return;
+    }
     const row = 'row' in what ? what.row : null;
     const { bookId, quote, note, color } = 'row' in what ? what.row : what.add;
     set({
-      id: ++count, bookId, quote, row, add: 'add' in what ? what.add : null,
-      text: note ?? '', color, near, saving: false, asking: false, problem: null,
+      id: ++count,
+      bookId,
+      quote,
+      row,
+      add: 'add' in what ? what.add : null,
+      text: note ?? '',
+      color,
+      near,
+      saving: false,
+      asking: false,
+      problem: null,
     });
   },
   edit(change: Partial<Pick<NoteDraft, 'text' | 'color'>>): void {
@@ -107,7 +126,9 @@ export const noteEditor = {
     if (!draft || (bookId !== undefined && draft.bookId !== bookId)) return;
     if (!changed()) return set(null);
     if (!(await this.save()))
-      toast.error('Your note could not be saved. It is still there when you open the book again.', { id: 'note-draft' });
+      toast.error('Your note could not be saved. It is still there when you open the book again.', {
+        id: 'note-draft',
+      });
   },
 };
 

@@ -8,15 +8,40 @@
  * went elsewhere is looked for in the whole book, and one that is not found keeps its old anchor, so
  * that it is back when the text is.
  */
-import type { Annotation, AnnotationAddArgs, AnnotationAnchor, AnnotationColor, Locator } from '@contract/types';
+import type {
+  Annotation,
+  AnnotationAddArgs,
+  AnnotationAnchor,
+  AnnotationColor,
+  Locator,
+} from '@contract/types';
 import { toast } from 'sonner';
-import { findPlaces, holds, quoteAt, readText, wanted, type Found, type ReadText } from '../../../engine/annotations/anchor';
+import {
+  findPlaces,
+  holds,
+  quoteAt,
+  readText,
+  wanted,
+  type Found,
+  type ReadText,
+} from '../../../engine/annotations/anchor';
 import type { NoteMarks } from '../../../engine/annotations/colors';
-import { clearNotes, onTop, paintNotes, POINTED, type NoteSpan } from '../../../engine/annotations/paint';
+import {
+  clearNotes,
+  onTop,
+  paintNotes,
+  POINTED,
+  type NoteSpan,
+} from '../../../engine/annotations/paint';
 import type { BookSource } from '../../../engine/book/BookSource';
 import { readSection } from '../../../engine/book/readSection';
 import type { LoadEvent } from '../../../engine/renderers/Renderer';
-import { buildSectionText, offsetOfBoundary, sectionString, type SectionText } from '../../../engine/renderers/flow/sectionText';
+import {
+  buildSectionText,
+  offsetOfBoundary,
+  sectionString,
+  type SectionText,
+} from '../../../engine/renderers/flow/sectionText';
 import { spanRange, type TextPoint } from '../../../engine/search';
 import { QUOTE_MAX } from '../../../ipc/annotationLimits';
 import type { Box } from '../../notes/beside';
@@ -93,7 +118,14 @@ export class ReaderNotes {
   readonly #bookId: string;
   readonly #surface: Element;
   readonly #hooks: ReaderNotesHooks;
-  #state: NotesState = { status: 'loading', rows: [], lost: new Set(), strip: null, filter: NO_FILTER, opened: null };
+  #state: NotesState = {
+    status: 'loading',
+    rows: [],
+    lost: new Set(),
+    strip: null,
+    filter: NO_FILTER,
+    opened: null,
+  };
   readonly #listeners = new Set<() => void>();
   readonly #stops: (() => void)[];
   readonly #docs = new Map<number, Mounted>();
@@ -131,7 +163,8 @@ export class ReaderNotes {
           else if (isNew && this.#source?.format === 'txt') this.#checkLater(CHECK_DELAY_MS);
         } else if (lost.delete(row.id)) this.#wasLost.add(row.id);
         this.#set({
-          rows, lost,
+          rows,
+          lost,
           ...(change.kind === 'gone' && this.#state.strip?.id === row.id ? { strip: null } : {}),
         });
         this.paint();
@@ -201,7 +234,13 @@ export class ReaderNotes {
     const iframe = doc.defaultView?.frameElement as HTMLIFrameElement | null | undefined;
     if (!iframe) return;
     const entry: Mounted = {
-      doc, iframe, text: buildSectionText(doc), read: null, held: new Map(), spans: [], painted: '',
+      doc,
+      iframe,
+      text: buildSectionText(doc),
+      read: null,
+      held: new Map(),
+      spans: [],
+      painted: '',
     };
     this.#docs.set(index, entry);
     watchSelection(doc, iframe, {
@@ -218,7 +257,10 @@ export class ReaderNotes {
       const { clientX, clientY, buttons } = e;
       frame = requestAnimationFrame(() => {
         frame = 0;
-        doc.documentElement.toggleAttribute(POINTED, buttons === 0 && this.#hit(entry, clientX, clientY) !== null);
+        doc.documentElement.toggleAttribute(
+          POINTED,
+          buttons === 0 && this.#hit(entry, clientX, clientY) !== null,
+        );
       });
     });
     this.#paintIn(index, entry);
@@ -227,7 +269,10 @@ export class ReaderNotes {
   // ───────────── where they are ─────────────
 
   /** The words of a highlight are where its anchor says, in this document. */
-  #holds(entry: Mounted, row: Pick<Annotation, 'id' | 'anchor' | 'quote' | 'prefix' | 'suffix'>): boolean {
+  #holds(
+    entry: Mounted,
+    row: Pick<Annotation, 'id' | 'anchor' | 'quote' | 'prefix' | 'suffix'>,
+  ): boolean {
     const known = entry.held.get(row.id);
     if (known?.anchor === row.anchor) return known.ok;
     entry.read ??= readText(entry.doc, entry.text);
@@ -284,7 +329,10 @@ export class ReaderNotes {
     away.forEach((row, i) => {
       const to = found[i];
       if (!to) return void lost.add(row.id);
-      const { chapter, progress } = this.#hooks.describe({ sectionIndex: to.sectionIndex, charOffset: to.startChar });
+      const { chapter, progress } = this.#hooks.describe({
+        sectionIndex: to.sectionIndex,
+        charOffset: to.startChar,
+      });
       this.#move(row, { ...to, cfi: null, progress, chapterTitle: chapter });
     });
     this.#set({ lost });
@@ -306,9 +354,13 @@ export class ReaderNotes {
     for (const row of this.#state.rows) {
       const { anchor } = row;
       if (this.#state.lost.has(row.id)) continue;
-      const { chapter, progress, sure } = this.#hooks.describe({ sectionIndex: anchor.sectionIndex, charOffset: anchor.startChar });
+      const { chapter, progress, sure } = this.#hooks.describe({
+        sectionIndex: anchor.sectionIndex,
+        charOffset: anchor.startChar,
+      });
       if (!sure) return;
-      if (chapter === anchor.chapterTitle && Math.abs(progress - anchor.progress) < 0.0005) continue;
+      if (chapter === anchor.chapterTitle && Math.abs(progress - anchor.progress) < 0.0005)
+        continue;
       this.#move(row, { ...anchor, chapterTitle: chapter, progress });
     }
   }
@@ -333,7 +385,10 @@ export class ReaderNotes {
   // ───────────── the marks ─────────────
 
   /** What is drawn: every highlight, and the one a note is just being written for. */
-  #shown(): readonly (Pick<Annotation, 'id' | 'anchor' | 'quote' | 'prefix' | 'suffix' | 'color'> & { noted: boolean })[] {
+  #shown(): readonly (Pick<
+    Annotation,
+    'id' | 'anchor' | 'quote' | 'prefix' | 'suffix' | 'color'
+  > & { noted: boolean })[] {
     const draft = noteEditor.get();
     const rows = this.#state.rows.map((row) => ({
       ...row,
@@ -362,7 +417,13 @@ export class ReaderNotes {
         if (!ok && row.id !== NEW_ID && !this.#state.lost.has(row.id)) astray = true;
         return ok;
       })
-      .map(({ id, anchor, color, noted }) => ({ id, startChar: anchor.startChar, endChar: anchor.endChar, color, noted }));
+      .map(({ id, anchor, color, noted }) => ({
+        id,
+        startChar: anchor.startChar,
+        endChar: anchor.endChar,
+        color,
+        noted,
+      }));
     if (astray) this.#checkLater(CHECK_DELAY_MS);
     const painted = entry.spans.length ? JSON.stringify([entry.spans, ink, marks]) : '';
     if (painted === entry.painted) return;
@@ -377,10 +438,15 @@ export class ReaderNotes {
   /** The highlight one sees at a point of a section document. */
   #hit(entry: Mounted, x: number, y: number): NoteSpan | null {
     const under = entry.spans.filter((span) => {
-      const range = spanRange(entry.doc, entry.text, { charOffset: span.startChar, length: span.endChar - span.startChar });
+      const range = spanRange(entry.doc, entry.text, {
+        charOffset: span.startChar,
+        length: span.endChar - span.startChar,
+      });
       const box = range?.getBoundingClientRect();
       if (!range || !box || y < box.top || y > box.bottom) return false;
-      return Array.from(range.getClientRects()).some((r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom);
+      return Array.from(range.getClientRects()).some(
+        (r) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom,
+      );
     });
     return under.sort(onTop)[0] ?? null;
   }
@@ -418,7 +484,14 @@ export class ReaderNotes {
     const lines = this.#linesOf(marked);
     if (!lines.length) return;
     const node = marked.range.startContainer;
-    this.#set({ strip: { stamp: ++this.#stamp, id, lines, place: placeOf(node.parentElement ?? marked.doc.documentElement, marked.iframe) } });
+    this.#set({
+      strip: {
+        stamp: ++this.#stamp,
+        id,
+        lines,
+        place: placeOf(node.parentElement ?? marked.doc.documentElement, marked.iframe),
+      },
+    });
   }
   /** The lines of a passage that are on screen. */
   #linesOf({ range, iframe }: Marked): Box[] {
@@ -433,7 +506,12 @@ export class ReaderNotes {
       }))
       .filter((b) => b.right - b.left > 1 && b.bottom - b.top > 1);
   }
-  #markedAt(sectionIndex: number, { doc, iframe, text }: Mounted, startChar: number, endChar: number): Marked | null {
+  #markedAt(
+    sectionIndex: number,
+    { doc, iframe, text }: Mounted,
+    startChar: number,
+    endChar: number,
+  ): Marked | null {
     const range = spanRange(doc, text, { charOffset: startChar, length: endChar - startChar });
     return range && { doc, iframe, sectionIndex, startChar, endChar, range };
   }
@@ -467,7 +545,9 @@ export class ReaderNotes {
   // ───────────── what the reader does ─────────────
 
   /** What a highlight of the selected text is made of, or a word on why there cannot be one. */
-  #wantedHere(color: AnnotationColor): { marked: Marked; same: Annotation | null; add: AnnotationAddArgs } | string {
+  #wantedHere(
+    color: AnnotationColor,
+  ): { marked: Marked; same: Annotation | null; add: AnnotationAddArgs } | string {
     const marked = this.#selected();
     if (!marked) return 'Select some text first.';
     if (this.#crossed === marked.doc)
@@ -482,12 +562,24 @@ export class ReaderNotes {
     const { chapter, progress } = this.#hooks.describe({ sectionIndex, charOffset: startChar });
     return {
       marked,
-      same: this.#state.rows.find(({ anchor: a }) =>
-        a.sectionIndex === sectionIndex && a.startChar === startChar && a.endChar === endChar) ?? null,
+      same:
+        this.#state.rows.find(
+          ({ anchor: a }) =>
+            a.sectionIndex === sectionIndex && a.startChar === startChar && a.endChar === endChar,
+        ) ?? null,
       add: {
         bookId: this.#bookId,
-        anchor: { sectionIndex, startChar, endChar, cfi: this.#hooks.cfi(sectionIndex, start), progress, chapterTitle: chapter },
-        ...words, color, note: null,
+        anchor: {
+          sectionIndex,
+          startChar,
+          endChar,
+          cfi: this.#hooks.cfi(sectionIndex, start),
+          progress,
+          chapterTitle: chapter,
+        },
+        ...words,
+        color,
+        note: null,
       },
     };
   }
@@ -499,17 +591,24 @@ export class ReaderNotes {
     const here = this.#wantedHere(color);
     if (typeof here === 'string') return void toast(here, { id: SELECT_FIRST });
     try {
-      const row = here.same ? await noteStore.update(here.same.id, { color }) : await noteStore.add(here.add);
+      const row = here.same
+        ? await noteStore.update(here.same.id, { color })
+        : await noteStore.add(here.add);
       this.#recent = row.id;
       here.marked.doc.getSelection()?.removeAllRanges();
       this.closeStrip();
     } catch (error) {
-      failed('The highlight could not be saved. The text is still selected: try again.', 'note-write')(error);
+      failed(
+        'The highlight could not be saved. The text is still selected: try again.',
+        'note-write',
+      )(error);
     }
   };
   recolor = async (id: string, color: AnnotationColor): Promise<void> => {
     if (this.#state.rows.find((r) => r.id === id)?.color === color) return;
-    await noteStore.update(id, { color }).catch(failed('The colour could not be changed.', 'note-write'));
+    await noteStore
+      .update(id, { color })
+      .catch(failed('The colour could not be changed.', 'note-write'));
   };
 
   /** Opens the note of the highlight in question, or of the selected text; the highlight comes with it. */

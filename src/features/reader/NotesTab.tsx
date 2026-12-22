@@ -6,7 +6,7 @@ import { Menu } from '../../ui/Menu';
 import { useShortcut } from '../../ui/useShortcut';
 import { copyNotes, exportNotes } from '../notes/exportNotes';
 import { NoteFilterBar, NoteList, type NoteGroup } from '../notes/NoteList';
-import { countRows, filterNotes, isFiltered, NO_FILTER } from '../notes/noteText';
+import { countNotes, filterNotes, isFiltered, NO_FILTER } from '../notes/noteText';
 import styles from '../notes/notes.module.css';
 import type { ReaderSession } from './session/ReaderSession';
 
@@ -34,7 +34,10 @@ function groupsOf(rows: readonly Annotation[], lost: ReadonlySet<string>): NoteG
 
 /** The sidebar's Notes tab. */
 export function NotesTab({ session }: { session: ReaderSession }) {
-  const { status, rows, lost, filter, opened } = useSyncExternalStore(session.notes.subscribe, session.notes.getState);
+  const { status, rows, lost, filter, opened } = useSyncExternalStore(
+    session.notes.subscribe,
+    session.notes.getState,
+  );
   const field = useRef<HTMLInputElement>(null);
   const panel = useRef<HTMLElement>(null);
   const highlightKey = useShortcut('annotation.highlight');
@@ -74,18 +77,28 @@ export function NotesTab({ session }: { session: ReaderSession }) {
         onEscape={() => session.closeSidebar(true)}
       >
         <span className={styles.count} role="status">
-          {narrowed ? `${found.length.toLocaleString()} of ${rows.length.toLocaleString()}` : countRows(rows)}
+          {narrowed
+            ? `${found.length.toLocaleString()} of ${rows.length.toLocaleString()}`
+            : countNotes(rows.length, 0)}
         </span>
         {found.length > 0 && (
           <Menu
             trigger={
-              <button type="button" className={styles.icon} aria-label="Export and copy" title="Export and copy">
+              <button
+                type="button"
+                className={styles.icon}
+                aria-label="Export and copy"
+                title="Export and copy"
+              >
                 <Ellipsis size={16} strokeWidth={1.5} aria-hidden />
               </button>
             }
             items={[
               { label: `Export${these} as Markdown…`, onSelect: () => void exportNotes([book]) },
-              { label: narrowed ? `Copy${these}` : 'Copy all', onSelect: () => void copyNotes([book]) },
+              {
+                label: narrowed ? `Copy${these}` : 'Copy all',
+                onSelect: () => void copyNotes([book]),
+              },
             ]}
           />
         )}

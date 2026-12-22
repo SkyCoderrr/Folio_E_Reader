@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type RefObject,
+} from 'react';
 import { Copy, Ellipsis, NotebookPen, Trash2 } from 'lucide-react';
 import type { Annotation } from '@contract/types';
 import { overlays, useOverlay } from '../../state/overlayStore';
@@ -32,7 +39,18 @@ export interface MarkStripProps {
  * The bar at selected text or at a highlight. It takes no focus: the text stays selected and the
  * reading keys keep working. Tab goes to it, the arrows move along it.
  */
-export function MarkStrip({ strip, row, surface, focusHome, onPick, onNote, onCopy, onRemove, onMore, onClose }: MarkStripProps) {
+export function MarkStrip({
+  strip,
+  row,
+  surface,
+  focusHome,
+  onPick,
+  onNote,
+  onCopy,
+  onRemove,
+  onMore,
+  onClose,
+}: MarkStripProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
   useFocusReturn(ref, focusHome);
@@ -44,12 +62,16 @@ export function MarkStrip({ strip, row, surface, focusHome, onPick, onNote, onCo
     const page = surface.current?.getBoundingClientRect();
     if (!el || !page) return;
     setSpot(
-      placeBeside(strip.lines, { width: el.offsetWidth, height: el.offsetHeight }, {
-        left: page.left + EDGE_PX,
-        top: page.top + TOP_PX,
-        right: page.right - EDGE_PX,
-        bottom: page.bottom - EDGE_PX,
-      }),
+      placeBeside(
+        strip.lines,
+        { width: el.offsetWidth, height: el.offsetHeight },
+        {
+          left: page.left + EDGE_PX,
+          top: page.top + TOP_PX,
+          right: page.right - EDGE_PX,
+          bottom: page.bottom - EDGE_PX,
+        },
+      ),
     );
   }, [strip, surface, row?.note]);
 
@@ -78,14 +100,21 @@ export function MarkStrip({ strip, row, surface, focusHome, onPick, onNote, onCo
       <div className={styles.stripBar}>
         <ColorDots label="Highlight colour" value={row?.color ?? null} onPick={onPick} />
         <span className={styles.divider} />
-        <IconButton label={note ? 'Edit note' : 'Add note'} action="annotation.note" onClick={onNote}>
+        <IconButton
+          label={note ? 'Edit note' : 'Add note'}
+          action="annotation.note"
+          onClick={onNote}
+        >
           <NotebookPen size={18} strokeWidth={1.5} aria-hidden />
         </IconButton>
         <IconButton label="Copy" shortcut={row ? undefined : 'Ctrl+C'} onClick={onCopy}>
           <Copy size={18} strokeWidth={1.5} aria-hidden />
         </IconButton>
         {row && (
-          <IconButton label={note ? 'Remove highlight and note' : 'Remove highlight'} onClick={onRemove}>
+          <IconButton
+            label={note ? 'Remove highlight and note' : 'Remove highlight'}
+            onClick={onRemove}
+          >
             <Trash2 size={18} strokeWidth={1.5} aria-hidden />
           </IconButton>
         )}

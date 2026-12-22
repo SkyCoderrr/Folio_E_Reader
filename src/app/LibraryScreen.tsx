@@ -29,9 +29,11 @@ const setFinished = (ids: string[], finished: boolean) =>
 /** The library view on the library store. */
 export function LibraryScreen({
   onStats,
+  onNotes,
   onSettings,
 }: {
   onStats(): void;
+  onNotes(bookId: string | null): void;
   onSettings(): void;
 }) {
   const library = useLibrary();
@@ -79,6 +81,7 @@ export function LibraryScreen({
         problem={errorCopy(library.loadError)}
         onRetry={refresh}
         onStats={onStats}
+        onNotes={onNotes}
         onSettings={onSettings}
         books={books}
         timeLeftMs={timeLeft}

@@ -1,4 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type KeyboardEvent,
+} from 'react';
 import { NOTE_MAX } from '../../ipc/annotationLimits';
 import { overlays } from '../../state/overlayStore';
 import { Button } from '../../ui/Button';
@@ -23,7 +31,13 @@ function place(near: NoteDraft['near']): CSSProperties {
   const width = Math.min(SIZE.width, w - 2 * EDGE_PX);
   const area = { left: EDGE_PX, top: TOP_PX, right: w - EDGE_PX, bottom: h - FOOT_PX };
   const spot = placeBeside(near, { width, height: SIZE.height }, area);
-  if (!spot) return { width, right: EDGE_PX, bottom: Math.min(FOOT_PX, h / 8), maxHeight: h - TOP_PX - EDGE_PX };
+  if (!spot)
+    return {
+      width,
+      right: EDGE_PX,
+      bottom: Math.min(FOOT_PX, h / 8),
+      maxHeight: h - TOP_PX - EDGE_PX,
+    };
   const { left, top, side } = spot;
   const end = top + SIZE.height;
   return side === 'above' || (side !== 'below' && end > h / 2)
@@ -32,7 +46,13 @@ function place(near: NoteDraft['near']): CSSProperties {
 }
 
 /** The note that is being written, for as long as there is one that belongs here. */
-export function NoteCard({ bookId, focusHome }: { bookId?: string; focusHome: () => HTMLElement | null }) {
+export function NoteCard({
+  bookId,
+  focusHome,
+}: {
+  bookId?: string;
+  focusHome: () => HTMLElement | null;
+}) {
   const draft = useSyncExternalStore(noteEditor.subscribe, noteEditor.get);
   if (!draft || (bookId !== undefined && draft.bookId !== bookId)) return null;
   return <Card key={draft.id} draft={draft} focusHome={focusHome} />;
@@ -46,7 +66,10 @@ function Card({ draft, focusHome }: { draft: NoteDraft; focusHome: () => HTMLEle
   // Closed with the focus in it, it goes back to the row it was opened from, else to the text.
   const [home] = useState(() => () => {
     const from = back.current as HTMLElement | null;
-    return from?.isConnected && from !== document.body && from.localName !== 'iframe' && !from.closest('[inert]')
+    return from?.isConnected &&
+      from !== document.body &&
+      from.localName !== 'iframe' &&
+      !from.closest('[inert]')
       ? from
       : focusHome();
   });
@@ -65,11 +88,15 @@ function Card({ draft, focusHome }: { draft: NoteDraft; focusHome: () => HTMLEle
   // Escape with the focus in the text. It may stay open to ask, and is on top again then.
   useEffect(() => {
     const register = () =>
-      overlays.open({ id: OVERLAY, kind: 'panel', close: () => {
-        if (noteEditor.close()) return;
-        register();
-        field.current?.focus({ preventScroll: true });
-      } });
+      overlays.open({
+        id: OVERLAY,
+        kind: 'panel',
+        close: () => {
+          if (noteEditor.close()) return;
+          register();
+          field.current?.focus({ preventScroll: true });
+        },
+      });
     register();
     return () => overlays.close(OVERLAY);
   }, []);
@@ -109,11 +136,23 @@ function Card({ draft, focusHome }: { draft: NoteDraft; focusHome: () => HTMLEle
         readOnly={saving}
         onChange={(e) => noteEditor.edit({ text: e.target.value })}
       />
-      <p className={styles.cardStatus} role={problem ? 'alert' : 'status'} data-problem={problem ? '' : undefined}>
-        {problem ? `Not saved. ${problem}` : asking ? 'This note has changes that are not saved.' : ''}
+      <p
+        className={styles.cardStatus}
+        role={problem ? 'alert' : 'status'}
+        data-problem={problem ? '' : undefined}
+      >
+        {problem
+          ? `Not saved. ${problem}`
+          : asking
+            ? 'This note has changes that are not saved.'
+            : ''}
       </p>
       <div className={styles.cardFoot}>
-        <ColorDots label="Highlight colour" value={color} onPick={(c) => noteEditor.edit({ color: c })} />
+        <ColorDots
+          label="Highlight colour"
+          value={color}
+          onPick={(c) => noteEditor.edit({ color: c })}
+        />
         <span className={styles.space} />
         {asking || problem ? (
           <Button variant="ghost" onClick={noteEditor.discard}>

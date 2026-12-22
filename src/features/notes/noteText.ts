@@ -17,27 +17,36 @@ export interface NoteFilter {
   color: AnnotationColor | null;
 }
 export const NO_FILTER: NoteFilter = { text: '', color: null };
-export const isFiltered = ({ text, color }: NoteFilter): boolean => color !== null || foldQuery(text) !== '';
+export const isFiltered = ({ text, color }: NoteFilter): boolean =>
+  color !== null || foldQuery(text) !== '';
 
 const folded = new WeakMap<Annotation, string>();
 /** What a search looks at: the passage, the note and the chapter. */
 function foldedRow(row: Annotation): string {
   let text = folded.get(row);
   if (text === undefined) {
-    text = [row.quote, row.note, row.anchor.chapterTitle].map((t) => (t ? foldText(t).text : '')).join('\n');
+    text = [row.quote, row.note, row.anchor.chapterTitle]
+      .map((t) => (t ? foldText(t).text : ''))
+      .join('\n');
     folded.set(row, text);
   }
   return text;
 }
-export function filterNotes(rows: readonly Annotation[], filter: NoteFilter): readonly Annotation[] {
+export function filterNotes(
+  rows: readonly Annotation[],
+  filter: NoteFilter,
+): readonly Annotation[] {
   if (!isFiltered(filter)) return rows;
   const words = foldQuery(filter.text);
-  return rows.filter((r) => (!filter.color || r.color === filter.color) && (!words || foldedRow(r).includes(words)));
+  return rows.filter(
+    (r) => (!filter.color || r.color === filter.color) && (!words || foldedRow(r).includes(words)),
+  );
 }
 
 /** "12 highlights and 3 notes", "1 highlight": a note always has its highlight. */
 export function countNotes(highlights: number, notes: number): string {
-  const n = (count: number, one: string) => `${count.toLocaleString()} ${count === 1 ? one : `${one}s`}`;
+  const n = (count: number, one: string) =>
+    `${count.toLocaleString()} ${count === 1 ? one : `${one}s`}`;
   return n(highlights, 'highlight') + (notes ? ` and ${n(notes, 'note')}` : '');
 }
 export const countRows = (rows: readonly Annotation[]): string =>
@@ -48,7 +57,11 @@ export interface NotesOfBook {
   rows: readonly Annotation[];
 }
 
-const paragraphs = (text: string) => text.split(/\n+/).map((p) => p.trim()).filter(Boolean);
+const paragraphs = (text: string) =>
+  text
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
 const oneLine = (text: string) => text.replace(/\s+/g, ' ').trim();
 const inChapters = (rows: readonly Annotation[]) => {
   const parts: { chapter: string | null; rows: Annotation[] }[] = [];
@@ -75,7 +88,10 @@ export function notesMarkdown(books: readonly NotesOfBook[]): string {
       if (part.chapter) out.push(`${many ? '###' : '##'} ${escapeText(oneLine(part.chapter))}`);
       for (const { quote, note, color, anchor } of part.rows) {
         out.push(
-          [...paragraphs(quote).map(escapeLine), `— ${bookPercent(anchor.progress)} · ${COLOR_NAMES[color]}`]
+          [
+            ...paragraphs(quote).map(escapeLine),
+            `— ${bookPercent(anchor.progress)} · ${COLOR_NAMES[color]}`,
+          ]
             .map((p) => `> ${p}`)
             .join('\n>\n'),
         );
@@ -88,17 +104,23 @@ export function notesMarkdown(books: readonly NotesOfBook[]): string {
 
 /** The same to paste into anything: no markup. */
 export function notesPlain(books: readonly NotesOfBook[]): string {
-  return books
-    .map(({ book, rows }) =>
-      [
-        [oneLine(book.title), book.author && oneLine(book.author)].filter(Boolean).join('\n'),
-        ...inChapters(rows).flatMap((part) => [
-          ...(part.chapter ? [oneLine(part.chapter)] : []),
-          ...part.rows.map(({ quote, note, anchor }) =>
-            [`“${paragraphs(quote).join('\n')}” (${bookPercent(anchor.progress)})`, note?.trim()].filter(Boolean).join('\n')),
-        ]),
-      ].join('\n\n'))
-    .join('\n\n\n') + '\n';
+  return (
+    books
+      .map(({ book, rows }) =>
+        [
+          [oneLine(book.title), book.author && oneLine(book.author)].filter(Boolean).join('\n'),
+          ...inChapters(rows).flatMap((part) => [
+            ...(part.chapter ? [oneLine(part.chapter)] : []),
+            ...part.rows.map(({ quote, note, anchor }) =>
+              [`“${paragraphs(quote).join('\n')}” (${bookPercent(anchor.progress)})`, note?.trim()]
+                .filter(Boolean)
+                .join('\n'),
+            ),
+          ]),
+        ].join('\n\n'),
+      )
+      .join('\n\n\n') + '\n'
+  );
 }
 
 export const exportName = (books: readonly NotesOfBook[]): string =>

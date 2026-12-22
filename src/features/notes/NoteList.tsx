@@ -123,7 +123,9 @@ export function NoteList({
 
   // Back in the list: at the row that was opened last.
   useEffect(() => {
-    rowsNow().find((el) => el.dataset.noteRow === current)?.scrollIntoView?.({ block: 'nearest' });
+    rowsNow()
+      .find((el) => el.dataset.noteRow === current)
+      ?.scrollIntoView?.({ block: 'nearest' });
   }, [current]);
 
   // A removed row takes the focus with it: it goes to the row in its place, so that several can be
@@ -131,12 +133,14 @@ export function NoteList({
   const removed = useRef<number | null>(null);
   const remove = (row: Annotation) => {
     const el = rowsNow().find((r) => r.dataset.noteRow === row.id);
-    if (el?.closest('li')?.contains(document.activeElement)) removed.current = rowsNow().indexOf(el);
+    if (el?.closest('li')?.contains(document.activeElement))
+      removed.current = rowsNow().indexOf(el);
     actions.onRemove(row);
   };
   useEffect(() => {
     const index = removed.current;
-    if (index === null || (document.activeElement && document.activeElement !== document.body)) return;
+    if (index === null || (document.activeElement && document.activeElement !== document.body))
+      return;
     removed.current = null;
     const rows = rowsNow();
     if (rows.length) rows[Math.min(index, rows.length - 1)]!.focus();
@@ -208,7 +212,13 @@ export function NoteList({
           {g.hint && <p className={styles.groupHint}>{g.hint}</p>}
           <ul className={styles.rows}>
             {g.rows.map((row) => (
-              <Row key={row.id} row={row} current={row.id === current} lost={!!g.lost} {...stable} />
+              <Row
+                key={row.id}
+                row={row}
+                current={row.id === current}
+                lost={!!g.lost}
+                {...stable}
+              />
             ))}
           </ul>
         </section>

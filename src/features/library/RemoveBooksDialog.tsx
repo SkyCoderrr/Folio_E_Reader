@@ -1,5 +1,10 @@
-import type { BookRecord } from '@contract/types';
+import { useEffect, useState } from 'react';
+import type { AnnotationCount, BookRecord } from '@contract/types';
+import { annotationsCount } from '../../ipc/commands';
 import { Button, Dialog, DialogClose } from '../../ui/kit';
+import { exportNotes } from '../notes/exportNotes';
+import { failed, noteStore } from '../notes/noteStore';
+import { countNotes } from '../notes/noteText';
 import { bookNoun } from './libraryModel';
 import styles from './dialogs.module.css';
 
@@ -17,6 +22,36 @@ export function RemoveBooksDialog({
 }) {
   const one = books.length === 1;
   const rest = books.length - SHOWN;
+  const [notes, setNotes] = useState<AnnotationCount[] | 'unknown'>([]);
+  const sum = (key: 'highlights' | 'notes') =>
+    notes === 'unknown' ? 0 : notes.reduce((n, b) => n + b[key], 0);
+  const highlights = sum('highlights');
+  const written = sum('notes');
+  const ids = books.map((b) => b.id).join();
+  useEffect(() => {
+    let disposed = false;
+    annotationsCount(ids.split(',')).then(
+      (result) => !disposed && setNotes(result),
+      (e: unknown) => {
+        console.warn('[notes] count', e);
+        if (!disposed) setNotes('unknown');
+      },
+    );
+    return () => {
+      disposed = true;
+    };
+  }, [ids]);
+  const exportFirst = async () => {
+    try {
+      const all = await noteStore.list(one ? books[0]!.id : null);
+      const of = all.books
+        .filter((b) => ids.includes(b.bookId))
+        .map((book) => ({ book, rows: all.annotations.filter((a) => a.bookId === book.bookId) }));
+      await exportNotes(of);
+    } catch (e) {
+      failed('The highlights could not be read, so nothing was exported.', 'notes-export')(e);
+    }
+  };
   return (
     <Dialog
       open
@@ -50,6 +85,19 @@ export function RemoveBooksDialog({
           {rest > 1 ? <li className={styles.rest}>and {rest.toLocaleString()} more</li> : null}
         </ul>
       )}
+      {notes === 'unknown' ? (
+        <p className={styles.notes}>Highlights and notes go too, if there are any.</p>
+      ) : highlights ? (
+        <div className={styles.notes}>
+          <p>
+            <strong>{countNotes(highlights, written)}</strong> {highlights === 1 ? 'goes' : 'go'}{' '}
+            too.
+          </p>
+          <Button variant="secondary" onClick={() => void exportFirst()}>
+            Export first…
+          </Button>
+        </div>
+      ) : null}
     </Dialog>
   );
 }
