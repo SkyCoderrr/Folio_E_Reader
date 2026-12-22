@@ -71,6 +71,23 @@
   transform: scale(var(--press-scale));
 }
 
+/*
+ * Touch: the page only learns of a press once the finger is up, too late to start the native move
+ * loop, so WebView2 itself must treat the bar as a caption. Not with a mouse: a drag region sends
+ * the page no pointer events, and the reader needs them to keep its bar shown under the pointer.
+ */
+@media (pointer: coarse) {
+  .bar {
+    -webkit-app-region: drag;
+    app-region: drag;
+  }
+  .bar :is(button, a, input, select, textarea, [role='button'], [data-no-drag]),
+  :global(:is([role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'])) {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+}
+
 .kbd {
   font: var(--fw-regular) var(--fs-caption) / var(--lh-caption) var(--font-ui);
   opacity: 0.7;

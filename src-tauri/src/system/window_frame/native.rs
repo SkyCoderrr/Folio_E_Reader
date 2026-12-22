@@ -37,8 +37,8 @@ use windows::{
             Controls::WM_MOUSELEAVE,
             HiDpi::GetDpiForWindow,
             Input::KeyboardAndMouse::{
-                GetCapture, ReleaseCapture, SetCapture, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT,
-                TrackMouseEvent,
+                GetAsyncKeyState, GetCapture, ReleaseCapture, SetCapture, TME_LEAVE, TME_NONCLIENT,
+                TRACKMOUSEEVENT, TrackMouseEvent, VK_LBUTTON, VK_RBUTTON,
             },
             Shell::{
                 ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_GETAUTOHIDEBAREX, APPBARDATA,
@@ -51,7 +51,9 @@ use windows::{
 };
 
 const SUBCLASS_ID: usize = 0x4552_0006;
+const ACTIVATION_ID: usize = 0x4552_0007;
 const RELAYOUT: u32 = WM_APP + 0x306;
+const ACTIVATED: u32 = WM_APP + 0x308;
 const SYSTEM_MENU: u32 = WM_APP + 0x307;
 // COLORREF is 0x00BBGGRR. Keep the native margins equal to the dark shell (#111214).
 const FRAME_COLOR: COLORREF = COLORREF(0x0014_1211);
@@ -62,19 +64,20 @@ const BUTTONS: [CaptionButton; 3] = [
 ];
 thread_local! {
     static FRAMES: RefCell<HashMap<isize, Rc<Frame>>> = RefCell::new(HashMap::new());
+    static WATCHED: RefCell<Option<WebviewWindow>> = const { RefCell::new(None) };
+    static MAXIMIZED_BEFORE_FULLSCREEN: Cell<Option<RECT>> = const { Cell::new(None) };
 }
 struct Frame {
     window: WebviewWindow,
     hwnd: HWND,
     controller: ICoreWebView2Controller,
-    children: RefCell<Vec<HWND>>, // three caption children, then four edge strips
+    children: RefCell<Vec<HWND>>, // three caption children, then the top resize strip
     rects: Cell<Option<[PhysicalRect; 3]>>,
     rect_epoch: Cell<u64>,
     hovered: Cell<Option<CaptionButton>>,
     pressed: Cell<Option<CaptionButton>>,
     capture: Cell<Option<HWND>>,
     laying_out: Cell<bool>,
-    maximized_before_fullscreen: Cell<Option<RECT>>,
     fullscreen: Cell<bool>,
 }
 fn frame(hwnd: HWND) -> Option<Rc<Frame>> {
@@ -226,7 +229,6 @@ unsafe fn install_ui(
             pressed: Cell::new(None),
             capture: Cell::new(None),
             laying_out: Cell::new(false),
-            maximized_before_fullscreen: Cell::new(None),
             fullscreen: Cell::new(false),
         });
         FRAMES.with(|frames| frames.borrow_mut().insert(hwnd.0 as isize, state.clone()));
@@ -248,7 +250,7 @@ unsafe fn install_ui(
             SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
         )
         .map_err(error)?;
-        for _ in 0..7 {
+        for _ in 0..4 {
             let child = CreateWindowExW(
                 WS_EX_NOACTIVATE,
                 class.lpszClassName,
@@ -368,14 +370,8 @@ pub async fn set_fullscreen(window: WebviewWindow, fullscreen: bool) -> Result<(
                 }
                 let hwnd = HWND(owned.hwnd().map_err(error)?.0);
                 let frame = frame(hwnd);
-                if fullscreen && let Some(frame) = &frame {
-                    let mut outer = RECT::default();
-                    unsafe {
-                        GetWindowRect(hwnd, &mut outer).map_err(error)?;
-                    }
-                    frame
-                        .maximized_before_fullscreen
-                        .set(unsafe { IsZoomed(hwnd).as_bool() }.then_some(outer));
+                if fullscreen {
+                    MAXIMIZED_BEFORE_FULLSCREEN.set(maximized_bounds(hwnd)?);
                 }
                 super::fullscreen(&owned, true);
                 if let Some(frame) = &frame {
@@ -390,10 +386,10 @@ pub async fn set_fullscreen(window: WebviewWindow, fullscreen: bool) -> Result<(
                 }
                 // Tao restores WINDOWPLACEMENT while the HWND still has WS_MAXIMIZE.
                 // Windows then leaves its outer bounds at the fullscreen monitor rectangle.
-                // Reapply the pre-transition maximized bounds and recalculate the client.
+                // Reapply the pre-transition maximized bounds and recalculate the client. This
+                // happens with either title bar.
                 let restore_result = if !fullscreen
-                    && let Some(frame) = &frame
-                    && let Some(outer) = frame.maximized_before_fullscreen.take()
+                    && let Some(outer) = MAXIMIZED_BEFORE_FULLSCREEN.take()
                 {
                     restore_maximized_bounds(hwnd, outer)
                 } else {
@@ -412,6 +408,16 @@ pub async fn set_fullscreen(window: WebviewWindow, fullscreen: bool) -> Result<(
         .ok_or_else(|| error("Window thread closed"))?
 }
 
+fn maximized_bounds(hwnd: HWND) -> Result<Option<RECT>, AppError> {
+    unsafe {
+        if !IsZoomed(hwnd).as_bool() {
+            return Ok(None);
+        }
+        let mut outer = RECT::default();
+        GetWindowRect(hwnd, &mut outer).map_err(error)?;
+        Ok(Some(outer))
+    }
+}
 fn restore_maximized_bounds(hwnd: HWND, outer: RECT) -> Result<(), AppError> {
     unsafe {
         SetWindowPos(
@@ -519,12 +525,18 @@ fn screen_lparam(point: POINT) -> LPARAM {
 
 /// Tao 0.37's drag helper posts a stack POINTS pointer as LPARAM. WM_NCLBUTTONDOWN
 /// requires packed screen coordinates; those random bits can move the window offscreen.
+///
+/// The move loop ends when the button is released, so it must not start after that: a tap on a
+/// touch screen reports its mouse press only once the finger is up.
 pub fn start_drag(window: &WebviewWindow) -> Result<(), AppError> {
     let handle = window.hwnd().map_err(error)?.0 as isize;
     window
         .run_on_main_thread(move || unsafe {
             let hwnd = HWND(handle as *mut _);
             let result = (|| {
+                if !primary_button_down() {
+                    return Ok(());
+                }
                 let mut point = POINT::default();
                 GetCursorPos(&mut point).map_err(error)?;
                 let _ = ReleaseCapture();
@@ -541,6 +553,64 @@ pub fn start_drag(window: &WebviewWindow) -> Result<(), AppError> {
             }
         })
         .map_err(error)
+}
+
+fn primary_button_down() -> bool {
+    // GetAsyncKeyState reports the physical buttons, whichever one is the primary.
+    unsafe {
+        let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 {
+            VK_RBUTTON
+        } else {
+            VK_LBUTTON
+        };
+        GetAsyncKeyState(button.0.into()) < 0
+    }
+}
+
+/// Publishes the window state after each activation change, with either title bar. The focus events
+/// Tauri makes from WebView2 can come before Windows has switched the foreground window.
+pub fn watch_activation(window: &WebviewWindow) -> Result<(), AppError> {
+    let owned = window.clone();
+    window
+        .run_on_main_thread(move || {
+            let Ok(hwnd) = owned.hwnd() else { return };
+            WATCHED.set(Some(owned));
+            let hwnd = HWND(hwnd.0);
+            if !unsafe { SetWindowSubclass(hwnd, Some(activation_proc), ACTIVATION_ID, 0) }
+                .as_bool()
+            {
+                log::warn!("Activation changes are not watched");
+            }
+        })
+        .map_err(error)
+}
+unsafe extern "system" fn activation_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_ACTIVATE => {
+                let _ = PostMessageW(Some(hwnd), ACTIVATED, WPARAM(0), LPARAM(0));
+            }
+            ACTIVATED => {
+                if let Some(window) = WATCHED.with_borrow(Clone::clone) {
+                    crate::system::window::publish(&window);
+                }
+                return LRESULT(0);
+            }
+            WM_NCDESTROY => {
+                WATCHED.set(None);
+                let _ = RemoveWindowSubclass(hwnd, Some(activation_proc), ACTIVATION_ID);
+            }
+            _ => {}
+        }
+        DefSubclassProc(hwnd, msg, wparam, lparam)
+    }
 }
 
 /// The native window menu (WIN-07). Without WS_CAPTION, Windows neither opens it nor keeps its
@@ -744,38 +814,20 @@ impl Frame {
     fn layout_inner(&self) -> Result<(), AppError> {
         let children = self.children.borrow().clone();
         let client = self.client()?;
-        let (w, h) = (client.right, client.bottom);
+        let w = client.right;
         let b = geometry::resize_width(self.scale()?)
             .map_err(error)?
-            .min(w / 2)
-            .min(h / 2);
+            .min(client.bottom / 2);
         let resize = !self.blocked() && unsafe { !IsZoomed(self.hwnd).as_bool() };
-        let edges = [
-            PhysicalRect {
-                left: 0,
-                top: 0,
-                right: w,
-                bottom: b,
-            },
-            PhysicalRect {
-                left: 0,
-                top: h - b,
-                right: w,
-                bottom: h,
-            },
-            PhysicalRect {
-                left: 0,
-                top: b,
-                right: b,
-                bottom: h - b,
-            },
-            PhysicalRect {
-                left: w - b,
-                top: b,
-                right: w,
-                bottom: h - b,
-            },
-        ];
+        // Only the top edge needs a strip, with its corners: there the client starts at the window
+        // edge. On the other three the native resize border lies outside the client, and a strip
+        // inside it would only cover the scroll bar at the right edge of the page.
+        let top = PhysicalRect {
+            left: 0,
+            top: 0,
+            right: w,
+            bottom: b,
+        };
         for (index, child) in children.iter().enumerate() {
             let rect = if index < 3 {
                 if self.blocked()
@@ -789,7 +841,7 @@ impl Frame {
                     self.rects.get().map(|r| r[index])
                 }
             } else if resize {
-                Some(edges[index - 3])
+                Some(top)
             } else {
                 None
             };
@@ -913,6 +965,9 @@ fn resize_cursor(hit: u32) -> windows::core::PCWSTR {
         _ => IDC_ARROW,
     }
 }
+fn is_resize(hit: u32) -> bool {
+    (HTLEFT..=HTBOTTOMRIGHT).contains(&hit)
+}
 
 unsafe extern "system" fn child_proc(
     hwnd: HWND,
@@ -931,7 +986,20 @@ unsafe extern "system" fn child_proc(
             WM_NCHITTEST => {
                 return LRESULT(frame.point(lparam).map_or(HTCLIENT, |p| frame.hit(p)) as isize);
             }
-            WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+            WM_MOUSEACTIVATE => {
+                // Resizing a background window brings it to the front, as with a native border.
+                let activate = is_resize(u32::from(lparam.0 as u16));
+                let answer = if activate { MA_ACTIVATE } else { MA_NOACTIVATE };
+                return LRESULT(answer as isize);
+            }
+            // The rest of the title bar gets its menu from the page.
+            WM_NCRBUTTONDOWN => return LRESULT(0),
+            WM_NCRBUTTONUP => {
+                if frame.point(lparam).is_some_and(|p| frame.button_at(p).is_some()) {
+                    let _ = PostMessageW(Some(parent), SYSTEM_MENU, WPARAM(0), LPARAM(0));
+                }
+                return LRESULT(0);
+            }
             WM_ERASEBKGND => return LRESULT(1),
             WM_PAINT => {
                 let mut paint = PAINTSTRUCT::default();
@@ -979,7 +1047,7 @@ unsafe extern "system" fn child_proc(
             WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK => {
                 if let Some(point) = frame.point(lparam) {
                     let hit = frame.hit(point);
-                    if (HTLEFT..=HTBOTTOMRIGHT).contains(&hit) {
+                    if is_resize(hit) {
                         frame.reset();
                         let _ = ReleaseCapture();
                         // Native modal move/size loop, including Aero Snap and standard constraints.
@@ -1122,7 +1190,13 @@ unsafe extern "system" fn parent_proc(
                 }
                 return LRESULT(0);
             }
-            WM_NCACTIVATE => return DefWindowProcW(hwnd, msg, wparam, LPARAM(-1)),
+            // -1: no caption repaint. Tao must see it, or it takes the window for inactive.
+            WM_NCACTIVATE => return DefSubclassProc(hwnd, msg, wparam, LPARAM(-1)),
+            // Alt+Space and the taskbar open the menu natively; Windows does not keep its items up
+            // to date without a caption.
+            WM_INITMENU if HMENU(wparam.0 as *mut _) == GetSystemMenu(hwnd, false) => {
+                let _ = system_menu(hwnd);
+            }
             WM_ACTIVATE if wparam.0 as u16 == WA_INACTIVE as u16 => frame.reset(),
             WM_CANCELMODE => frame.reset(),
             WM_SHOWWINDOW if wparam.0 == 0 => {

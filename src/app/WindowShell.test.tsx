@@ -1,0 +1,169 @@
+// @vitest-environment jsdom
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { AppInfo, BookRecord } from '@contract/types';
+
+const ipc = vi.hoisted(() => ({
+  mode: 'custom',
+  fullscreen: false,
+  invoke: vi.fn(),
+  handlers: new Map<string, (payload: unknown) => void>(),
+}));
+vi.mock('../ipc/commands', async (original) => ({
+  ...(await original<typeof import('../ipc/commands')>()),
+  invoke: ipc.invoke,
+}));
+vi.mock('../ipc/events', () => ({
+  listen: vi.fn(async (name: string, handler: (payload: unknown) => void) => {
+    ipc.handlers.set(name, handler);
+    return () => undefined;
+  }),
+}));
+
+import { overlays } from '../state/overlayStore';
+import { useLibrary } from '../state/libraryStore';
+import { useSettings } from '../state/settingsStore';
+import { TitleBar } from '../ui/TitleBar';
+import { WindowShell } from './WindowShell';
+
+const state = () => ({
+  maximized: false, minimized: false, fullscreen: ipc.fullscreen, focused: true, visible: true, scaleFactor: 1,
+});
+let root: Root;
+let host: HTMLElement;
+async function mount(mode: AppInfo['titleBarMode'] = 'custom') {
+  ipc.mode = mode;
+  await act(async () =>
+    root.render(
+      <WindowShell>
+        <TitleBar title="Folio" />
+        <input aria-label="Search" />
+        <p>Page</p>
+      </WindowShell>,
+    ),
+  );
+}
+beforeEach(() => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  ipc.fullscreen = false;
+  ipc.invoke.mockImplementation(async (command: string, args: { fullscreen: boolean }) => {
+    if (command === 'app_info') return { titleBarMode: ipc.mode };
+    if (command === 'window_get_state') return state();
+    if (command === 'window_set_fullscreen') {
+      ipc.fullscreen = args.fullscreen;
+      ipc.handlers.get('window://state-changed')!(state());
+    }
+    return null;
+  });
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+  overlays.reset();
+  useLibrary.setState({ opened: null });
+  vi.clearAllMocks();
+});
+const key = async (code: string, target: EventTarget = document.body, init: KeyboardEventInit = {}) => {
+  const e = new KeyboardEvent('keydown', { code, key: code, bubbles: true, cancelable: true, ...init });
+  await act(async () => void target.dispatchEvent(e));
+  await act(async () => void target.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true })));
+  return e;
+};
+const calls = (command: string) => ipc.invoke.mock.calls.filter(([c]) => c === command).length;
+const field = () => host.querySelector('input')!;
+
+it('F11 toggles full screen and Escape leaves it on a screen without a book', async () => {
+  await mount();
+  expect((await key('Escape')).defaultPrevented).toBe(false);
+  expect(calls('window_set_fullscreen')).toBe(0);
+  await key('F11');
+  expect(ipc.fullscreen).toBe(true);
+  await key('Escape');
+  expect(ipc.fullscreen).toBe(false);
+  await key('F11');
+  await key('F11');
+  expect(ipc.fullscreen).toBe(false);
+});
+
+it('works from a text field; Escape clears a filled one first', async () => {
+  await mount();
+  await key('F11', field());
+  expect(ipc.fullscreen).toBe(true);
+  field().value = 'alice';
+  await key('Escape', field());
+  expect(ipc.fullscreen).toBe(true);
+  field().value = '';
+  await key('Escape', field());
+  expect(ipc.fullscreen).toBe(false);
+});
+
+it('follows a rebinding, but a letter typed into a field stays a letter', async () => {
+  const before = useSettings.getState().settings;
+  useSettings.setState({ settings: { ...before, keybindings: { 'fullscreen.toggle': ['F'] } } });
+  await mount();
+  await key('F11');
+  await key('KeyF', field());
+  expect(ipc.fullscreen).toBe(false);
+  await key('KeyF');
+  expect(ipc.fullscreen).toBe(true);
+  useSettings.setState({ settings: before });
+});
+
+it('Escape that closes a dialog does not also leave full screen', async () => {
+  await mount();
+  await key('F11');
+  overlays.open({ id: 'd', kind: 'modal' });
+  // The dialog handles the key first and is gone by the time it reaches the window.
+  document.body.addEventListener('keydown', () => overlays.close('d'), { once: true });
+  await key('Escape');
+  expect(ipc.fullscreen).toBe(true);
+  await key('Escape');
+  expect(ipc.fullscreen).toBe(false);
+});
+
+it('leaves Escape to an open book, and toggles once per press however often it is forwarded', async () => {
+  await mount();
+  useLibrary.setState({ opened: { id: 'a' } as BookRecord });
+  const press = () => new KeyboardEvent('keydown', { code: 'F11', key: 'F11', bubbles: true, cancelable: true });
+  await act(async () => {
+    document.body.dispatchEvent(press());
+    document.body.dispatchEvent(press());
+  });
+  expect(calls('window_set_fullscreen')).toBe(1);
+  expect((await key('Escape')).defaultPrevented).toBe(false);
+  expect(ipc.fullscreen).toBe(true);
+});
+
+it('draws no caption buttons under the native title bar, but still offers the way out of full screen', async () => {
+  await mount('custom');
+  expect(host.querySelector('[aria-label="Close"]')).not.toBeNull();
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  await mount('native');
+  for (const label of ['Minimize', 'Maximize', 'Close'])
+    expect(host.querySelector(`[aria-label="${label}"]`)).toBeNull();
+  await key('F11');
+  const exit = [...host.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Exit full screen'))!;
+  await act(async () => exit.click());
+  expect(ipc.fullscreen).toBe(false);
+});
+
+it('never shows the browser page menu, except on text fields', async () => {
+  await mount();
+  const menu = (target: Element) => {
+    const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
+    target.dispatchEvent(e);
+    return e.defaultPrevented;
+  };
+  expect(menu(host.querySelector('p')!)).toBe(true);
+  expect(menu(field())).toBe(false);
+  expect(calls('window_show_system_menu')).toBe(0);
+  expect(menu(host.querySelector('header')!)).toBe(true);
+  expect(calls('window_show_system_menu')).toBe(1);
+  expect(menu(host.querySelector('header button')!)).toBe(true);
+  expect(calls('window_show_system_menu')).toBe(1);
+});
