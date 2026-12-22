@@ -1645,6 +1645,8 @@ it('one transition queue: a layout swap waits for a running TXT re-split, then r
   let prepared = 0;
   mocks.invoke.mockImplementation(async (command: string, args: { patch?: object }) => {
     if (command === 'settings_get') return structuredClone(disk);
+    if (command === 'settings_patch')
+      return structuredClone((disk = mergePatch(disk, args.patch as SettingsPatch)));
       if (command === 'book_open') return openExample.result;
     if (command === 'position_get') return mocks.current;
     if (command === 'txt_prepare') return initial;
