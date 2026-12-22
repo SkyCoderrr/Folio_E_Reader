@@ -23,6 +23,7 @@ afterEach(() => {
   Element.prototype.getBoundingClientRect = originals.box;
   Range.prototype.getClientRects = originals.range;
   document.body.replaceChildren();
+  delete (document as { caretPositionFromPoint?: unknown }).caretPositionFromPoint;
 });
 const startOf = (page: number) => {
   const range = firstVisibleInColumn(document, buildSectionText(document), page, g, LINE, 20);
@@ -45,4 +46,47 @@ it('a picture page after the last text is at its picture', () => {
   document.body.innerHTML = '<p id="a">the end</p><img id="back">';
   laid = { a: [0, 10], back: [1, 0] };
   expect(startOf(1)).toBe('back');
+});
+
+/**
+ * Text set in lines of `perLine` characters of 20 px, `lines` to a page. The caret lands behind the
+ * letters one em into the line, as in the browser.
+ */
+const setText = (html: string, perLine: number, lines: number) => {
+  document.body.innerHTML = html;
+  const text = buildSectionText(document);
+  const spot = (at: number) => {
+    const line = Math.floor(at / perLine);
+    return { x: Math.floor(line / lines) * g.pitch + (at % perLine) * 20, y: (line % lines) * LINE + 5 };
+  };
+  Range.prototype.getClientRects = function () {
+    if (this.collapsed) return [] as unknown as DOMRectList;
+    const { x, y } = spot(text.starts[text.nodes.indexOf(this.startContainer as Text)]! + this.startOffset);
+    return [new DOMRect(x, y, 20 * (this.endOffset - this.startOffset), 20)] as unknown as DOMRectList;
+  };
+  Object.assign(document, {
+    caretPositionFromPoint: (x: number, y: number) => {
+      const page = Math.floor(x / g.pitch);
+      const at = (page * lines + Math.floor(y / LINE)) * perLine + Math.round((x - page * g.pitch) / 20);
+      const i = text.starts.findLastIndex((start) => start < at || at === 0);
+      return { offsetNode: text.nodes[i], offset: at - text.starts[i]! };
+    },
+  });
+  return (page: number) => {
+    const { startContainer, startOffset } = firstVisibleInColumn(document, text, page, g, LINE, 40);
+    return text.nodes.map((n) => n.data).join('').slice(text.starts[text.nodes.indexOf(startContainer as Text)]! + startOffset);
+  };
+};
+
+it('a page that goes on in the middle of a paragraph is at its first letter, not one em further on', () => {
+  const latin = 'Whatever the lantern swung ';
+  const first = setText(`<p>${'x'.repeat(40)}${latin}</p>`, 10, 2);
+  expect(first(2).startsWith('Whatever')).toBe(true);
+  const cjk = setText(`<p>${'天'.repeat(20)}闕，必有多事之秋</p>`, 10, 2);
+  expect(cjk(1).startsWith('闕，必有多')).toBe(true);
+});
+
+it('also when a drop cap or a tag divides the word, and with characters outside the basic plane', () => {
+  expect(setText(`<p>${'x'.repeat(19)} </p><p><b>I</b><i>T</i> is a truth</p>`, 10, 2)(1).startsWith('IT is')).toBe(true);
+  expect(setText(`<p>${'天'.repeat(20)}\u{20000}闕必有多</p>`, 10, 2)(1).startsWith('\u{20000}闕')).toBe(true);
 });

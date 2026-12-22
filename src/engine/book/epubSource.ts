@@ -144,6 +144,15 @@ export async function epubSource(
     const assertOpen = () => {
       if (destroyed) throw new Error('EPUB source is destroyed');
     };
+    // Foliate counts who uses a stylesheet or picture that several sections share, but two sections
+    // loading at the same time each make their own copy, and only the last one is counted: closing
+    // one section then takes the file away from the other. So sections are loaded one at a time.
+    let turn: Promise<unknown> = Promise.resolve();
+    const inTurn = <T>(load: () => Promise<T>): Promise<T> => {
+      const mine = turn.then(load);
+      turn = mine.catch(() => undefined);
+      return mine;
+    };
     const sections = parsed.sections.map((section): Section => {
       // Foliate caches by href but does not deduplicate concurrent initial loads.
       // Share one acquisition and maintain the public BookSource load/unload balance here.
@@ -160,9 +169,12 @@ export async function epubSource(
         },
         async load() {
           assertOpen();
+          references++; // from now on: an unload meanwhile must not release what this one waits for
           if (!pending) {
-            pending = section
-              .load()
+            pending = inTurn(async () => {
+              assertOpen(); // it may have waited for others
+              return section.load();
+            })
               .then((url) => {
                 if (destroyed) {
                   // The request may have created URLs after destroy() cleared the cache.
@@ -180,9 +192,12 @@ export async function epubSource(
                 throw error;
               });
           }
-          const url = await pending;
-          references++;
-          return url;
+          try {
+            return await pending;
+          } catch (error) {
+            references--;
+            throw error;
+          }
         },
         unload() {
           if (destroyed || references === 0) return;

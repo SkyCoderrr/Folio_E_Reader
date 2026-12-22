@@ -107,9 +107,37 @@ function firstTextInColumn(
     r.setStart(caret.node, Math.min(caret.offset, (caret.node as Text).data.length));
     r.collapse(true);
     const p = rangePoint(r);
-    if (p && columnOfX(p.x, g) === col && p.y <= probeY + 3 * lineH) return r;
+    if (p && columnOfX(p.x, g) === col && p.y <= probeY + 3 * lineH) return columnStart(t, r, col, g);
   }
   return bisectByKey(doc, t, pagedKey(x0, 0, g), (x, y) => pagedKey(x, y, g));
+}
+
+/**
+ * The caret is taken a little way into the line, clear of the page edge, so it can stand behind the
+ * first letters: walk back to the first character of the column (also out of the text node, which a
+ * drop cap or an inline tag ends).
+ */
+function columnStart(t: SectionText, caret: Range, col: number, g: PagedGeometry): Range {
+  const at = t.nodes.indexOf(caret.startContainer as Text);
+  const r = caret.cloneRange();
+  const out = caret.cloneRange();
+  for (let i = at; i >= 0; i--) {
+    const node = t.nodes[i]!;
+    for (let k = i === at ? caret.startOffset : node.data.length; k > 0; ) {
+      const end = k--;
+      if (!/\S/.test(node.data[k]!)) continue;
+      // Both halves of a character outside the basic plane.
+      if (k > 0 && /[\uDC00-\uDFFF]/.test(node.data[k]!)) k--;
+      r.setStart(node, k);
+      r.setEnd(node, end);
+      const box = firstRect(r.getClientRects());
+      if (!box) continue; // hidden text
+      if (columnOfBox(box, g) !== col) return out;
+      out.setStart(node, k);
+      out.collapse(true);
+    }
+  }
+  return out;
 }
 
 /** Monotonic reading-order key of a point in a section document (paged: column, then y). */

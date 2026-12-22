@@ -277,9 +277,13 @@ export function locatorAttempts(
       ];
     },
   ];
-  // No text evidence (no cfi, snippet or offset: the section was not mounted when it was taken):
-  // the book position is all it says.
-  if (!loc.cfi && !loc.snippet && loc.charOffset === 0) attempts.unshift(attempts.pop()!);
+  // No text evidence (no cfi, snippet or offset: a fraction of the book, or a section that was not
+  // mounted or could not be displayed): the book position says how far into its section it is. Only
+  // there: a chapter that cannot be displayed measures as empty, so its progress names a neighbour.
+  if (!loc.cfi && !loc.snippet && loc.charOffset === 0) {
+    const { index } = locateProgress(progressWeights(sizes, bridge), loc.progress);
+    if (index === loc.sectionIndex) attempts.unshift(attempts.pop()!);
+  }
   if (global)
     attempts.unshift(() => [global.sectionIndex, offsetPlacement(global.charOffset, loc.snippet)]);
   return attempts;

@@ -9,9 +9,10 @@ import { FlowRenderer } from './FlowRenderer';
 import type { FrameHooks } from './flow/sectionFrame';
 
 const LINES = 1000;
-const state = vi.hoisted(() => ({ w: 1280, failed: -1, hooks: null as unknown }));
+const state = vi.hoisted(() => ({ w: 1280, failed: -1, doc: null as Document | null, hooks: null as unknown }));
 vi.mock('./flow/flowSlots', async () => {
   const { SlotLayout } = await import('./flow/slotLayout');
+  const { buildSectionText } = await import('./flow/sectionText');
   return {
     FlowSlots: class {
       scroller = document.createElement('div');
@@ -31,7 +32,7 @@ vi.mock('./flow/flowSlots', async () => {
         [0, 1].forEach((i) => this.layout.setContentHeight(i, (LINES * 35 * 1280) / state.w, true));
         this.layout.setContentHeight(2, 100, true);
       }
-      frameAt = (index: number) => (index === state.failed ? null : { index, ready: true, doc: null, text: () => null });
+      frameAt = (index: number) => (index === state.failed ? null : { index, ready: true, doc: state.doc, text: () => state.doc && buildSectionText(state.doc) });
       ensureMounted = (index: number) => Promise.resolve(this.frameAt(index));
       hasFailed = (index: number) => index === state.failed;
       reconcile() {}
@@ -67,7 +68,7 @@ const width = (w: number) => {
   vi.advanceTimersByTime(500);
 };
 beforeEach(() => {
-  Object.assign(state, { w: 1280, failed: -1 });
+  Object.assign(state, { w: 1280, failed: -1, doc: null });
   frames.length = 0;
   vi.useFakeTimers();
   vi.stubGlobal('requestAnimationFrame', (f: FrameRequestCallback) => frames.push(f));
@@ -123,6 +124,18 @@ it('a jump to a chapter leaves room for the top bar', async () => {
 it('keeps the saved position of a chapter that cannot be displayed, and shows its notice', async () => {
   state.failed = 1;
   const saved: Locator = { sectionIndex: 1, cfi: null, charOffset: 777, globalCharOffset: null, progress: 0.5, snippet: 'saved' };
+  await open(saved);
+  expect(renderer.getSectionIndex()).toBe(1);
+  expect(renderer.getLocator()).toEqual(saved);
+});
+
+it('comes back to a chapter that cannot be displayed by its section when nothing else is known', async () => {
+  state.failed = 1;
+  // The other chapters have text to land on.
+  state.doc = new DOMParser().parseFromString('<p>text</p>', 'text/html');
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  // Progress of the measured book, where the chapter is empty; by file sizes it is in the last one.
+  const saved: Locator = { sectionIndex: 1, cfi: null, charOffset: 0, globalCharOffset: null, progress: 0.9, snippet: '' };
   await open(saved);
   expect(renderer.getSectionIndex()).toBe(1);
   expect(renderer.getLocator()).toEqual(saved);
