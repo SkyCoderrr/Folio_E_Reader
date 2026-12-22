@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { overlays } from '../../state/overlayStore';
 import { ExternalLinkDialog } from './ExternalLinkDialog';
-import { parseExternalUrl } from './externalUrl';
+import { outsideUrl, parseExternalUrl } from './externalUrl';
 import { FootnotePopover } from './FootnotePopover';
 import type { Footnote } from './footnotes';
 import { ImageViewer } from './ImageViewer';
@@ -79,6 +79,8 @@ describe('parseExternalUrl', () => {
     ['https://example.com\\@evil.org', 'blocked', ''],
     [`https://example.com/${'a'.repeat(2048)}`, 'blocked', ''],
     ['ms-settings:', 'blocked', ''],
+    ['www.example.com', 'missing', ''],
+    ['gone.xhtml#a', 'missing', ''],
   ])('%s -> %s %s', (raw, kind, destination) =>
     expect(parseExternalUrl(raw)).toMatchObject({ kind, destination }),
   );
@@ -128,6 +130,18 @@ describe('ExternalLinkDialog', () => {
   });
 });
 
+describe('outsideUrl', () => {
+  it.each([
+    [' https://a.b/c\n', 'https://a.b/c'],
+    ['//a.b/c', 'https://a.b/c'],
+    ['MAILTO:a@b.c', 'MAILTO:a@b.c'],
+    ['two.xhtml#a:b', null],
+    ['#a', null],
+    ['blob:http://x/1', null],
+    ['', null],
+  ])('%j -> %s', (href, url) => expect(outsideUrl(href)).toBe(url));
+});
+
 describe('FootnotePopover', () => {
   const note: Footnote = {
     marker: '3',
@@ -165,6 +179,27 @@ describe('FootnotePopover', () => {
     await key(k);
     expect(on.onClose).toHaveBeenCalled();
   });
+  it('moves within a long note with the arrow keys, Home and End', async () => {
+    const on = await mount();
+    const body = dialog().querySelector('em')!.parentElement!;
+    Object.defineProperty(body, 'scrollHeight', { value: 500 });
+    const at: number[] = [];
+    for (const k of ['ArrowDown', 'ArrowDown', 'ArrowUp', 'End', 'Home', 'ArrowUp']) {
+      await key(k);
+      at.push(body.scrollTop);
+    }
+    expect(at).toEqual([40, 80, 40, 500, 0, 0]);
+    expect(on.onClose).not.toHaveBeenCalled();
+  });
+  it('says that a note is still being read', async () => {
+    const pending = { marker: '3', content: null };
+    await show(
+      <FootnotePopover note={pending} anchor={anchor} onClose={vi.fn()} onGoToNote={vi.fn()} />,
+    );
+    expect(dialog().textContent).toContain('Note 3');
+    expect(dialog().querySelector('[role=status]')!.textContent).toBe('Loading note…');
+    expect(button('Go to note')).toBeUndefined();
+  });
   it('a press on the page closes it and does nothing else', async () => {
     const on = await mount();
     expect(bookPress()).toBe(true);
@@ -194,6 +229,7 @@ describe('reader context menu', () => {
     sectionIndex: 0,
     charOffset: 3,
     selection: '',
+    searchText: '',
     image: null,
     link: null,
   };
@@ -215,13 +251,15 @@ describe('reader context menu', () => {
     const always = ['Add bookmark', '-', 'Contents', 'Appearance'];
     expect(labels({})).toEqual(always);
     expect(labels({}, { bookmarked: true })[0]).toBe('Remove bookmark');
-    expect(labels({ selection: 'two\n words' })).toEqual([
+    expect(labels({ selection: 'two\n words', searchText: 'two words' })).toEqual([
       'Copy',
       'Search in book',
       '-',
       ...always,
     ]);
-    expect(labels({ selection: 'x'.repeat(201) })).toEqual(['Copy', '-', ...always]);
+    // Not looked up: a whole paragraph, a selection over several of them, a single letter.
+    for (const searchText of ['x'.repeat(201), '', 'x'])
+      expect(labels({ selection: 'x', searchText })).toEqual(['Copy', '-', ...always]);
     expect(labels({ image: { src: 'blob:x', alt: '' } })).toEqual(['View picture', '-', ...always]);
     expect(labels({ link: 'https://a.b' })).toEqual(['Copy link address', '-', ...always]);
     expect(labels({ link: 'two.xhtml' })).toEqual(always);
@@ -297,6 +335,85 @@ describe('image viewer', () => {
     await act(async () => button('Close').click());
     await act(async () => document.querySelector('img')!.parentElement!.click());
     expect(onClose).toHaveBeenCalledTimes(3);
+  });
+  describe('with a picture', () => {
+    const img = () => document.querySelector<HTMLImageElement>('[role=dialog] img')!;
+    const scale = () => Number(/scale\(([\d.]+)\)/.exec(img().style.transform)![1]);
+    const x = () => Number(/translate\((-?[\d.]+)px/.exec(img().style.transform)![1]);
+    const onClose = vi.fn();
+    const mount = async () => {
+      onClose.mockClear();
+      // A window of 1000 x 768 and a picture of 2000 x 700.
+      vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+      vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(768);
+      await show(
+        <ImageViewer
+          image={{ src: 'blob:x', alt: 'A map' }}
+          onClose={onClose}
+          focusHome={() => home}
+        />,
+      );
+      Object.defineProperties(img(), {
+        naturalWidth: { value: 2000 },
+        naturalHeight: { value: 700 },
+      });
+      await act(async () => void img().dispatchEvent(new Event('load')));
+    };
+    afterEach(() => void vi.restoreAllMocks());
+
+    it('hears its keys from the moment it opens', async () => {
+      await mount();
+      expect(scale()).toBeCloseTo(0.484);
+      await key('+');
+      expect(scale()).toBeCloseTo(0.726);
+      await key('1');
+      expect(scale()).toBe(1);
+      await key('ArrowLeft');
+      expect(x()).toBe(80);
+      await key('0');
+      expect(scale()).toBeCloseTo(0.484);
+    });
+    it('a zoom button that has nothing left to do keeps the focus', async () => {
+      await mount();
+      const out = button('Zoom out');
+      expect(out.getAttribute('aria-disabled')).toBe('true');
+      await key('+');
+      expect(out.getAttribute('aria-disabled')).toBeNull();
+      out.focus();
+      await act(async () => out.click());
+      expect(out.getAttribute('aria-disabled')).toBe('true');
+      expect(document.activeElement).toBe(out);
+      await key('+');
+      expect(scale()).toBeCloseTo(0.726);
+      const zoomIn = button('Zoom in');
+      zoomIn.focus();
+      for (let i = 0; i < 9; i++) await act(async () => zoomIn.click());
+      expect(zoomIn.getAttribute('aria-disabled')).toBe('true');
+      expect(document.activeElement).toBe(zoomIn);
+      expect(scale()).toBe(4);
+    });
+    it('the second click of the double-click that opened it does nothing', async () => {
+      await mount();
+      const mouse = (type: string, detail: number, clientX = 0) =>
+        act(
+          async () =>
+            void img().dispatchEvent(
+              new MouseEvent(type, { bubbles: true, cancelable: true, detail, clientX }),
+            ),
+        );
+      const outside = 5000;
+      await mouse('click', 2, outside);
+      await mouse('dblclick', 2);
+      expect(onClose).not.toHaveBeenCalled();
+      expect(scale()).toBeCloseTo(0.484);
+      // From the next click on they count.
+      await mouse('click', 1);
+      await mouse('click', 2);
+      await mouse('dblclick', 2);
+      expect(scale()).toBeGreaterThan(1);
+      await mouse('click', 1, outside);
+      expect(onClose).toHaveBeenCalledOnce();
+    });
   });
   it('says when the picture is broken', async () => {
     await show(<ImageViewer image={{ src: 'blob:x', alt: '' }} onClose={vi.fn()} />);

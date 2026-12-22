@@ -30,7 +30,9 @@ it.each([
     const at = resolveCharOffset(doc, h.locator.charOffset);
     at.setEnd(at.startContainer, at.startOffset + h.length);
     expect(foldQuery(at.toString())).toBe(foldQuery(query));
-    expect(h.excerpt.before + h.excerpt.match + h.excerpt.after).toContain(at.toString().replace(/\s+/g, ' '));
+    expect(h.excerpt.before + h.excerpt.match + h.excerpt.after).toContain(
+      at.toString().replace(/\s+/g, ' '),
+    );
   }
   book.destroy();
 });

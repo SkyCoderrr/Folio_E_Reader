@@ -334,7 +334,8 @@ export class SearchController {
     }
     let to: number;
     // Enter again while the list is on its way to the last target: go on from that one.
-    const current = this.#moving !== null && this.#moving >= 0 ? this.#moving : this.#state.activeIndex;
+    const current =
+      this.#moving !== null && this.#moving >= 0 ? this.#moving : this.#state.activeIndex;
     if (current >= 0) to = current + dir;
     else {
       const here = this.#options.position?.() ?? { sectionIndex: 0, charOffset: 0 };
