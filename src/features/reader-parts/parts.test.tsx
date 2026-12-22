@@ -8,7 +8,7 @@ import { outsideUrl, parseExternalUrl } from './externalUrl';
 import { FootnotePopover } from './FootnotePopover';
 import type { Footnote } from './footnotes';
 import { ImageViewer } from './ImageViewer';
-import { ReaderContextMenu } from './ReaderContextMenu';
+import { ReaderContextMenu, tooHigh } from './ReaderContextMenu';
 import { imageAt, type ReaderContext } from './readerContext';
 import { readerMenuItems } from './readerMenu';
 import { clampView, fitScale, zoomAt } from './zoomMath';
@@ -282,6 +282,10 @@ describe('reader context menu', () => {
     );
     await act(async () => button('Two').click());
     expect(log).toEqual(['close', 'two']);
+  });
+  it('slides over the point only where neither side has room for it', () => {
+    expect([10, 200, 390].map((y) => tooHigh(322, y, 400))).toEqual([false, true, false]);
+    expect([10, 450, 890].map((y) => tooHigh(322, y, 900))).toEqual([false, false, false]);
   });
   it('closes with Escape and on a press on the page', async () => {
     const onClose = vi.fn();

@@ -28,6 +28,7 @@ import { JumpPill } from './JumpPill';
 import { FailedStatus, OpeningStatus } from './ReaderStatus';
 import { SearchTab } from './SearchTab';
 import { ReferencePanel } from '../passages/ReferencePanel';
+import { ReferenceButton } from '../passages/ReferenceButton';
 import { useBookParts } from './useBookParts';
 import { useSlow } from './useSlow';
 import chromeStyles from './ReaderChrome.module.css';
@@ -273,6 +274,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   const actions = useMemo(
     () => (
       <>
+        {session && <ReferenceButton session={session} />}
         <IconButton
           label="Search in book"
           action="search.open"

@@ -153,7 +153,7 @@ const sameEstimates = (a: TimeLeft, b: TimeLeft) => a.chapter === b.chapter && a
 export class ReaderSession {
   readonly book: BookRecord;
   /** The passage kept beside the page. */
-  readonly reference = new ReferenceShelf();
+  readonly reference = new ReferenceShelf(() => this.openReference());
   #cb: ReaderSessionCallbacks;
   #openedData?: BookOpenResult;
   #host: HTMLElement;
@@ -960,6 +960,7 @@ export class ReaderSession {
   #setSidebar(patch: Partial<ReaderState['sidebar']>): void {
     const before = this.#state.sidebar;
     const sidebar = { ...before, ...patch };
+    if (sidebar.open) this.reference.setOpen(false); // one thing at a time over the text
     this.#set({ sidebar });
     // A search is for a single use too: it never opens by itself with the next book.
     if (!sidebar.open || sidebar.tab !== 'search') this.#rememberSidebar(sidebar.open);
@@ -1032,6 +1033,7 @@ export class ReaderSession {
 
   toggleAppearance = (byKey: boolean): void => {
     if (this.#state.appearance.open) return this.closeAppearance(byKey);
+    this.reference.setOpen(false);
     this.#set({ appearance: { open: true, byKey } });
     overlays.open({ id: APPEARANCE, kind: 'panel', close: () => this.closeAppearance(true) });
   };
@@ -1051,6 +1053,12 @@ export class ReaderSession {
     if (!this.#state.appearance.open) return closed;
     this.closeAppearance(false);
     return true;
+  };
+
+  /** The passage kept beside the page, where it has to lie over the text. */
+  openReference = (byKey = false): void => {
+    this.closePanelsOnPress();
+    this.reference.setOpen(true, byKey);
   };
 
   setPinned = (pinned: boolean): void => this.#set({ pinned });

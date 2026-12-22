@@ -67,7 +67,60 @@ it('does not guess between two places with the same words, and keeps the text', 
   const shelf = new ReferenceShelf();
   shelf.useSource(bookOf('<p>two</p>'));
   shelf.keep(passage('two'));
-  shelf.useSource(bookOf('<p>two</p>', '<p>two</p>'));
-  await vi.waitFor(() => expect(shelf.getState().item?.target).toBe('lost'));
+  shelf.useSource(bookOf('<p>one, two</p>', '<p>one, two</p>'));
+  await vi.waitFor(() => expect(shelf.getState().item?.target).toBe('unsure'));
   expect(shelf.getState().item?.text).toEqual({ kind: 'passage', paragraphs: ['two'] });
+});
+
+const TALK = '<p>他說：你先回去罷。悟空道：正是。</p><p>師父道：正是。</p>';
+/** The end of the first paragraph; the second ends with the same words. */
+const answer: Reference = {
+  ...passage('：正是。'),
+  target: textLocator({ sectionIndex: 0, charOffset: 12 }, 0.1),
+};
+const settled = async (shelf: ReferenceShelf) => {
+  await vi.waitFor(() => expect(shelf.getState().item?.target).not.toBe('looking'));
+  return shelf.getState().item!.target;
+};
+
+it('tells short words from the same ones next to them by the text around them', async () => {
+  const shelf = new ReferenceShelf();
+  shelf.useSource(bookOf(TALK));
+  shelf.keep(answer);
+  shelf.useSource(bookOf(TALK)); // prepared again, and nothing has changed
+  expect(await settled(shelf)).toMatchObject({ sectionIndex: 0, charOffset: 12 });
+  shelf.useSource(bookOf('<p>前言</p>', `<h2>第一回</h2>${TALK}`));
+  expect(await settled(shelf)).toMatchObject({ sectionIndex: 1, charOffset: 15 });
+  shelf.useSource(bookOf('<p>他說：你先回去罷。悟空道：正是。</p>', '<p>師父道：正是。</p>'));
+  expect(await settled(shelf)).toMatchObject({ sectionIndex: 0, charOffset: 12 });
+});
+
+it('finds it again after a text in which it could not be found', async () => {
+  const shelf = new ReferenceShelf();
+  shelf.useSource(bookOf(TALK));
+  shelf.keep(answer);
+  shelf.useSource(bookOf('<p>\ufffd\ufffd\ufffd</p>')); // the wrong encoding
+  expect(await settled(shelf)).toBe('lost');
+  shelf.useSource(bookOf(TALK));
+  expect(await settled(shelf)).toMatchObject({ sectionIndex: 0, charOffset: 12 });
+});
+
+it('finds a mark that cannot be searched for while its chapter is as it was', async () => {
+  const shelf = new ReferenceShelf();
+  shelf.useSource(bookOf('<p>He said nothing. *</p>'));
+  shelf.keep({ ...passage('*'), target: textLocator({ sectionIndex: 0, charOffset: 17 }, 0.1) });
+  shelf.useSource(bookOf('<p>He said nothing. *</p>'));
+  expect(await settled(shelf)).toMatchObject({ charOffset: 17 });
+  shelf.useSource(bookOf('<p>Well.</p>', '<p>He said nothing. *</p>'));
+  expect(await settled(shelf)).toBe('unsure');
+});
+
+it('says where a passage went when nothing of it is on the page', () => {
+  const show = vi.fn();
+  const shelf = new ReferenceShelf(show);
+  shelf.setInBar(true);
+  shelf.keep(passage('a'));
+  expect(toast).toHaveBeenCalledExactlyOnceWith('Kept as a reference', expect.anything());
+  toast.mock.calls[0]![1].action.onClick();
+  expect(show).toHaveBeenCalledOnce();
 });

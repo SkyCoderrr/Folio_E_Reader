@@ -2,6 +2,10 @@
  * The searchable text of one section document. The raw string is exactly the one
  * Locator.charOffset indexes (buildSectionText); block boundaries, line breaks and text that is not
  * part of the reading line (ruby annotations, hidden notes) are marked on the side.
+ *
+ * Known limit: the document is read without its stylesheets, so text that only a CSS rule hides
+ * (`.gone { display: none }`) is searched and listed as if it could be seen. `hidden` attributes are
+ * honoured. Guessing at the rules from here would be worse: leaving out text that is shown.
  */
 import {
   buildSectionText,
@@ -163,6 +167,22 @@ function readingText(
     out += hiddenBreaks(index.raw.slice(Math.max(from, r.start), Math.min(to, r.end)));
   }
   return out.replace(HIDDEN_CHARS, '').replace(/\s+/g, ' ');
+}
+
+export interface Surroundings {
+  before: string;
+  after: string;
+}
+const SURROUNDING_CHARS = 80;
+
+/** What is read on both sides of a raw offset, without white space: that depends on the lines. */
+export function surroundingsOf(index: SectionIndex, at: number): Surroundings {
+  const text = (from: number, to: number) => readingText(index, from, to).replace(/\s+/g, '');
+  const reach = SURROUNDING_CHARS * 3; // indents and readings of ruby are not counted
+  return {
+    before: text(Math.max(0, at - reach), at).slice(-SURROUNDING_CHARS),
+    after: text(at, at + reach).slice(0, SURROUNDING_CHARS),
+  };
 }
 
 /** First run that ends after `at`. */

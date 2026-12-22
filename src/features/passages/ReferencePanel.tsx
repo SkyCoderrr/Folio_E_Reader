@@ -15,13 +15,14 @@ import { fontStack } from '../../engine/style/compileStyle';
 import { useOverlay } from '../../state/overlayStore';
 import { useSettings } from '../../state/settingsStore';
 import { Button } from '../../ui/Button';
+import { useScrollEdges } from '../../ui/scrollEdges';
 import { NoteContent } from '../reader-parts/NoteContent';
 import { noteFontSize } from '../reader-parts/noteType';
 import type { ReaderSession } from '../reader/session/ReaderSession';
 import { useFocusReturn } from '../reader/useFocusReturn';
 import { bookPercent } from '../toc/bookPercent';
 import type { Reference } from './reference';
-import { CARD_EDGE_PX, cardWidth } from './sideRoom';
+import { CARD_EDGE_PX, sideRoom } from './sideRoom';
 import styles from './reference.module.css';
 
 interface Props {
@@ -57,25 +58,27 @@ function useSurface(host: RefObject<HTMLElement | null>) {
 
 /**
  * The passage kept beside the page: a card in the free margin, or, where the margin is too narrow,
- * a small tab at the edge that opens it over the text.
+ * a small tab at the edge that opens it over the text. Where the tab would lie on the text itself,
+ * the title bar has a button instead (ReferenceButton).
  */
 export function ReferencePanel({ session, host, pages, position, focusHome }: Props) {
-  const { id, item, open } = useSyncExternalStore(
+  const { id, item, open, byKey } = useSyncExternalStore(
     session.reference.subscribe,
     session.reference.getState,
   );
   const surface = useSurface(host);
   const layout = useSettings((s) => s.effectiveStyle.layout);
   const fontPx = useSettings((s) => s.effectiveStyle.font.size);
-  const width = cardWidth({
+  const room = sideRoom({
     width: surface.width,
     pages,
     pageGapPx: layout.pageGap,
     marginXPx: layout.marginX,
     maxLineWidthPx: layout.maxLineWidthEm ? layout.maxLineWidthEm * fontPx : null,
   });
-  const floating = item !== null && width === null && open;
-  const { setOpen } = session.reference;
+  const beside = room.for === 'card';
+  const floating = item !== null && !beside && open;
+  const { setOpen, setInBar } = session.reference;
   const fold = () => {
     setOpen(false);
     session.focusText();
@@ -83,23 +86,16 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
   useOverlay(useId(), 'panel', floating, fold);
   // There is room now: the card is there without being opened, and stays closed when it goes again.
   useEffect(() => {
-    if (width !== null) setOpen(false);
-  }, [width, setOpen]);
-  const [byKey, setByKey] = useState(false);
+    if (beside && open) setOpen(false);
+  }, [beside, open, setOpen]);
+  const inBar = surface.width > 0 && room.for === 'nothing';
+  useEffect(() => setInBar(inBar), [inBar, setInBar]);
 
   if (!item || !surface.width) return null;
-  const right = surface.right + CARD_EDGE_PX;
-  if (width === null && !open)
-    return (
-      <Tab
-        right={surface.right}
-        focusHome={focusHome}
-        onOpen={(key) => {
-          setByKey(key);
-          setOpen(true);
-        }}
-      />
-    );
+  if (!beside && !open)
+    return room.for === 'tab' ? (
+      <Tab right={surface.right} focusHome={focusHome} onOpen={session.openReference} />
+    ) : null;
   return (
     <Card
       key={id}
@@ -108,7 +104,14 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
       position={position}
       floating={floating}
       takesFocus={floating && byKey}
-      style={{ right, width: width ?? Math.min(360, surface.width - 2 * CARD_EDGE_PX) }}
+      style={
+        beside
+          ? { right: surface.right + room.right, width: room.width }
+          : {
+              right: surface.right + CARD_EDGE_PX,
+              width: Math.min(360, surface.width - 2 * CARD_EDGE_PX),
+            }
+      }
       onFold={fold}
       focusHome={focusHome}
     />
@@ -148,6 +151,16 @@ function Tab({
 
 const LINE_PX = 40;
 
+/**
+ * How far to scroll so that a line at `top` can be read, about in the middle, with no line cut at
+ * the upper edge. `height` is that of its letters, which stand in the middle of the line.
+ */
+export function openingScroll(at: { top: number; height: number; view: number; line: number }) {
+  const start = at.top + at.height / 2 - at.line / 2;
+  if (!(at.line > 0) || start + at.line <= at.view) return 0;
+  return Math.round(start - Math.floor(at.view / 2 / at.line) * at.line);
+}
+
 function Card({
   session,
   item,
@@ -169,15 +182,21 @@ function Card({
 }) {
   const card = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
+  const bodyRef = useScrollEdges(body);
   const reading = useSettings((s) => s.effectiveStyle);
   useFocusReturn(card, focusHome);
-  // A mention deep in a long paragraph: that line is what was kept, so the card opens at it.
+  // A mention deep in a long paragraph: that line is what was kept, so the card opens at it, with
+  // whole lines before it.
   useLayoutEffect(() => {
     const el = body.current;
-    const mark = el?.querySelector('mark');
+    const mark = el?.querySelector('mark')?.getClientRects()[0];
     if (!el || !mark) return;
-    const below = mark.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
-    if (below > el.clientHeight) el.scrollTop = below - el.clientHeight / 2;
+    el.scrollTop = openingScroll({
+      top: mark.top - el.getBoundingClientRect().top,
+      height: mark.height,
+      view: el.clientHeight,
+      line: parseFloat(getComputedStyle(el).lineHeight),
+    });
   }, []);
   useLayoutEffect(() => {
     if (takesFocus) body.current?.focus();
@@ -239,7 +258,7 @@ function Card({
         {progress !== null && <span>{bookPercent(progress)}</span>}
       </p>
       <div
-        ref={body}
+        ref={bodyRef}
         className={styles.body}
         role="group"
         aria-label={name || 'Reference'}
@@ -269,6 +288,8 @@ function Card({
           <span>On this page</span>
         ) : target === 'lost' ? (
           <span>Not found in the text as it is now</span>
+        ) : target === 'unsure' ? (
+          <span>Its place can no longer be told for certain</span>
         ) : (
           <Button
             variant="ghost"

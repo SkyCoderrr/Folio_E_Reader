@@ -4,7 +4,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ReaderSession } from '../reader/session/ReaderSession';
 import { ReferenceShelf, textLocator } from './reference';
-import { ReferencePanel } from './ReferencePanel';
+import { ReferenceButton } from './ReferenceButton';
+import { openingScroll, ReferencePanel } from './ReferencePanel';
+import { useSettings } from '../../state/settingsStore';
 
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { dismiss: vi.fn() }) }));
 
@@ -35,19 +37,23 @@ function show(width: number) {
   const session = {
     reference: shelf,
     goToPassage,
+    openReference: (byKey?: boolean) => shelf.setOpen(true, byKey),
     focusText,
     showsPassage: () => onPage,
     placeOf: () => ({ chapter: null, progress: null }),
   } as unknown as ReaderSession;
   act(() =>
     root.render(
-      <ReferencePanel
-        session={session}
-        host={{ current: host }}
-        pages={1}
-        position={null}
-        focusHome={() => host}
-      />,
+      <>
+        <ReferenceButton session={session} />
+        <ReferencePanel
+          session={session}
+          host={{ current: host }}
+          pages={1}
+          position={null}
+          focusHome={() => host}
+        />
+      </>,
     ),
   );
 }
@@ -114,4 +120,49 @@ it('waits behind a tab where there is no room, and folds away after going there'
   act(() => button('Go to passage')!.click());
   expect(goToPassage).toHaveBeenCalledOnce();
   expect(aside().textContent).toBe('Reference');
+});
+
+it('never lies on the text by itself: without a margin the title bar has the button', () => {
+  const { effectiveStyle } = useSettings.getState();
+  const layout = { ...effectiveStyle.layout, marginX: 12 };
+  useSettings.setState({ effectiveStyle: { ...effectiveStyle, layout } });
+  try {
+    show(480);
+    expect(button('Reference')).toBeUndefined();
+    keep();
+    expect(document.querySelector('aside')).toBeNull();
+    act(() => button('Reference')!.click());
+    expect(aside().dataset.floating).toBe('true');
+    expect(document.activeElement).toBe(aside().querySelector('[role=group]'));
+    act(() => button('Reference')!.click());
+    expect(document.querySelector('aside')).toBeNull();
+  } finally {
+    useSettings.setState({ effectiveStyle });
+  }
+});
+
+it('says so when its place cannot be told from others', () => {
+  show(1920);
+  act(() =>
+    shelf.keep({
+      text: { kind: 'passage', paragraphs: ['Yes.'] },
+      chapter: null,
+      progress: null,
+      target: 'unsure',
+    }),
+  );
+  expect(aside().textContent).toContain('Its place can no longer be told for certain');
+  expect(button('Go to passage')).toBeUndefined();
+});
+
+it('opens at a line deep in a paragraph with no line cut at the upper edge', () => {
+  const line = { height: 19, view: 300, line: 25 };
+  /** Line `n`, under 4 px of padding, its letters in the middle of it. */
+  const at = (n: number) => openingScroll({ ...line, top: 4 + n * 25 + 3 });
+  expect(at(5)).toBe(0);
+  for (const n of [12, 13, 30, 77]) {
+    expect((at(n) - 4) % 25).toBe(0);
+    expect(4 + n * 25 - at(n)).toBe(150);
+  }
+  expect(openingScroll({ ...line, top: 400, line: NaN })).toBe(0);
 });

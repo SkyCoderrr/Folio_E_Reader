@@ -6,8 +6,9 @@ import { toast } from 'sonner';
 import type { Locator } from '@contract/types';
 import type { BookSource } from '../../engine/book/BookSource';
 import type { GoToTarget } from '../../engine/renderers/Renderer';
-import { BookSearcher, type Excerpt, type SearchMatch } from '../../engine/search';
+import type { Excerpt } from '../../engine/search';
 import type { NoteNode } from '../reader-parts/footnotes';
+import { relocate, remember, type Remembered } from './relocate';
 
 export interface Reference {
   /** "Note 3"; a passage is named by its place. */
@@ -20,8 +21,11 @@ export interface Reference {
   /** null while they are not known. */
   chapter: string | null;
   progress: number | null;
-  /** 'looking': the text was divided anew, and the passage is being looked for in it. */
-  target: GoToTarget | 'looking' | 'lost';
+  /**
+   * The text was divided anew: the passage is being looked for in it ('looking'), its words are not
+   * there ('lost'), or they are in several places that look the same ('unsure').
+   */
+  target: GoToTarget | 'looking' | 'lost' | 'unsure';
   /** The words at its place, to find it again (Passage.probe). Without them the place cannot move. */
   probe?: string;
 }
@@ -32,6 +36,10 @@ export interface ReferenceState {
   item: Reference | null;
   /** Where there is no room beside the page: whether it lies open over the text. */
   open: boolean;
+  /** It was opened from the keyboard: the card takes the focus. */
+  byKey: boolean;
+  /** No room beside the page, not even for a tab: the title bar has the button for it. */
+  inBar: boolean;
 }
 
 /** A place as the renderers take it: the offset in this very file is exact, the snippet unneeded. */
@@ -48,14 +56,24 @@ export const textLocator = (
 });
 
 const TOAST = 'reference';
+const isPlace = (target: Reference['target']): target is Locator =>
+  typeof target === 'object' && 'charOffset' in target;
 
 export class ReferenceShelf {
-  #state: ReferenceState = { id: 0, item: null, open: false };
+  #state: ReferenceState = { id: 0, item: null, open: false, byKey: false, inBar: false };
   readonly #listeners = new Set<() => void>();
   #source: BookSource | null = null;
   /** The text each passage was last placed in. */
   readonly #placedIn = new WeakMap<Reference, BookSource>();
+  /** What tells its place from others with the same words. Only a TXT is ever divided anew. */
+  readonly #remembered = new WeakMap<Reference, Promise<Remembered | null>>();
+  readonly #show: () => void;
   #abort: AbortController | null = null;
+
+  /** `show`: opens it over the text, and closes what lies there. */
+  constructor(show?: () => void) {
+    this.#show = show ?? (() => this.setOpen(true));
+  }
 
   getState = (): ReferenceState => this.#state;
   subscribe = (fn: () => void): (() => void) => {
@@ -65,20 +83,30 @@ export class ReferenceShelf {
 
   keep = (item: Reference): void => {
     const before = this.#state.item;
-    if (this.#source) this.#placedIn.set(item, this.#source);
+    if (this.#source) {
+      this.#placedIn.set(item, this.#source);
+      if (this.#source.format === 'txt' && item.probe && isPlace(item.target))
+        this.#remembered.set(item, remember(this.#source, item.target));
+    }
     this.#put(item);
     if (before && JSON.stringify(before.text) !== JSON.stringify(item.text))
       toast('Reference replaced', {
         id: TOAST,
         action: { label: 'Undo', onClick: () => this.#put(before) },
       });
+    else if (this.#state.inBar)
+      // Nothing of it is on the page: say where it went.
+      toast('Kept as a reference', { id: TOAST, action: { label: 'Show', onClick: this.#show } });
   };
   close = (): void => {
     toast.dismiss(TOAST); // its Undo would bring back something else than what was closed
     this.#put(null);
   };
-  setOpen = (open: boolean): void => {
-    if (open !== this.#state.open) this.#set({ open });
+  setOpen = (open: boolean, byKey = false): void => {
+    if (open !== this.#state.open) this.#set({ open, byKey });
+  };
+  setInBar = (inBar: boolean): void => {
+    if (inBar !== this.#state.inBar) this.#set({ inBar });
   };
 
   /** Another text (a TXT divided anew): a place in the old one means nothing in it. */
@@ -106,29 +134,26 @@ export class ReferenceShelf {
     if (!source || !item.probe || this.#placedIn.get(item) === source) return;
     this.#abort?.abort();
     const { signal } = (this.#abort = new AbortController());
-    const settle = (patch: Partial<Reference>) => {
+    const settle = (patch: Partial<Reference>, remembered = this.#remembered.get(item)) => {
       if (signal.aborted) return;
       const moved = { ...item, ...patch };
       if (moved.target !== 'looking') this.#placedIn.set(moved, source);
+      if (remembered) this.#remembered.set(moved, remembered);
       this.#set({ item: moved });
     };
     settle({ target: 'looking', chapter: null, progress: null });
     try {
-      const searcher = new BookSearcher(source);
-      const found: SearchMatch[] = [];
-      for await (const batch of searcher.search(item.probe, { signal })) {
-        found.push(...batch.matches);
-        if (found.length > 1) break; // the same words twice: which one it was cannot be told
-      }
-      const [hit] = found.length === 1 ? await searcher.describe(found, signal) : [];
+      const old = (await this.#remembered.get(item)) ?? null;
+      const found = await relocate(source, item.probe, old, signal);
+      if (typeof found === 'string') return settle({ target: found });
+      const { locator, chapter } = found.hit;
       settle(
-        hit
-          ? { target: hit.locator, chapter: hit.chapter, progress: hit.locator.progress }
-          : { target: 'lost' },
+        { target: locator, chapter, progress: locator.progress },
+        Promise.resolve(found.remembered),
       );
     } catch (error) {
       console.warn('[reader] reference', error);
-      settle({ target: 'lost' });
+      settle({ target: 'unsure' }); // its section cannot be read
     }
   }
 

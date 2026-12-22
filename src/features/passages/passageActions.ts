@@ -79,7 +79,7 @@ export function hitActions(session: ReaderSession) {
         chapter: hit.chapter,
         progress: hit.locator.progress,
         target: hit.locator,
-        probe: (p.match + p.after.replace(/…$/, '')).slice(0, 80),
+        probe: Array.from(p.match + p.after.replace(/…$/, '')).slice(0, 80).join(''),
       });
     },
   };

@@ -191,10 +191,14 @@
   padding: 0;
   border: 0;
   border-radius: var(--radius-sm);
-  background: var(--surface-1);
+  background: none;
   color: var(--text-2);
   cursor: default;
   opacity: 0;
+}
+/* It has its own room at the end of every row: the excerpt never runs under it. */
+.row:has(> .keep) .hit {
+  padding-inline-end: calc(var(--icon-button-dense) + 2 * var(--space-1));
 }
 .row:focus-within .keep {
   opacity: 1;
@@ -249,7 +253,7 @@
     opacity: 1;
   }
   .keep:hover {
-    background: var(--surface-2);
+    background: var(--active-tint);
     color: var(--text-1);
   }
   .hit:hover:not([aria-current='true']) {
