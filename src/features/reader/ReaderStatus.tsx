@@ -1,10 +1,20 @@
+import { useRef } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { Button } from '../../ui/Button';
+import { useFocusReturn } from './useFocusReturn';
 import styles from './ReaderStatus.module.css';
 
-export function OpeningStatus({ title, onBack }: { title: string; onBack: () => void }) {
+interface OpeningProps {
+  title: string;
+  onBack: () => void;
+  focusHome: () => HTMLElement | null;
+}
+
+export function OpeningStatus({ title, onBack, focusHome }: OpeningProps) {
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusReturn(ref, focusHome); // the text has arrived while Cancel had the focus
   return (
-    <div className={`${styles.center} ${styles.page}`}>
+    <div ref={ref} className={`${styles.center} ${styles.page}`}>
       <div className={styles.opening} role="status">
         <LoaderCircle className={styles.spinner} size={24} strokeWidth={1.5} aria-hidden />
         <p className={styles.line}>Opening {title}…</p>

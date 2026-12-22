@@ -88,16 +88,25 @@ export function captureAnchor(slots: FlowSlots, style: CompiledStyle): Anchor {
   let range = firstVisibleRange(f.doc, text, docY, lh);
   let y = rangeTop(range);
   // The first text is well below the top: a picture there is what the reader is looking at. At the
-  // start of the section even a small ornament before the text is.
+  // start of the section even a small ornament before the text is. Otherwise what starts closest to
+  // the top is: going by the last bit of a tall picture would put the reader back to its beginning.
   const atStart = st <= top;
   if (y === null || y > docY + 1.5 * lh || atStart) {
     const textY = y ?? Infinity;
     const first = range;
-    const picture = mediaOf(f.doc).find((el) => {
-      if (atStart && sideOf(first, el) < 0) return true;
+    let away = textY - docY;
+    let picture: Element | null = null;
+    for (const el of mediaOf(f.doc)) {
+      if (atStart && sideOf(first, el) < 0) {
+        picture = el;
+        break;
+      }
       const r = el.getBoundingClientRect();
-      return r.bottom > docY + 0.5 * lh && r.top < textY;
-    });
+      const d = Math.abs(r.top - docY);
+      if (r.bottom <= docY + 0.5 * lh || r.top >= textY || d >= away) continue;
+      picture = el;
+      away = d;
+    }
     if (picture) {
       range = rangeBefore(picture);
       y = picture.getBoundingClientRect().top;
@@ -277,9 +286,13 @@ export function locatorAttempts(
       ];
     },
   ];
-  // No text evidence (no cfi, snippet or offset: the section was not mounted when it was taken):
-  // the book position is all it says.
-  if (!loc.cfi && !loc.snippet && loc.charOffset === 0) attempts.unshift(attempts.pop()!);
+  // No text evidence (no cfi, snippet or offset: a fraction of the book, or a section that was not
+  // mounted or could not be displayed): the book position says how far into its section it is. Only
+  // there: a chapter that cannot be displayed measures as empty, so its progress names a neighbour.
+  if (!loc.cfi && !loc.snippet && loc.charOffset === 0) {
+    const { index } = locateProgress(progressWeights(sizes, bridge), loc.progress);
+    if (index === loc.sectionIndex) attempts.unshift(attempts.pop()!);
+  }
   if (global)
     attempts.unshift(() => [global.sectionIndex, offsetPlacement(global.charOffset, loc.snippet)]);
   return attempts;

@@ -121,6 +121,28 @@ describe.each([
   });
 });
 
+it('neighbours loaded at the same time share one stylesheet, which lasts as long as either is open', async () => {
+  const book = await open(await fixture('pride-and-prejudice.epub'));
+  const cssOf = async (url: string) => (await blobs.get(url)!.text()).match(/blob:[^"]+/g)!;
+  const [a, b] = book.sections.slice(5, 7);
+  const urls = await Promise.all([a!.load(), b!.load()]);
+  const [first, second] = await Promise.all(urls.map(cssOf));
+  expect(second!.filter((url) => first!.includes(url))).not.toEqual([]);
+  a!.unload();
+  expect(second!.filter((url) => !blobs.has(url))).toEqual([]);
+  b!.unload();
+  expect(blobs.size).toBe(0);
+});
+
+it('a section asked for again just before its last user lets go stays loaded', async () => {
+  const book = await open(await fixture('alice.epub'));
+  const section = book.sections[3]!;
+  await section.load();
+  const again = section.load();
+  section.unload();
+  expect(blobs.has(await again)).toBe(true);
+});
+
 it('accepts a Blob and a fetched asset URL', async () => {
   const file = await fixture('alice.epub');
   const blob = new NodeBlob([await file.arrayBuffer()]) as unknown as Blob;

@@ -38,7 +38,7 @@ export function positionAt(weights: readonly number[], progress: number): TocPos
 
 /**
  * A fraction of the book as a jump target. It carries no text evidence, so the renderer goes by its
- * progress (locatorAttempts); 1 is the end of the book.
+ * progress within the section that holds it (locatorAttempts); 1 is the end of the book.
  */
 export function locatorAt(weights: readonly number[], progress: number): Locator {
   return {

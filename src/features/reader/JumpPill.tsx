@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { Undo2, X } from 'lucide-react';
 import { useShortcut } from '../../ui/useShortcut';
 import { bookPercent } from '../toc/bookPercent';
@@ -11,15 +11,30 @@ interface Props {
   onBack: () => void;
   onDismiss: () => void;
   focusHome: () => HTMLElement | null;
+  /** Small enough for the bottom margin of a page (paged flow). */
+  compact?: boolean;
+  /** There is no margin to stand in: it goes by itself, unless the pointer or the focus is on it. */
+  brief?: boolean;
 }
 
+/** How long a pill that covers text stays. Alt+Left and the More menu lead back after that. */
+const BRIEF_MS = 6000;
+
 /** After a jump: the way back to the page the reader left. It goes once they have read on. */
-export function JumpPill({ to, onBack, onDismiss, focusHome }: Props) {
+export function JumpPill({ to, onBack, onDismiss, focusHome, compact = false, brief = false }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const shortcut = useShortcut('history.back');
   useFocusReturn(ref, focusHome);
+  useEffect(() => {
+    if (!brief) return;
+    const timer = setInterval(() => {
+      const el = ref.current;
+      if (el && !el.matches(':hover') && !el.contains(document.activeElement)) onDismiss();
+    }, BRIEF_MS);
+    return () => clearInterval(timer);
+  }, [brief, to, onDismiss]);
   return (
-    <div ref={ref} className={styles.pill} role="group" aria-label="Return to where you were">
+    <div ref={ref} className={styles.pill} data-compact={compact || undefined} role="group" aria-label="Return to where you were">
       <button
         type="button"
         className={styles.back}

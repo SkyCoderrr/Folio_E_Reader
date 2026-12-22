@@ -9,6 +9,7 @@ import { BookmarkMark } from '../toc/BookmarkMark';
 import { AppearancePanel } from '../appearance/AppearancePanel';
 import { TocSidebar } from '../toc/TocSidebar';
 import { bookPercent } from '../toc/bookPercent';
+import { chooseRenderer } from '../../engine/renderers/createRenderer';
 import { sidebarModeFor } from '../toc/sidebarMode';
 import { panelModeFor } from '../appearance/panelMode';
 import { IconButton } from '../../ui/IconButton';
@@ -54,6 +55,8 @@ const noSubscribe = () => () => undefined;
 const NO_TICKS: readonly number[] = [];
 /** Chapter marks closer together than this blur into one another. */
 const TICK_ROOM_PX = 8;
+/** What the way back needs of a page's bottom margin (.marginDock). */
+const MARGIN_PILL_PX = 28;
 
 /**
  * One ReaderSession per mounted book (created in the effect, so StrictMode's remount gets a fresh
@@ -108,6 +111,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   const cursorDelay = useSettings((s) => s.settings.cursor.autoHideDelayMs);
   const flowSetting = useSettings((s) => s.settings.reader.flow);
   const pagesSetting = useSettings((s) => s.settings.reader.pagesPerView);
+  const marginY = useSettings((s) => s.effectiveStyle.layout.marginY);
   const colors = useSettings((s) => s.effectiveStyle.colors);
   const theme = useMemo(
     () => ({ background: colors.background, text: colors.text, accent: colors.accent }),
@@ -271,6 +275,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
           action="search.open"
           disabled={!ready}
           aria-pressed={searchOpen}
+          data-in-more=""
           onClick={() => session?.toggleSearch()}
         >
           <Search size={20} strokeWidth={1.5} aria-hidden />
@@ -289,7 +294,12 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
             className={bookmarked ? chromeStyles.bookmarked : undefined}
           />
         </IconButton>
-        <IconButton label="Appearance" action="appearance.toggle" onClick={() => session?.toggleAppearance(false)}>
+        <IconButton
+          label="Appearance"
+          action="appearance.toggle"
+          data-in-more=""
+          onClick={() => session?.toggleAppearance(false)}
+        >
           <ALargeSmall size={20} strokeWidth={1.5} aria-hidden />
         </IconButton>
       </>
@@ -335,6 +345,17 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   const readout = !state ? null : footerReadout(footerProgress, state.ordinal, position?.progress)
     ?? (state.measuring && footerProgress !== 'off' ? 'Preparing chapters…' : null);
   const sidebarMode = sidebarModeFor(winW, searchOpen && !appearanceOpen);
+  const turning = chooseRenderer({ flow: flowSetting, pagesPerView: pagesSetting === 2 ? 2 : 1 }) !== 'flow';
+  const jumpPill = session && state?.history.offer && state.history.back !== null && (
+    <JumpPill
+      to={state.history.back}
+      onBack={() => session.stepHistory('back')}
+      onDismiss={session.dismissBackOffer}
+      focusHome={focusHome}
+      compact={turning}
+      brief={turning && marginY < MARGIN_PILL_PX}
+    />
+  );
   const mountShift = shiftStyle(winW, sidebarOpen && sidebarMode === 'push', appearanceOpen);
   return (
     <ReaderChrome
@@ -370,14 +391,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
         </div>}
       {session && state && ready && (
         <div className={chromeStyles.dock} style={mountShift}>
-          {state.history.offer && state.history.back !== null && (
-            <JumpPill
-              to={state.history.back}
-              onBack={() => session.stepHistory('back')}
-              onDismiss={session.dismissBackOffer}
-              focusHome={focusHome}
-            />
-          )}
+          {!turning && jumpPill}
           {state.auto.visible && (
             <AutoScrollPill
               paused={state.auto.state === 'paused'}
@@ -389,6 +403,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
           )}
         </div>
       )}
+      {ready && turning && jumpPill && <div className={chromeStyles.marginDock}>{jumpPill}</div>}
       {session && state && (
         <TocSidebar
           open={sidebarOpen}
@@ -436,7 +451,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
           onLibrary={session.back}
         />
       )}
-      {opening && <OpeningStatus title={bookTitle} onBack={() => session?.back()} />}
+      {opening && <OpeningStatus title={bookTitle} onBack={() => session?.back()} focusHome={focusHome} />}
       {failed && (
         <FailedStatus
           message={failed.message}

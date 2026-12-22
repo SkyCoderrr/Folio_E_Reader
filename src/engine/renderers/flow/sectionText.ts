@@ -144,8 +144,34 @@ function firstRectTop(list: DOMRectList): number | null {
   return null;
 }
 
+/**
+ * Box of the character at `k`; null when it has none (collapsed space, hidden text). Where a line is
+ * broken inside a word, the character after the break also has the box of the hyphen, at the end of
+ * the line before: its own box is the last one.
+ */
+export function charBox(node: Text, k: number): DOMRect | null {
+  if (k < 0 || k >= node.data.length) return null;
+  const r = node.ownerDocument.createRange();
+  r.setStart(node, k);
+  r.setEnd(node, k + 1);
+  const boxes = Array.from(r.getClientRects()).filter((b) => b.height > 0);
+  return boxes.findLast((b) => b.width > 0) ?? boxes[0] ?? null;
+}
+
+/**
+ * Box of the character a position (a collapsed range in text) stands before. The empty range itself
+ * will not do: between two lines without a space (Chinese, a hyphenated word) it is at the end of
+ * the first one too, which may be on the page before.
+ */
+export function positionBox(range: Range): DOMRect | null {
+  const node = range.startContainer;
+  return range.collapsed && node.nodeType === TEXT_NODE ? charBox(node as Text, range.startOffset) : null;
+}
+
 /** Top (document px) of the line a range or node starts on; null when it has no box. */
 export function rangeTop(range: Range): number | null {
+  const box = positionBox(range);
+  if (box) return box.top;
   const direct = firstRectTop(range.getClientRects());
   if (direct !== null) return direct;
   const c = range.startContainer;
@@ -215,16 +241,10 @@ export function firstVisibleRange(doc: Document, t: SectionText, topY: number, l
 
 /** Chromium puts a caret taken from the space above a line after its first letter: step back to it. */
 function lineStart(node: Text, offset: number): number {
-  const r = node.ownerDocument.createRange();
-  const box = (k: number): DOMRect | undefined => {
-    r.setStart(node, k);
-    r.setEnd(node, k + 1);
-    return r.getClientRects()[0];
-  };
   let o = Math.min(offset, node.data.length);
   for (let i = 0; i < 3 && o > 0; i++) {
-    const prev = box(o - 1);
-    const here = o < node.data.length ? box(o) : prev;
+    const prev = charBox(node, o - 1);
+    const here = o < node.data.length ? charBox(node, o) : prev;
     if (!prev || !here || prev.bottom <= here.top || prev.left > here.left) break;
     o--;
   }
@@ -247,13 +267,8 @@ function bisectFirstVisible(doc: Document, t: SectionText, y: number): Range {
   }
   if (lo >= inked.length) return rangeAtOffset(doc, t, t.total);
   const node = t.nodes[inked[lo]!]!;
-  const charBottom = (k: number): number => {
-    r.setStart(node, k);
-    r.setEnd(node, k + 1);
-    const rects = r.getClientRects();
-    for (let i = 0; i < rects.length; i++) if (rects[i]!.height > 0) return rects[i]!.bottom;
-    return -Infinity; // collapsed whitespace: treat as not yet visible
-  };
+  // Collapsed whitespace has no box: treat it as not yet visible.
+  const charBottom = (k: number): number => charBox(node, k)?.bottom ?? -Infinity;
   let a = 0;
   let b = node.data.length - 1;
   while (a < b) {

@@ -1223,6 +1223,17 @@ describe('a section that cannot be shown is a page, not a wall (renderer-paged-1
     expect(r.getLocator()).toMatchObject({ sectionIndex: 2, charOffset: 700 });
   });
 
+  it.each([1, 2] as const)('%i page(s): a place in it with nothing to go by but its section survives a remount', async (pages) => {
+    // As measured (it is empty) and as read from the file sizes: either way 0.4 is another section.
+    const measured = state.docs.map((d, i) => (i === 2 ? 0 : d.body.textContent!.length));
+    for (const chars of [measured, null]) {
+      const at: Locator = { sectionIndex: 2, cfi: null, charOffset: 0, globalCharOffset: null, progress: 0.4, snippet: '' };
+      const { r } = await mount(pages, at, style(), 0, { locatorBridge: { sectionChars: () => chars } });
+      expect(pos(r)).toEqual({ index: 2, column: 0 });
+      expect(r.getLocator()).toEqual(at);
+    }
+  });
+
   it.each([1, 2] as const)('%i page(s): while "Try again" is loading, page keys read on, and it does not pull the reader back', async (pages) => {
     const { r } = await mount(pages);
     await r.goToSectionEdge(2, 'start');

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
+import type { Locator } from '@contract/types';
 import type { CompiledStyle } from '../../style/types';
 import { captureAnchor, hrefPlacement, locatorAttempts, locatorOf, offsetPlacement, type LocatorBridge } from './flowAnchor';
 import type { FlowSlots } from './flowSlots';
@@ -37,6 +38,22 @@ it('without a live range the offset is estimated in chars and restored by positi
   // No text evidence at all: the first restore attempt is the book position, not section 2's start.
   const [first] = locatorAttempts(unknown, sizes, bridge(false));
   expect(first!()![0]).toBe(2);
+});
+
+it('a chapter that could not be displayed is found again, not the one whose progress it shares', () => {
+  const goesTo = (...[loc, b]: [Locator, LocatorBridge]) => locatorAttempts(loc, sizes, b).map((a) => a()).find((a) => a)!;
+  // Measured, it is empty: its place in the book is also the start of the next chapter.
+  const empty: LocatorBridge = { sectionChars: () => [10, 0, 80] };
+  const failed = locatorOf(slots, { index: 1, range: null, viewportY: 0, fraction: 0 }, sizes, empty, false);
+  expect(failed).toMatchObject({ sectionIndex: 1, charOffset: 0, cfi: null, snippet: '' });
+  // Switching the layout, and opening the book again before it has been measured (file sizes).
+  for (const b of [empty, bridge(false)]) expect(goesTo(failed, b)[0]).toBe(1);
+  // A fraction of the book names the section that holds it, and how far into it.
+  const f = { doc, text: () => buildSectionText(doc) } as unknown as SectionFrame;
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList; // jsdom has no layout
+  const half = { ...failed, sectionIndex: 2, progress: 0.5 };
+  const [index, place] = goesTo(half, empty);
+  expect([index, place(f, 0)!.range!.startOffset]).toEqual([2, 4]);
 });
 
 describe('where a target is placed', () => {
@@ -123,5 +140,16 @@ describe('where a target is placed', () => {
     const bridgeTo: LocatorBridge = { parseCfi: () => ({ sectionIndex: 0, toRange: () => a.range }) };
     const saved = { ...locatorOf(view, a, [1], undefined, false), cfi: 'x' };
     expect(locatorAttempts(saved, [1], bridgeTo)[0]!()![1](frame, to)!.y).toBe(1840);
+  });
+  it('what is left of a picture at the top is not: the text below it is, or the next picture', () => {
+    const { d, text, frame } = layout(html, tops);
+    const at = (scrollTop: number) => captureAnchor({
+      layout: { count: 1, indexAt: () => 0, contentTop: () => 0, contentHeight: () => 2000 },
+      scroller: { scrollTop },
+      frameAt: () => frame,
+    } as unknown as FlowSlots, { lineHeightPx: 35 } as CompiledStyle).range!;
+    expect(at(1480).startContainer).toBe(text.nodes[2]); // 60 px of the second picture, then text
+    expect(mediaAt(at(800))).toBe(d.getElementById('i2')); // 40 px of the first, then the second
+    expect(mediaAt(at(1100))).toBe(d.getElementById('i2')); // most of the second
   });
 });

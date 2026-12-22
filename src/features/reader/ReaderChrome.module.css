@@ -139,6 +139,28 @@
 .dock > * {
   pointer-events: auto;
 }
+/* A page that is turned cannot be scrolled out from under anything, so there the way back stands in
+   the bottom margin, on the line of the footer's text; the footer comes up around it. */
+.marginDock {
+  position: absolute;
+  inset: auto 0 var(--space-1);
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+.marginDock > * {
+  pointer-events: auto;
+}
+.frame:has(.marginDock) [data-slot='chapter'] {
+  max-width: calc(50% - 88px);
+  margin-inline-end: auto; /* the numbers stay at the right */
+}
+@media (max-width: 900px) {
+  .frame:has(.marginDock) [data-slot='time-left'] > span {
+    display: none;
+  }
+}
 /* The chapter preview of the progress bar takes this room while the reader looks around. */
 .frame:has([role='slider'][data-previewing]) .dock {
   visibility: hidden;
@@ -244,6 +266,12 @@
   .titleBook {
     max-width: none;
     flex: 0 1 auto;
+  }
+}
+/* Less still: what the More menu offers as well makes way for the title. */
+@media (max-width: 560px) {
+  .frame [data-in-more] {
+    display: none;
   }
 }
 

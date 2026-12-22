@@ -41,6 +41,16 @@
   border-radius: 0 999px 999px 0;
   color: var(--text-2);
 }
+/* In the bottom margin of a page: MARGIN_PILL_PX in ReaderView is its height with the room below. */
+.pill[data-compact] {
+  height: 24px;
+  box-shadow: none;
+  font-size: var(--fs-caption);
+  line-height: var(--lh-caption);
+}
+.pill[data-compact] .dismiss {
+  width: 24px;
+}
 @media (hover: hover) and (pointer: fine) {
   .back:hover,
   .dismiss:hover {
