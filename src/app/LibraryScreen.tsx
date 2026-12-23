@@ -7,11 +7,13 @@ import { errorCopy } from '../ipc/errorCopy';
 import { ImportReportDialog } from '../features/library/ImportReportDialog';
 import { LibraryView } from '../features/library/LibraryView';
 import { isFinished } from '../features/library/libraryModel';
+import { useSlowOpening } from '../features/library/useSlowOpening';
 import { OpenProblemDialog } from '../features/library/OpenProblemDialog';
 import { RemoveBooksDialog } from '../features/library/RemoveBooksDialog';
 import { noteEditor } from '../features/notes/noteEditor';
 import { TxtSettingsDialogs, type TxtSettingsTarget } from '../features/txt/TxtSettingsDialogs';
 import { useLibrary } from '../state/libraryStore';
+import { openBook, openScreen, openSettings } from '../state/navigation';
 import { useSettings } from '../state/settingsStore';
 import { statsRange, timeLeftByBook } from './statsModel';
 
@@ -31,22 +33,17 @@ const remove = (ids: string[]) =>
       noteEditor.forget(ids.filter((id) => !kept.has(id)));
     })
     .catch(report);
-const open = (id: string) => void useLibrary.getState().open(id);
+const open = (id: string) => void openBook(id);
+const openStats = () => openScreen({ kind: 'stats' });
+const openNotes = (bookId: string | null) => openScreen({ kind: 'notes', bookId });
 const setFinished = (ids: string[], finished: boolean) =>
   void useLibrary.getState().setFinished(ids, finished).catch(report);
 
 /** The library view on the library store. */
-export function LibraryScreen({
-  onStats,
-  onNotes,
-  onSettings,
-}: {
-  onStats(): void;
-  onNotes(bookId: string | null): void;
-  onSettings(): void;
-}) {
+export function LibraryScreen() {
   const library = useLibrary();
   const { books } = library;
+  const opening = useSlowOpening();
   const statsEnabled = useSettings((s) => s.settings.stats.enabled);
   const [stats, setStats] = useState<StatsQueryResult | null>(null);
   const [txtTarget, setTxtTarget] = useState<TxtSettingsTarget | null>(null);
@@ -85,13 +82,13 @@ export function LibraryScreen({
     <>
       <LibraryView
         libraryOffline={offline}
-        opening={library.opening}
+        opening={opening?.bookId}
         status={library.status}
         problem={errorCopy(library.loadError)}
         onRetry={refresh}
-        onStats={onStats}
-        onNotes={onNotes}
-        onSettings={onSettings}
+        onStats={openStats}
+        onNotes={openNotes}
+        onSettings={openSettings}
         books={books}
         timeLeftMs={timeLeft}
         view={library.view}

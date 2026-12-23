@@ -1,5 +1,6 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
 import type { BookRecord } from '@contract/types';
+import { useBackLabel } from '../../state/navigation';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
 import { formatMinutes } from '../stats/format';
@@ -29,7 +30,7 @@ export function EndOfBook({ book, title, readMs, onClose, onReadAgain, onLibrary
           </Button>
           <Button onClick={onReadAgain}>Read again</Button>
           <Button variant="primary" onClick={onLibrary}>
-            Back to library
+            {useBackLabel()}
           </Button>
         </div>
       }

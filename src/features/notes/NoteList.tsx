@@ -7,9 +7,12 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { NotebookPen, Pencil, Search, Trash2, X } from 'lucide-react';
+import { NotebookPen, Pencil, Trash2 } from 'lucide-react';
 import { ANNOTATION_COLORS, type Annotation } from '@contract/types';
+import { quietFocus } from '../../ui/quietFocus';
+import { SearchField } from '../../ui/SearchField';
 import { bookPercent } from '../toc/bookPercent';
+import { OpeningMark } from '../library/OpeningMark';
 import { COLOR_NAMES, type NoteFilter } from './noteText';
 import styles from './notes.module.css';
 
@@ -28,6 +31,8 @@ interface RowProps extends NoteActions {
   current: boolean;
   /** Its place in the text is not known: it can be read, edited and removed, but not gone to. */
   lost: boolean;
+  /** Its book takes a while to open. */
+  opening: boolean;
 }
 
 /** A passage with its colour, its note and its place. */
@@ -35,6 +40,7 @@ const Row = memo(function Row({
   row,
   current,
   lost,
+  opening,
   whole,
   width,
   onOpen,
@@ -69,6 +75,7 @@ const Row = memo(function Row({
         data-note-row={row.id}
         aria-current={current ? 'true' : undefined}
         aria-disabled={lost || undefined}
+        aria-busy={opening || undefined}
         onClick={() => !lost && onOpen(row)}
       >
         <span className={styles.bar} title={color} aria-hidden />
@@ -83,7 +90,7 @@ const Row = memo(function Row({
         )}
         <span className={styles.place}>
           <span className={styles.spoken}>{color}, </span>
-          {bookPercent(row.anchor.progress)}
+          {opening ? <OpeningMark /> : bookPercent(row.anchor.progress)}
         </span>
       </button>
       {cut && (
@@ -146,12 +153,16 @@ function firstRows(groups: readonly NoteGroup[], max: number): readonly NoteGrou
 /**
  * The list, grouped. Up and Down go through the rows, Enter goes to the passage, Delete removes it
  * and F2 opens its note, as elsewhere in Windows; Up from the first row leads to the search field.
- * Right shows all of a row that is cut off, Left takes it back.
+ * Right shows all of a row that is cut off, Left takes it back. With `home` the list itself can have
+ * the keyboard: the keys of a page scroll it, and Down goes to the first row in view.
  */
 export function NoteList({
   groups,
   current,
   className,
+  opening = null,
+  home,
+  top = 0,
   onLeaveUp,
   children,
   ...actions
@@ -159,10 +170,15 @@ export function NoteList({
   groups: readonly NoteGroup[];
   current: string | null;
   className?: string;
+  opening?: string | null;
+  home?: React.RefObject<HTMLDivElement | null>;
+  /** How far down it begins. */
+  top?: number;
   onLeaveUp?: () => void;
   children?: ReactNode;
 }) {
-  const list = useRef<HTMLDivElement>(null);
+  const own = useRef<HTMLDivElement>(null);
+  const list = home ?? own;
   const all = groups.reduce((n, g) => n + g.rows.length, 0);
   const at = current ? groups.flatMap((g) => g.rows).findIndex((r) => r.id === current) : -1;
   const [max, setMax] = useState(PAGE_ROWS);
@@ -187,14 +203,21 @@ export function NoteList({
     const watch = new ResizeObserver(() => setWidth(list.current?.clientWidth ?? 0));
     watch.observe(list.current!);
     return () => watch.disconnect();
-  }, []);
+  }, [list]);
 
+  // The keyboard is on the list from the start, or on the row that a book was opened from.
+  useLayoutEffect(() => {
+    const el = list.current!;
+    if (!home) return;
+    el.scrollTop = top;
+    quietFocus(rowsNow().find((row) => row.dataset.noteRow === current) ?? el);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Back in the list: at the row that was opened last.
   useEffect(() => {
     rowsNow()
       .find((el) => el.dataset.noteRow === current)
       ?.scrollIntoView?.({ block: 'nearest' });
-  }, [current]);
+  }, [current]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A removed row takes the focus with it: it goes to the row in its place, so that several can be
   // removed one after the other.
@@ -227,6 +250,13 @@ export function NoteList({
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.altKey || e.metaKey) return;
+    if (e.target === list.current) {
+      if (e.key !== 'ArrowDown') return;
+      const top = list.current!.getBoundingClientRect().top;
+      const rows = rowsNow();
+      (rows.find((el) => el.getBoundingClientRect().top >= top) ?? rows[0])?.focus();
+      return e.preventDefault();
+    }
     const li = (e.target as Element).closest('li');
     const main = li?.querySelector<HTMLElement>('[data-note-row]');
     if (!main) return;
@@ -264,6 +294,7 @@ export function NoteList({
     <div
       ref={list}
       className={className}
+      tabIndex={home && -1}
       onKeyDown={onKeyDown}
       onScroll={(e) => {
         const el = e.currentTarget;
@@ -285,6 +316,7 @@ export function NoteList({
                 row={row}
                 current={row.id === current}
                 lost={!!g.lost}
+                opening={row.id === opening}
                 whole={whole.has(row.id)}
                 onWhole={onWhole}
                 width={width}
@@ -312,50 +344,30 @@ export function NoteFilterBar({
   field: React.RefObject<HTMLInputElement | null>;
   /** Down or Enter in the field: into the list. */
   onDown(): void;
+  /** Escape in an empty field; without it, Escape is not the field's at all. */
   onEscape?(): void;
   children?: ReactNode;
 }) {
   const { text, color } = filter;
   return (
     <div className={styles.filter}>
-      <div className={styles.search}>
-        <Search size={16} strokeWidth={1.5} className={styles.searchIcon} aria-hidden />
-        <input
-          ref={field}
-          type="text"
-          role="searchbox"
-          placeholder="Search highlights and notes"
-          aria-label="Search highlights and notes"
-          autoComplete="off"
-          spellCheck={false}
-          maxLength={200}
-          value={text}
-          onChange={(e) => onChange({ ...filter, text: e.target.value })}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return;
-            if (e.key === 'ArrowDown' || e.key === 'Enter') onDown();
-            else if (e.key === 'Escape' && text) onChange({ ...filter, text: '' });
-            else if (e.key === 'Escape' && onEscape) onEscape();
-            else return;
-            e.preventDefault();
-            e.stopPropagation();
-          }}
-        />
-        {text && (
-          <button
-            type="button"
-            className={styles.icon}
-            aria-label="Clear search"
-            title="Clear"
-            onClick={() => {
-              onChange({ ...filter, text: '' });
-              field.current?.focus();
-            }}
-          >
-            <X size={16} strokeWidth={1.5} aria-hidden />
-          </button>
-        )}
-      </div>
+      <SearchField
+        ref={field}
+        label="Search highlights and notes"
+        maxLength={200}
+        value={text}
+        onChange={(next) => onChange({ ...filter, text: next })}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === 'ArrowDown' || e.key === 'Enter') onDown();
+          else if (e.key === 'Escape' && onEscape) {
+            if (text) onChange({ ...filter, text: '' });
+            else onEscape();
+          } else return;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      />
       <div className={styles.tools}>
         <span className={styles.dots} role="group" aria-label="Show one colour">
           {ANNOTATION_COLORS.map((c) => (

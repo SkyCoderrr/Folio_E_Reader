@@ -8,8 +8,7 @@ import type {
   SettingsPane,
   SettingsPatch,
 } from '@contract/types';
-import { IconButton } from '../../ui/IconButton';
-import { ArrowLeftIcon } from '../../ui/icons';
+import { BackButton } from '../../ui/BackButton';
 import { TitleBar } from '../../ui/TitleBar';
 import { KeyboardPane, type KeymapEntry } from './KeyboardPane';
 import {
@@ -96,11 +95,7 @@ export function SettingsPage(p: SettingsPageProps) {
     <div className={styles.page}>
       <TitleBar
         title={<h1 className={styles.title}>Settings</h1>}
-        leading={
-          <IconButton label="Back" action="dismiss" align="start" onClick={p.onBack}>
-            <ArrowLeftIcon />
-          </IconButton>
-        }
+        leading={<BackButton onClick={p.onBack} />}
       />
       <div className={styles.body}>
         <nav

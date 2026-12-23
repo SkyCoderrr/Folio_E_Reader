@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { BooksTable } from './BooksTable';
+import { BooksTable, type BooksTableProps } from './BooksTable';
 import { ReadingChart } from './ReadingChart';
 import { StatsFrame } from './StatsFrame';
 import { formatMinutes } from './format';
@@ -26,7 +26,7 @@ export interface StatsBookVM {
   language?: string | null;
   timeLeftMs?: number | null;
 }
-export interface StatsReportProps {
+export interface StatsReportProps extends Pick<BooksTableProps, 'onOpenBook' | 'kept' | 'opening'> {
   /** Up to 30 consecutive days, oldest first; the last entry is today. */
   days: StatsDayVM[];
   /** Books with reading time. */
@@ -35,7 +35,6 @@ export interface StatsReportProps {
   allTimeMs?: number;
   /** Finished books of the whole library. Derived from `books` when omitted. */
   booksFinished?: number;
-  onOpenBook: (bookId: string) => void;
   /** Shown above the figures (tracking is off). */
   notice?: ReactNode;
   /** Why nothing is here yet. */
@@ -51,6 +50,8 @@ export function StatsReport({
   allTimeMs,
   booksFinished,
   onOpenBook,
+  kept,
+  opening,
   notice,
   emptyHint = 'Open a book and read for a while. Your time shows up here.',
   locale,
@@ -108,7 +109,13 @@ export function StatsReport({
             Books
           </h2>
         </div>
-        <BooksTable books={books} onOpenBook={onOpenBook} locale={locale} />
+        <BooksTable
+          books={books}
+          onOpenBook={onOpenBook}
+          kept={kept}
+          opening={opening}
+          locale={locale}
+        />
       </section>
     </>
   );

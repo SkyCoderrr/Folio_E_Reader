@@ -78,6 +78,7 @@ export function TitleBar({
     // ⋯ menu item reaches this handler; starting a native drag there swallowed the click (t41u).
     if (!e.currentTarget.contains(e.target as Node)) return;
     if ((e.target as Element).closest(NO_DRAG_SELECTOR)) return;
+    e.preventDefault(); // it moves the window: the focus stays where it is
     const action = dragAction(e);
     if (action === 'toggle-maximize') void invoke('window_toggle_maximize', {}).catch(warn);
     else if (action === 'drag') void invoke('window_start_drag', {}).catch(warn);

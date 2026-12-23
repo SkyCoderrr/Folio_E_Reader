@@ -10,6 +10,7 @@ vi.mock('../../ui/TitleBar', () => ({ TitleBar: () => null }));
 
 import { LibraryView, type LibraryViewProps } from './LibraryView';
 import { gridMetrics, ROW } from './gridMetrics';
+import { useNavigationKeys } from '../../state/navigation';
 import { overlays } from '../../state/overlayStore';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -58,7 +59,9 @@ afterEach(async () => {
   overlays.reset();
   vi.restoreAllMocks();
 });
+const quit = () => undefined;
 function Live({ initial }: { initial: Partial<LibraryViewProps> & { books: BookRecord[] } }) {
+  useNavigationKeys(quit);
   const [state, setState] = useState(initial);
   const change = (over: Partial<LibraryViewProps>) => setState((s) => ({ ...s, ...over }));
   const props: LibraryViewProps = {
@@ -104,14 +107,15 @@ const change = async (over: Partial<LibraryViewProps>) => {
 };
 const listbox = () => document.querySelector<HTMLElement>('[role=listbox]')!;
 const scroller = () => document.querySelector<HTMLElement>('main > div:last-child')!;
-const search = () => document.querySelector<HTMLInputElement>('input[type=search]')!;
+const search = () => document.querySelector<HTMLInputElement>('[role=searchbox]')!;
 const button = (name: string) =>
   [...document.querySelectorAll('button')].find((b) => b.textContent === name)!;
 const key = (el: Element, k: string, init: KeyboardEventInit = {}) =>
   act(async () => {
-    el.dispatchEvent(
-      new KeyboardEvent('keydown', { key: k, code: k, bubbles: true, cancelable: true, ...init }),
-    );
+    for (const type of ['keydown', 'keyup'])
+      el.dispatchEvent(
+        new KeyboardEvent(type, { key: k, code: k, bubbles: true, cancelable: true, ...init }),
+      );
   });
 const press = async (name: string) => {
   button(name).focus();
@@ -322,14 +326,12 @@ it('at the top the view changes without a jump, but a selected book stays in vie
   expect(top - scroller().scrollTop).toBeLessThanOrEqual(800 - ROW);
 });
 
-it('marks the book that is being opened, when that takes a while', async () => {
+it('marks the book that takes a while to open', async () => {
   const id = all.find((b) => b.lastOpenedAt && !b.finishedAt && !b.fileMissing)!.id;
   await start({ books: all });
   const said = () =>
     [...document.querySelectorAll('[role=status]')].map((e) => e.textContent).join('');
   await change({ opening: id });
-  expect(said()).not.toContain('Opening');
-  await act(async () => new Promise((r) => setTimeout(r, 300)));
   const title = all.find((b) => b.id === id)!.title;
   expect(said()).toContain(`Opening “${title}”…`);
   const card = document.querySelector(`[data-book-id="${id}"]`)!;
@@ -340,4 +342,57 @@ it('marks the book that is being opened, when that takes a while', async () => {
   expect(document.querySelector(`[data-book-id="${id}"]`)!.textContent).toContain('Opening…');
   await change({ opening: null });
   expect(document.body.textContent).not.toContain('Opening');
+});
+
+it('Escape clears the selection, then the search, and leaves the rest to the window', async () => {
+  await start({ books: many, query: 'odd' });
+  await pick('m21');
+  listbox().focus();
+  await key(listbox(), 'Escape');
+  expect(now).toMatchObject({ selection: [], query: 'odd' });
+  await key(listbox(), 'Escape');
+  expect(now.query).toBe('');
+  const last = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
+  await act(async () => void listbox().dispatchEvent(last));
+  expect(last.defaultPrevented).toBe(false);
+});
+
+it('shows the way to clear the search for as long as there is one', async () => {
+  await start({ books: many, query: 'odd' });
+  listbox().focus();
+  const clear = document.querySelector<HTMLElement>('[aria-label="Clear search"]')!;
+  await act(async () => clear.click());
+  expect(now.query).toBe('');
+  expect(document.activeElement).toBe(search());
+});
+
+it('is one empty background: a press on it clears the selection and leaves the keyboard on the list', async () => {
+  await start({ books: many });
+  for (const at of ['h1', '[aria-label="Show"]', 'main > div:last-child']) {
+    await pick('m3');
+    (document.activeElement as HTMLElement).blur(); // the browser does, on a press there
+    await act(async () => {
+      const el = document.querySelector<HTMLElement>(at)!;
+      el.click();
+      el.dispatchEvent(new Event('pointerup', { bubbles: true }));
+    });
+    await settle();
+    expect(now.selection, at).toEqual([]);
+    expect(document.activeElement, at).toBe(listbox());
+  }
+  await pick('m3');
+  await press('Reading');
+  expect(now.selection).toEqual(['m3']);
+});
+
+it('gives the keyboard to the books that Add books brought, unless it is somewhere else by then', async () => {
+  await start({ books: many });
+  button('Add books').focus();
+  await change({ selection: ['m5'], reveal: { ids: ['m5'] } });
+  expect(document.activeElement).toBe(listbox());
+  search().focus();
+  await change({ selection: ['m6'], reveal: { ids: ['m6'] } });
+  expect(document.activeElement).toBe(search());
+  await change({ selection: ['m7'], reveal: { ids: ['m7'], asked: true } });
+  expect(document.activeElement).toBe(listbox());
 });

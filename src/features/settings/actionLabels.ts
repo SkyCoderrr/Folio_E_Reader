@@ -23,7 +23,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   'layout.toggleFlow': 'Switch scroll and paged',
   'layout.togglePages': 'Switch one and two pages',
   'autoscroll.toggle': 'Start or stop auto-scroll',
-  'book.close': 'Back to library',
+  'book.close': 'Leave the book or screen',
   dismiss: 'Close panel or menu',
   'search.open': 'Search in book',
   'history.back': 'Back to previous place',

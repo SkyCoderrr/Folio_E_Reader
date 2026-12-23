@@ -13,6 +13,7 @@ import { createSettingsStore } from './settingsStore';
 import { createLibraryStore } from './libraryStore';
 import { importSummary, moveSummary, type ImportReport } from './importSummary';
 import { mergePatch } from './appearance';
+import { takeNoteVisit } from '../features/notes/noteVisit';
 
 const ipc = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -439,7 +440,7 @@ it('knows which book is being opened until it is open, has failed or was left', 
     );
   slow();
   let opened = store.getState().open(book.id);
-  expect(store.getState().opening).toBe(book.id);
+  expect(store.getState().opening).toEqual({ bookId: book.id, noteId: null });
   answer.resolve(example.result);
   await opened;
   expect(store.getState().opening).toBeNull();
@@ -472,4 +473,64 @@ it('says how a move of the books ended, with the books that stayed behind', () =
   expect(moveSummary({ moved: 2, failed: failed('gone') }, rows)).toContain(
     'still in the old folder.',
   );
+});
+
+it('opens a book once however often it is asked for, and at the highlight it was asked for', async () => {
+  store.setState({ books: [book], status: 'ready' });
+  const answers: ((v: unknown) => void)[] = [];
+  const slow = () =>
+    ipc.invoke.mockImplementationOnce(() => new Promise((resolve) => answers.push(resolve)));
+  slow();
+  const first = store.getState().open(book.id, '7');
+  const second = store.getState().open(book.id, '7'); // a double click
+  expect(ipc.invoke.mock.calls.filter(([n]) => n === 'book_open')).toHaveLength(1);
+  answers[0]!(example.result);
+  expect(await Promise.all([first, second])).toEqual([true, true]);
+  expect(takeNoteVisit(book.id)).toBe('7');
+  store.getState().close();
+  // Another highlight of the same book is another place: the last one asked for counts.
+  slow();
+  slow();
+  const seventh = store.getState().open(book.id, '7');
+  const eighth = store.getState().open(book.id, '8');
+  answers[1]!(example.result);
+  answers[2]!(example.result);
+  expect([await seventh, await eighth]).toEqual([false, true]);
+  expect(takeNoteVisit(book.id)).toBe('8');
+});
+
+it('a book that is not wanted any more stays closed, and leaves no highlight to go to', async () => {
+  store.setState({ books: [book], status: 'ready' });
+  expect(store.getState().cancelOpen()).toBe(false);
+  let answer!: (v: unknown) => void;
+  ipc.invoke.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+  const opened = store.getState().open(book.id, '7');
+  expect(store.getState().cancelOpen()).toBe(true);
+  answer(example.result);
+  expect(await opened).toBe(false);
+  expect(store.getState()).toMatchObject({ opened: null, opening: null });
+  expect(takeNoteVisit(book.id)).toBeNull();
+});
+
+it('Show brings the library to the front first, and the message stays while that has to wait', async () => {
+  let free = false;
+  (await store.getState().connect(() => free))();
+  store.setState({ filter: 'finished' });
+  ipc.item!(item('j'));
+  ipc.done!(done('j'));
+  const { action } = ipc.toast.mock.calls.at(-1)![1];
+  const click = { preventDefault: vi.fn() };
+  action.onClick(click);
+  expect(click.preventDefault).toHaveBeenCalledOnce();
+  expect(store.getState().filter).toBe('finished');
+  free = true;
+  action.onClick(click);
+  expect(store.getState()).toMatchObject({ filter: 'all', selection: [book.id] });
+  expect(store.getState().reveal).toEqual({ ids: [book.id], asked: true });
+});
+
+it('the book that was read is looked for in the list when it closes', async () => {
+  await store.getState().open(book.id);
+  store.getState().close();
+  expect(store.getState().reveal).toEqual({ ids: [book.id] });
 });

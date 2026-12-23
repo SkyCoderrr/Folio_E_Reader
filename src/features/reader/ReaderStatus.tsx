@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { LoaderCircle } from 'lucide-react';
+import { useBackLabel } from '../../state/navigation';
 import { Button } from '../../ui/Button';
 import { useFocusReturn } from './useFocusReturn';
 import styles from './ReaderStatus.module.css';
@@ -44,7 +45,7 @@ export function FailedStatus({ message, onBack, onRetry, onEncoding }: FailedPro
         <p className={styles.message}>{message}</p>
         <div className={styles.actions}>
           <Button autoFocus variant="primary" onClick={onBack}>
-            Back to library
+            {useBackLabel()}
           </Button>
           {onEncoding ? <Button onClick={onEncoding}>Text encoding…</Button> : null}
           <Button onClick={onRetry}>Try again</Button>

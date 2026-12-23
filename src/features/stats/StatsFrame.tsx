@@ -1,15 +1,24 @@
-import { useEffect, useRef, type ReactNode } from 'react';
-import { IconButton } from '../../ui/IconButton';
-import { ArrowLeftIcon } from '../../ui/icons';
+import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { BackButton } from '../../ui/BackButton';
 import { TitleBar } from '../../ui/TitleBar';
 import styles from './StatsPage.module.css';
 
 /** The screen around the stats: the same title bar while they load, fail or show. */
-export function StatsFrame({ onBack, children }: { onBack: () => void; children: ReactNode }) {
-  const page = useRef<HTMLElement>(null);
+export function StatsFrame({
+  page: given,
+  onBack,
+  children,
+}: {
+  /** The part that scrolls. */
+  page?: RefObject<HTMLElement | null>;
+  onBack?: () => void;
+  children: ReactNode;
+}) {
+  const own = useRef<HTMLElement>(null);
+  const page = given ?? own;
   // The button that opened the screen is gone. The page, not Back: the arrow and page keys scroll it
   // at once, and there is no focus ring or tooltip.
-  useEffect(() => page.current?.focus({ preventScroll: true }), []);
+  useEffect(() => page.current?.focus({ preventScroll: true }), [page]);
   return (
     <div className={styles.screen}>
       <TitleBar
@@ -18,11 +27,7 @@ export function StatsFrame({ onBack, children }: { onBack: () => void; children:
             Reading stats
           </h1>
         }
-        leading={
-          <IconButton label="Back to library" align="start" onClick={onBack}>
-            <ArrowLeftIcon />
-          </IconButton>
-        }
+        leading={<BackButton onClick={onBack} />}
       />
       <main
         ref={page}

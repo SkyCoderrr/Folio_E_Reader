@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from 'react';
 import type { BookOpenResult, BookRecord } from '@contract/types';
 import { ALargeSmall, Bookmark, Search } from 'lucide-react';
+import { useBackLabel } from '../../state/navigation';
 import { useSettings } from '../../state/settingsStore';
 import { TxtSettingsDialogs } from '../txt/TxtSettingsDialogs';
 import { prepareTxtPreferences } from '../txt/txtSettings';
@@ -108,6 +109,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   const onSection = useRef<ReaderSessionCallbacks['onSection']>(undefined);
   const [session, state] = useReaderSession(book, host, onBack, suspended, saveRef, openedData, attempt, onSection);
   const focusHome = useCallback(() => host.current, []);
+  const backLabel = useBackLabel();
   const parts = useBookParts(session, state?.bookmarked ?? false, focusHome);
   useEffect(() => {
     onSection.current = parts.attach;
@@ -242,10 +244,10 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
             { label: pinned ? 'Auto-hide toolbar' : 'Keep toolbar visible', shortcut: sc('chrome.toggle'), onSelect: () => session.handle('chrome.toggle', 'down') },
             { label: autoActive ? 'Stop auto-scroll' : 'Start auto-scroll', shortcut: sc('autoscroll.toggle'), onSelect: () => session.handle('autoscroll.toggle', 'down') },
             { type: 'separator' },
-            { label: 'Back to library', shortcut: sc('book.close'), onSelect: session.back },
+            { label: backLabel, shortcut: sc('book.close'), onSelect: session.back },
           ]
         : [],
-    [session, book.format, sc, onSettings, flowSetting, pagesSetting, fullscreen, pinned, autoActive, bookmarked, canGoBack, canGoForward],
+    [session, backLabel, book.format, sc, onSettings, flowSetting, pagesSetting, fullscreen, pinned, autoActive, bookmarked, canGoBack, canGoForward],
   );
   const bookmarks = state?.bookmarks;
   const toc = state?.toc;
@@ -320,11 +322,11 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   );
   const leading = useMemo(
     () => (
-      <IconButton label="Back" action="book.close" onClick={() => session?.back()}>
+      <IconButton label={backLabel} action="book.close" onClick={() => session?.back()}>
         <ArrowLeftIcon />
       </IconButton>
     ),
-    [session],
+    [session, backLabel],
   );
 
   const position = state?.position ?? null;
