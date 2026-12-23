@@ -2,7 +2,7 @@
 
 Newest first. Each installer that is handed out has its own version.
 
-## 1.1.0 (in progress)
+## 1.1.0 (2026-12-23)
 
 New
 
@@ -47,6 +47,14 @@ Looks
 - Maximize, restore and window sizes work on every screen resolution and scale.
 
 A library from a version without highlights and notes is upgraded on the first start, and a copy from before is kept. Such a version cannot open it afterwards.
+
+Known, for the next version
+
+- In scroll view with the toolbar kept visible, a book that is closed right after a jump opens again with that line under the toolbar.
+- In scroll view, a book closed just below a full-page picture opens again at the top of the picture.
+- A note being written does not move aside when Contents or Appearance opens, and can lie over the list.
+- Changing the layout within a moment of turning to the last page leaves the book unfinished until one more page is asked for.
+- A finished book that is being read again shows no time left.
 
 ## 1.0.0-rc.1
 
