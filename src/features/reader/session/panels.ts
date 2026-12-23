@@ -32,6 +32,9 @@ export const CLOSED: PanelsState = {
   goto: false,
 };
 
+/** The bars stay for as long as one of these is open: they lie over the text while it is read. */
+export const keepsBars = ({ sidebar, appearance }: PanelsState): boolean => sidebar.open || appearance.open;
+
 export interface PanelsHooks {
   state(): PanelsState;
   set(patch: Partial<PanelsState>): void;

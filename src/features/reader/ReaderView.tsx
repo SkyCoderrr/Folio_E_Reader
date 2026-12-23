@@ -41,6 +41,7 @@ import chromeStyles from './ReaderChrome.module.css';
 import { hideIdleCursor } from './session/idleCursor';
 import { chapterTicks } from './session/places';
 import { NO_TIME_LEFT } from './session/timeLeft';
+import { keepsBars } from './session/panels';
 import { ReaderSession, type ReaderSessionCallbacks, type ReaderState } from './session/ReaderSession';
 
 interface Props {
@@ -362,7 +363,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
       pinned={pinned}
       focusHome={focusHome}
       onPressUsed={onPressUsed}
-      menuOpen={appearanceOpen || sidebarOpen || txtMode !== null || gotoOpen || opening || !!failed || parts.covers}
+      menuOpen={(!!state && keepsBars(state)) || txtMode !== null || gotoOpen || opening || !!failed || parts.covers}
       sidebar={sidebarToggle}
       actions={actions}
       layout={layout}

@@ -70,7 +70,7 @@ import { watchPointer } from './idleCursor';
 import { closedHistories, type JumpHistoryView } from './jumpHistory';
 import { Navigator, readsOn } from './navigator';
 import { placeOnNewPages } from './newPages';
-import { CLOSED, ReaderPanels, type PanelsState } from './panels';
+import { CLOSED, keepsBars, ReaderPanels, type PanelsState } from './panels';
 import { openFailureCopy } from './openFailure';
 import { chapterAt, locatorAt, positionAt, progressOf } from './places';
 import { ReaderNotes } from './readerNotes';
@@ -1119,9 +1119,8 @@ export class ReaderSession {
     const { settings, patch } = useSettings.getState();
     patch({ chrome: { pinned: !settings.chrome.pinned } });
   }
-  /** The bars lie over the text for as long as it is read (ReaderView keeps them up for both panels). */
-  #barsStay = (): boolean =>
-    useSettings.getState().settings.chrome.pinned || this.#state.sidebar.open || this.#state.appearance.open;
+  /** The bars lie over the text for as long as it is read. */
+  #barsStay = (): boolean => useSettings.getState().settings.chrome.pinned || keepsBars(this.#state);
 
   // ───────────── layout, font, window ─────────────
 

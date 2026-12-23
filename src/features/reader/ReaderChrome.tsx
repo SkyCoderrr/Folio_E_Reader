@@ -120,37 +120,20 @@ export const ReaderChrome = memo(function ReaderChrome({
   const turning = twoPages || layout?.flow === 'paged';
   const pagesKey = useShortcut('layout.togglePages');
 
-  // RS-01.3: un-pinning (H) hides at once and stays hidden until the pointer re-enters the edge zone.
-  const [prevPinned, setPrevPinned] = useState(pinned);
-  const [prevZone, setPrevZone] = useState(pointerInZone);
-  const [hideNow, setHideNow] = useState(false);
-  if (pinned !== prevPinned) {
-    setPrevPinned(pinned);
-    setHideNow(!pinned);
+  const wants = chromeWantsVisible({ pinned, pointerInZone, hovering, menuOpen, focusWithin: focusWithin || tabbing });
+  // Show immediately; after `wants` drops, linger for a short grace period before hiding. Not when it
+  // was H that let go of the bars (RS-01.3).
+  const [prev, setPrev] = useState({ wants: false, pinned });
+  if (wants !== prev.wants || pinned !== prev.pinned) {
+    setPrev({ wants, pinned });
+    setLingering(!wants && !prev.pinned);
   }
-  if (pointerInZone !== prevZone) {
-    setPrevZone(pointerInZone);
-    if (pointerInZone) setHideNow(false);
-  }
-  const wants = !hideNow && chromeWantsVisible({ pinned, pointerInZone, hovering, menuOpen, focusWithin: focusWithin || tabbing });
-  // Show immediately; after `wants` drops, linger for a short grace period before hiding.
-  const [prevWants, setPrevWants] = useState(false);
-  if (wants !== prevWants) {
-    setPrevWants(wants);
-    setLingering(wants ? false : true);
-  }
-  // Hiding takes the focus out of the bar with it; the text gets the keyboard, not the page body.
   useEffect(() => {
-    if (!hideNow) return;
-    const a = document.activeElement;
-    if (topRef.current?.contains(a) || footRef.current?.contains(a)) focusHome?.()?.focus({ preventScroll: true });
-  }, [hideNow, focusHome]);
-  useEffect(() => {
-    if (wants || !lingering) return;
+    if (!lingering) return;
     const t = window.setTimeout(() => setLingering(false), autoHideDelayMs);
     return () => window.clearTimeout(t);
-  }, [wants, lingering, autoHideDelayMs]);
-  const visible = wants || (lingering && !hideNow);
+  }, [lingering, autoHideDelayMs]);
+  const visible = wants || lingering;
 
   useEffect(() => onVisibleChange?.(visible), [visible, onVisibleChange]);
   const visibleRef = useRef(visible);
@@ -227,10 +210,7 @@ export const ReaderChrome = memo(function ReaderChrome({
     const onTab = (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || overlays.covering()) return;
       if (!visibleRef.current) {
-        flushSync(() => {
-          setHideNow(false);
-          setTabbing(true);
-        });
+        flushSync(() => setTabbing(true));
         window.setTimeout(() => setTabbing(false));
       }
       const text = focusHome?.();
