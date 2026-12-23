@@ -241,7 +241,7 @@ fn newer_database_is_untouched_and_all_repositories_reject() {
         db.remove(&[ID.into()]).unwrap_err(),
         db.open_book(ID).unwrap_err(),
         db.position_get(ID).unwrap_err(),
-        db.position_save(ID, locator(0.2)).unwrap_err(),
+        db.position_save(ID, locator(0.2), true).unwrap_err(),
         db.chapters_read_get(ID).unwrap_err(),
         db.chapter_mark_read(ID, "t:0").unwrap_err(),
         db.annotations_list(None).unwrap_err(),
@@ -267,7 +267,7 @@ fn crud_open_and_position_round_trip_survive_reopen() {
     let opened = db.open_book(ID).unwrap();
     assert!(opened.book.last_opened_at.is_some());
     assert_eq!(opened.txt_prefs.unwrap().encoding, TxtEncoding::Auto);
-    db.position_save(ID, locator(0.25)).unwrap();
+    db.position_save(ID, locator(0.25), true).unwrap();
     let p = db.profile.clone();
     let library = db.library_dir();
     drop(db);
@@ -283,39 +283,39 @@ fn crud_open_and_position_round_trip_survive_reopen() {
 fn finished_follows_reading_and_the_manual_mark() {
     let (_temp, db) = database();
     book(&db);
-    let save = |offset: u64, progress: f64| {
-        let mut value = locator(progress);
-        value["charOffset"] = json!(offset);
-        db.position_save(ID, value).unwrap();
+    let save = |progress: f64, moved: bool| {
+        db.position_save(ID, locator(progress), moved).unwrap();
         db.get(ID).unwrap().finished_at
     };
     assert_eq!(db.open_book(ID).unwrap().book.finished_at, None);
-    assert_eq!(save(0, 0.0), None);
+    assert_eq!(save(0.0, false), None);
     // Reaching the end finishes the book; resting there or stepping back a little keeps the time.
-    let finished = save(99_600, 0.996);
+    let finished = save(0.996, true);
     assert!(finished.is_some());
     std::thread::sleep(std::time::Duration::from_millis(5));
-    assert_eq!(save(100_000, 1.0), finished);
-    assert_eq!(save(96_000, 0.96), finished);
-    assert_eq!(save(99_900, 0.999), finished);
+    assert_eq!(save(1.0, true), finished);
+    assert_eq!(save(0.96, true), finished);
+    assert_eq!(save(0.999, true), finished);
     // Reading again clears it, and reaching the end again sets it again.
-    assert_eq!(save(10_000, 0.1), None);
-    assert!(save(100_000, 1.0) > finished);
+    assert_eq!(save(0.1, true), None);
+    assert!(save(1.0, true) > finished);
     // Marked as not finished: reopening at the end does not bring it back.
     let unmarked = db.set_finished(ID, false, None).unwrap();
     assert_eq!((unmarked.finished_at, unmarked.progress), (None, 1.0));
     assert_eq!(db.open_book(ID).unwrap().book.finished_at, None);
-    assert_eq!(save(100_000, 1.0), None);
-    // Marked as finished in the middle: reopening keeps the mark, reading on clears it.
-    assert_eq!(save(30_000, 0.3), None);
+    assert_eq!(save(1.0, false), None);
+    // Marked as finished in the middle: opening it, a new window size or another font keep the
+    // mark, however far they shift the place. One page of reading clears it.
+    assert_eq!(save(0.3, true), None);
     let marked = db.set_finished(ID, true, None).unwrap().finished_at;
     assert!(marked.is_some());
     assert_eq!(db.set_finished(ID, true, None).unwrap().finished_at, marked);
     db.open_book(ID).unwrap();
-    assert_eq!(save(29_500, 0.295), marked);
+    assert_eq!(save(0.29, false), marked);
+    assert_eq!(save(0.34, false), marked);
     let stats = db.stats_query("2026-11-10", "2026-11-10").unwrap();
     assert!(stats.books[0].finished);
-    assert_eq!(save(31_000, 0.31), None);
+    assert_eq!(save(0.339, true), None);
     let stats = db.stats_query("2026-11-10", "2026-11-10").unwrap();
     assert!(!stats.books[0].finished);
 }
@@ -342,7 +342,7 @@ fn a_book_marked_finished_before_its_first_opening_stays_finished() {
     book(&db);
     let marked = db.set_finished(ID, true, None).unwrap().finished_at;
     db.open_book(ID).unwrap();
-    db.position_save(ID, locator(0.0)).unwrap();
+    db.position_save(ID, locator(0.0), false).unwrap();
     assert_eq!(db.get(ID).unwrap().finished_at, marked);
     assert_eq!(
         db.set_finished("00000000000000000000000000000000", true, None)
@@ -360,7 +360,7 @@ fn batch_remove_cascades_all_tables() {
     let (_temp, db) = database();
     book(&db);
     db.open_book(ID).unwrap();
-    db.position_save(ID, locator(1.0)).unwrap();
+    db.position_save(ID, locator(1.0), true).unwrap();
     db.with(|c| {
         c.execute(
             "INSERT INTO bookmarks(book_id,locator_json,progress,created_at) VALUES (?1,'{}',0,0)",
@@ -413,7 +413,7 @@ fn position_raw_required_keys_and_bounds() {
         let mut value = locator(0.5);
         value.as_object_mut().unwrap().remove(key);
         assert_eq!(
-            db.position_save(ID, value).unwrap_err().code,
+            db.position_save(ID, value, true).unwrap_err().code,
             ErrorCode::InvalidArgument
         );
     }
@@ -427,7 +427,7 @@ fn position_raw_required_keys_and_bounds() {
         let mut raw = locator(0.5);
         raw[key] = value;
         assert_eq!(
-            db.position_save(ID, raw).unwrap_err().code,
+            db.position_save(ID, raw, true).unwrap_err().code,
             ErrorCode::InvalidArgument
         );
     }

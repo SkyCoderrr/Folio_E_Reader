@@ -156,7 +156,7 @@ mod tests {
         save(db, 0.4).unwrap();
     }
     fn save(db: &Database, progress: f64) -> Result<(), AppError> {
-        db.position_save(ID, serde_json::json!({"sectionIndex":0,"cfi":null,"charOffset":7,"globalCharOffset":7,"progress":progress,"snippet":"here"}))
+        db.position_save(ID, serde_json::json!({"sectionIndex":0,"cfi":null,"charOffset":7,"globalCharOffset":7,"progress":progress,"snippet":"here"}), true)
     }
     /// The files beside the database that belong to a copy, by what follows its name.
     fn copies(database: &Path) -> Vec<String> {

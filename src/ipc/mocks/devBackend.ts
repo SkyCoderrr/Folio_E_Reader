@@ -53,14 +53,10 @@ function fillDefaults(value: Record<string, unknown>, fallback: Record<string, u
   return out;
 }
 
-/** Same rule as Rust (commands.md, position_save): reopening shifts the anchor by up to a page. */
-function finishedAfter(b: BookRecord, from: Locator | undefined, to: Locator): number | null {
+/** Same rule as Rust (commands.md, position_save). */
+function finishedAfter(b: BookRecord, from: Locator | undefined, to: Locator, moved: boolean): number | null {
   if (to.progress >= 0.995) return !from || from.progress < 0.995 ? (b.finishedAt ?? Date.now()) : b.finishedAt;
-  if (!from || to.progress >= 0.95) return b.finishedAt;
-  const txt = from.globalCharOffset !== null && to.globalCharOffset !== null;
-  const step = txt ? to.globalCharOffset! - from.globalCharOffset! : to.charOffset - from.charOffset;
-  const moved = (!txt && from.sectionIndex !== to.sectionIndex) || step > 100 || step < -4096;
-  return moved ? null : b.finishedAt;
+  return moved && to.progress < 0.95 ? null : b.finishedAt;
 }
 
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -288,9 +284,9 @@ export function installDevBackend() {
       };
     },
     position_get: ({ bookId }) => positions.get(String(bookId)) ?? null,
-    position_save: ({ bookId, locator }) => {
+    position_save: ({ bookId, locator, moved }) => {
       const at = locator as Locator;
-      const finishedAt = finishedAfter(book(bookId), positions.get(String(bookId)), at);
+      const finishedAt = finishedAfter(book(bookId), positions.get(String(bookId)), at, moved === true);
       positions.set(String(bookId), at);
       updateBook(bookId, { progress: at.progress, finishedAt });
       return null;

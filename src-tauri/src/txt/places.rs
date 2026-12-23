@@ -4,7 +4,6 @@ use super::{
     old_pages::{OldPages, Origin, Rules},
     *,
 };
-use crate::db::positions::moved;
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 
@@ -50,6 +49,18 @@ impl Place {
             _ => old.progress,
         }
     }
+}
+/// Whether the reader has left a place that was guessed. Showing it saves it again as laid out
+/// then, which can be up to a page before it (page snapping) or a line after it.
+fn moved(from: &Locator, to: &Locator) -> bool {
+    const LINE: u64 = 100;
+    const PAGE: u64 = 4096;
+    let (from, to) = match (from.global_char_offset, to.global_char_offset) {
+        (Some(from), Some(to)) => (from, to),
+        _ if from.section_index != to.section_index => return true,
+        _ => (from.char_offset, to.char_offset),
+    };
+    to > from + LINE || from > to + PAGE
 }
 /// What `Basis` turns into. `encoding` is the one the new pages were read in.
 struct Move<'a> {
@@ -284,5 +295,34 @@ impl Database {
             .map_err(db_error)?;
             tx.commit().map_err(db_error)
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at(section_index: u32, char_offset: u64, global: Option<u64>) -> Locator {
+        Locator {
+            section_index,
+            cfi: None,
+            char_offset,
+            global_char_offset: global,
+            progress: 0.3,
+            snippet: String::new(),
+        }
+    }
+
+    #[test]
+    fn showing_a_guess_does_not_leave_it_but_reading_on_does() {
+        let epub = |section, offset| at(section, offset, None);
+        assert!(!moved(&epub(2, 5000), &epub(2, 5000)));
+        assert!(!moved(&epub(2, 5000), &epub(2, 5100)));
+        assert!(!moved(&epub(2, 5000), &epub(2, 1000)));
+        assert!(moved(&epub(2, 5000), &epub(2, 5101)));
+        assert!(moved(&epub(2, 5000), &epub(2, 900)));
+        assert!(moved(&epub(2, 5000), &epub(3, 5000)));
+        // TXT compares over the whole text, so a new chapter split is not a move.
+        assert!(!moved(&at(2, 5000, Some(9000)), &at(0, 9000, Some(9000))));
     }
 }

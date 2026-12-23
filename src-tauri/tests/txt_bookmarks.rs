@@ -488,7 +488,7 @@ fn position_and_bookmarks_follow_the_text_when_it_is_split_again() {
     let parts = db.txt_prepare(ID, &st).unwrap();
     assert_eq!(parts.sections[1].title, "Part 2");
     let (reading, marked) = ("第31天，记号31之7。", "第9天，记号9之59。");
-    db.position_save(ID, place(&parts, reading)).unwrap();
+    db.position_save(ID, place(&parts, reading), true).unwrap();
     db.bookmark_add(
         ID,
         place(&parts, marked),
@@ -535,7 +535,7 @@ fn places_from_the_first_generator_are_carried_over() {
     let lines = text[..text.find(reading).unwrap()].lines().count() as u64;
     let shown = source - lines * 3;
     assert!(source - shown > 5000);
-    db.position_save(ID, json!({"sectionIndex":0,"cfi":null,"charOffset":shown,"globalCharOffset":shown,"progress":0.7,"snippet":reading}))
+    db.position_save(ID, json!({"sectionIndex":0,"cfi":null,"charOffset":shown,"globalCharOffset":shown,"progress":0.7,"snippet":reading}), true)
         .unwrap();
     let chapters = db.txt_prepare(ID, &st).unwrap();
     shows(&chapters, &db.position_get(ID).unwrap().unwrap(), reading);
@@ -599,7 +599,7 @@ fn places_from_joined_lines_do_not_move_to_another_line_that_starts_alike() {
     let place = saved(&text, &page, 9 + 2000 * 41);
     for now in ["line", "auto", "blank"] {
         let (_t, db) = database(&text);
-        db.position_save(ID, place.clone()).unwrap();
+        db.position_save(ID, place.clone(), true).unwrap();
         db.txt_prefs_set(ID, json!({"paragraphMode":now})).unwrap();
         let manifest = db.txt_prepare(ID, &settings()).unwrap();
         let at = db.position_get(ID).unwrap().unwrap();
@@ -619,7 +619,7 @@ fn places_in_a_part_without_a_heading_stay_at_their_line() {
         "progress":(start as f64 + chars as f64 * (at as f64 / length as f64)) / text.len() as f64,
         "snippet":lines[900][..32].trim()});
     let (_t, db) = database(&text);
-    db.position_save(ID, place).unwrap();
+    db.position_save(ID, place, true).unwrap();
     db.txt_prefs_set(ID, json!({"paragraphMode":"line"}))
         .unwrap();
     let manifest = db.txt_prepare(ID, &settings()).unwrap();
@@ -773,7 +773,7 @@ fn position_keeps_its_share_when_the_encoding_changes() {
         Some(TxtEncoding::Utf8)
     );
     let half = wrong.total_chars / 2;
-    db.position_save(ID, json!({"sectionIndex":0,"cfi":null,"charOffset":half,"globalCharOffset":half,"progress":0.5,"snippet":"äºŒ"}))
+    db.position_save(ID, json!({"sectionIndex":0,"cfi":null,"charOffset":half,"globalCharOffset":half,"progress":0.5,"snippet":"äºŒ"}), true)
         .unwrap();
     db.txt_prefs_set(ID, json!({"encoding":"auto"})).unwrap();
     let right = db.txt_prepare(ID, &st).unwrap();
@@ -800,7 +800,7 @@ fn trying_another_encoding_and_going_back_restores_every_place() {
     };
     let right = read_in("auto", &st);
     let (reading, marked) = ("第31天，记号31之7。", "第9天，记号9之59。");
-    db.position_save(ID, place(&right, reading)).unwrap();
+    db.position_save(ID, place(&right, reading), true).unwrap();
     let title = Some("〈9〉 起点".to_string());
     db.bookmark_add(ID, place(&right, marked), title, Some(marked.into()))
         .unwrap();
@@ -826,7 +826,7 @@ fn trying_another_encoding_and_going_back_restores_every_place() {
     let mut resaved = serde_json::to_value(&guess).unwrap();
     resaved["charOffset"] = json!(guess.char_offset - 90);
     resaved["globalCharOffset"] = json!(guess.global_char_offset.unwrap() - 90);
-    db.position_save(ID, resaved).unwrap();
+    db.position_save(ID, resaved, true).unwrap();
     // Another wrong one, another way to split, and back.
     read_in("big5", &st);
     st.chapter_regex = settings().chapter_regex;
@@ -859,7 +859,7 @@ fn trying_another_encoding_and_going_back_restores_every_place() {
     // Reading on in the other encoding counts. The old place does not come back.
     let garbled = read_in("windows-1252", &st);
     let far = garbled.total_chars / 10;
-    db.position_save(ID, json!({"sectionIndex":0,"cfi":null,"charOffset":far,"globalCharOffset":far,"progress":0.1,"snippet":"x"}))
+    db.position_save(ID, json!({"sectionIndex":0,"cfi":null,"charOffset":far,"globalCharOffset":far,"progress":0.1,"snippet":"x"}), true)
         .unwrap();
     read_in("auto", &st);
     let position = db.position_get(ID).unwrap().unwrap();

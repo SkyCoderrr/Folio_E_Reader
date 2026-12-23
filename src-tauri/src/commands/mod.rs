@@ -341,7 +341,7 @@ mod batch2_tests {
                 library,
                 "position_save",
                 move |l| {
-                    l.db.position_save(&id, json!({"sectionIndex":0,"cfi":null,"charOffset":7,"globalCharOffset":7,"progress":0.5,"snippet":"saved"}))?;
+                    l.db.position_save(&id, json!({"sectionIndex":0,"cfi":null,"charOffset":7,"globalCharOffset":7,"progress":0.5,"snippet":"saved"}), true)?;
                     assert_eq!(l.db.position_get(&id)?.unwrap().char_offset, 7);
                     assert_eq!(l.db.list()?.len(), 1);
                     assert_eq!(l.db.get(&id)?.id, id);

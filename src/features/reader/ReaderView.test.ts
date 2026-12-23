@@ -337,8 +337,26 @@ it('flushes the old renderer position before a layout switch without waiting for
   expect(mocks.invoke).toHaveBeenCalledWith('position_save', {
     bookId: openExample.result.book.id,
     locator: mocks.current,
+    moved: false,
   });
   expect(mocks.mount.mock.calls.at(-1)?.[3]).toEqual(mocks.current);
+});
+
+it('says of a saved place whether the reader went there or the layout moved it', async () => {
+  await open();
+  const saved = async (at: Partial<Locator>, reason: RendererEventMap['relocate']['reason']) => {
+    mocks.invoke.mockClear();
+    await relocate(at, reason);
+    await act(async () => saveRef.current!());
+    return mocks.invoke.mock.calls.flatMap(([name, args]) => (name === 'position_save' ? [args.moved] : []));
+  };
+  expect(await saved({ charOffset: 700 }, 'mount')).toEqual([false]);
+  expect(await saved({ charOffset: 9000 }, 'resize')).toEqual([false]);
+  expect(await saved({ charOffset: 200 }, 'style')).toEqual([false]);
+  expect(await saved({ charOffset: 210 }, 'scroll')).toEqual([true]);
+  expect(await saved({ charOffset: 5000 }, 'goto')).toEqual([true]);
+  // A taller window shows the end of the book: the same line, reported as scrolling.
+  expect(await saved({ charOffset: 5000, progress: 1 }, 'scroll')).toEqual([false]);
 });
 
 it('flushes the latest relocation on direct unmount even after the iframe is gone', async () => {
@@ -565,6 +583,7 @@ it('starts in Library, opens through book_open, and returns with Ctrl+W or the r
   expect(mocks.invoke).toHaveBeenCalledWith('position_save', {
     bookId: openExample.result.book.id,
     locator: mocks.current,
+    moved: false,
   });
   await openBook();
   await act(async () =>

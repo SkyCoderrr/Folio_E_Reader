@@ -198,9 +198,10 @@ pub async fn position_save(
     state: State<'_, AppState>,
     book_id: String,
     locator: serde_json::Value,
+    moved: bool,
 ) -> Result<(), AppError> {
     worker(state.library.clone(), "position_save", move |l| {
-        l.db.position_save(&book_id, locator)
+        l.db.position_save(&book_id, locator, moved)
     })
     .await
 }

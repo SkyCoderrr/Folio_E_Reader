@@ -537,14 +537,14 @@ Example (`examples/position_get.json`):
 ```
 
 ### `position_save` · M3 · stable
-- **Args:** `{ bookId, locator: Locator }`. Validation: `sectionIndex`, `charOffset` and `globalCharOffset` are integers ≥ 0; `progress` is finite and in 0..1; all integer values obey safe-integer bounds; `snippet` ≤ 200 Unicode scalars; `cfi` ≤ 4096 Unicode scalars. Raw validation requires every Locator key, including nullable `cfi`/`globalCharOffset`. Offsets use UTF-16 code units.
+- **Args:** `{ bookId, locator: Locator, moved: boolean }`. `moved`: the reader went on or elsewhere since the last save that was written (scrolling, a page turn, a jump). False when only the layout made the place another one: opening the book, a new size, style or page view, or measuring the text. Validation: `sectionIndex`, `charOffset` and `globalCharOffset` are integers ≥ 0; `progress` is finite and in 0..1; all integer values obey safe-integer bounds; `snippet` ≤ 200 Unicode scalars; `cfi` ≤ 4096 Unicode scalars. Raw validation requires every Locator key, including nullable `cfi`/`globalCharOffset`. Offsets use UTF-16 code units.
 - **Returns:** `null`.
 - **Errors:** `INVALID_ARGUMENT`, `BOOK_NOT_FOUND`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`.
 - **Side effects, in one transaction:** upsert `positions` (`locator_json` = the locator as serialized by Rust, `updated_at` = now); `books.progress` = `locator.progress`; `finished_at` follows the rule below. No events.
 - **Finished rule** (compares with the position stored before this save):
   - Set `finished_at` = now, if it is null, only when progress **crosses** 0.995: the stored progress was below it, or there was no stored position, and the new progress is at or above it. Saving again at the end does not mark a book the user has marked as not finished.
-  - Clear `finished_at` when the position really moved and the new progress is below 0.95 (the reader only peeked at the end, or is reading the book again).
-  - Otherwise leave it alone. Opening a book saves the restored position, which layout can shift by up to a page, so this is not a move: the same section (for TXT, the same text) and at most 100 characters later or 4096 earlier. The first save of a book is not a move either.
+  - Clear `finished_at` when `moved` is true and the new progress is below 0.95 (the reader only peeked at the end, or is reading the book again).
+  - Otherwise leave it alone. Rust does not judge from the distance whether the reader moved.
 - **UI (NAV-01):** save 1 s after scrolling settles, on mode switch, on book close, on `boss://hidden` and before `app_quit`. At most one save in flight per book.
 
 Example (`examples/position_save.json`):
@@ -559,7 +559,8 @@ Example (`examples/position_save.json`):
       "globalCharOffset": null,
       "progress": 0.2011,
       "snippet": "The Mail Coach. It was the Dover"
-    }
+    },
+    "moved": true
   },
   "result": null
 }

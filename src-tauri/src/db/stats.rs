@@ -458,14 +458,14 @@ mod tests {
         db.book_set_total_chars(ID, 60_000).unwrap();
         assert_eq!(left(&db), Some(60_000));
         // Two chapters and forty pictures after them: 57,000 characters in is 57% of the book.
-        db.position_save(ID, at(Some(57_000), 0.57)).unwrap();
+        db.position_save(ID, at(Some(57_000), 0.57), true).unwrap();
         assert_eq!(left(&db), Some(3_000));
-        db.position_save(ID, at(Some(60_000), 0.8)).unwrap();
+        db.position_save(ID, at(Some(60_000), 0.8), true).unwrap();
         assert_eq!(left(&db), Some(0));
-        db.position_save(ID, at(Some(59_000), 1.0)).unwrap();
+        db.position_save(ID, at(Some(59_000), 1.0), true).unwrap();
         assert_eq!(left(&db), Some(0));
         // A position from before the book was measured.
-        db.position_save(ID, at(None, 0.25)).unwrap();
+        db.position_save(ID, at(None, 0.25), true).unwrap();
         assert_eq!(left(&db), Some(45_000));
         // The offsets of a TXT miss the spaces its pages leave out; its progress does not.
         db.with(|c| {
@@ -473,7 +473,7 @@ mod tests {
                 .map_err(db_error)
         })
         .unwrap();
-        db.position_save(ID, at(Some(10_000), 0.25)).unwrap();
+        db.position_save(ID, at(Some(10_000), 0.25), true).unwrap();
         assert_eq!(left(&db), Some(45_000));
     }
     #[test]

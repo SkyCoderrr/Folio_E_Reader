@@ -610,7 +610,7 @@ pub struct BookOpenResult {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PositionSaveArgs { pub book_id: BookId, pub locator: Locator }
+pub struct PositionSaveArgs { pub book_id: BookId, pub locator: Locator, pub moved: bool }
 
 // ───────────── TXT (M4, stable) ─────────────
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

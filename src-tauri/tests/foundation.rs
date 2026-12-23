@@ -364,7 +364,7 @@ fn unreadable_file_is_skipped_without_aborting_the_library() {
         db.open_book(&id).unwrap_err().code,
         ErrorCode::BookFileMissing
     );
-    db.position_save(&id, json!({"sectionIndex":0,"cfi":null,"charOffset":7,"globalCharOffset":7,"progress":0.5,"snippet":"saved"})).unwrap();
+    db.position_save(&id, json!({"sectionIndex":0,"cfi":null,"charOffset":7,"globalCharOffset":7,"progress":0.5,"snippet":"saved"}), true).unwrap();
     // The denial applies only to ReadData. TempDir can still delete this file.
 }
 

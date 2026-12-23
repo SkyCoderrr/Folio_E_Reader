@@ -95,18 +95,23 @@ export function parseLocator(value: unknown): Locator | undefined {
 }
 export interface PositionStore {
   get(key: string): Promise<unknown>;
-  set(key: string, value: Locator): Promise<unknown>;
+  set(key: string, value: Locator, moved: boolean): Promise<unknown>;
 }
 const ipcStore: PositionStore = {
   get: (bookId) => invoke('position_get', { bookId }),
-  set: (bookId, locator) => invoke('position_save', { bookId, locator }),
+  set: (bookId, locator, moved) => invoke('position_save', { bookId, locator, moved }),
 };
+/** `moved`: the reader went there. Else it is the place on disk, as a new layout reports it. */
+interface Unsaved {
+  locator: Locator;
+  moved: boolean;
+}
 /**
  * Places that are not known to be on disk yet, per book. A book closed while its position could not
  * be written (or was still being written) opens there again as long as the app runs, instead of at
  * the older place on disk, which reading on would then make final.
  */
-const unsaved = new Map<string, Locator>();
+const unsaved = new Map<string, Unsaved>();
 export const unsavedPlaces = {
   /** Tests. */
   reset: (): void => unsaved.clear(),
@@ -115,7 +120,7 @@ export const unsavedPlaces = {
 /** One write in flight; newer pending positions replace older ones. Failures remain retryable. */
 export class PositionPersistence {
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private pending: Locator | undefined;
+  private pending: Unsaved | undefined;
   private flight: Promise<void> | undefined;
   constructor(
     readonly key: string,
@@ -125,22 +130,23 @@ export class PositionPersistence {
   async restore() {
     const kept = unsaved.get(this.key);
     if (!kept) return parseLocator(await this.store.get(this.key));
-    this.schedule(kept);
-    return kept;
+    this.schedule(kept.locator);
+    return kept.locator;
   }
-  private want(locator: Locator) {
-    this.pending = { ...locator };
+  /** What is not on disk yet stays the reader's move, also when only the layout changed since. */
+  private want(locator: Locator, moved: boolean) {
+    this.pending = { locator: { ...locator }, moved: moved || !!unsaved.get(this.key)?.moved };
     unsaved.set(this.key, this.pending);
   }
-  schedule(locator: Locator) {
-    this.want(locator);
+  schedule(locator: Locator, moved = false) {
+    this.want(locator, moved);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       void this.flush().catch(this.onError);
     }, 1000);
   }
   async flush(locator?: Locator): Promise<void> {
-    if (locator) this.want(locator);
+    if (locator) this.want(locator, false);
     clearTimeout(this.timer);
     if (this.flight) {
       await this.flight;
@@ -150,7 +156,7 @@ export class PositionPersistence {
     const next = this.pending;
     this.pending = undefined;
     this.flight = this.store
-      .set(this.key, next)
+      .set(this.key, next.locator, next.moved)
       .then(() => {
         if (unsaved.get(this.key) === next) unsaved.delete(this.key);
       })

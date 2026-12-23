@@ -5,7 +5,7 @@ mod chapters;
 mod epub_chars;
 pub mod migrations;
 mod own_files;
-pub(crate) mod positions;
+mod positions;
 mod repo;
 use crate::{contract::*, profile::Profile};
 pub(crate) use own_files::OwnFiles;

@@ -533,7 +533,7 @@ export interface BookRecord {
   addedAt: UnixMs;
   lastOpenedAt: UnixMs | null;
   /** Finished iff non-null. Set when progress crosses 0.995 or by book_set_finished; cleared by
-   * book_set_finished, or by position_save when reading resumes below 0.95. */
+   * book_set_finished, or by position_save when the reader moves on below 0.95. */
   finishedAt: UnixMs | null;
 }
 
@@ -643,6 +643,8 @@ export interface BookSetFinishedArgs {
 export interface PositionSaveArgs {
   bookId: BookId;
   locator: Locator;
+  /** The reader went on or elsewhere since the last save. Opening, resizing and restyling are no moves. */
+  moved: boolean;
 }
 
 // ───────────────────────────── TXT (M4, stable) ─────────────────────────────

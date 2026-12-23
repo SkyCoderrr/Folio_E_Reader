@@ -812,7 +812,11 @@ export class ReaderSession {
     this.#end.relocated(locator.progress >= 1);
     this.#scheduleMarks();
     this.#setPosition(locator);
-    if (this.#ready && !this.#repaging) this.#persistence?.schedule(locator);
+    if (this.#ready && !this.#repaging) {
+      // A new size can put the end of the book in view, which is reported as scrolling.
+      const moved = (reason === 'scroll' || reason === 'goto') && !(before && samePlace(before, locator));
+      this.#persistence?.schedule(locator, moved);
+    }
   }
 
   /** An estimate, for the reading stats only: what counts as one page read. */
