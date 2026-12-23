@@ -9,7 +9,6 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('sonner', () => ({ toast: mocks.toast, Toaster: () => null }));
 vi.mock('../../ipc/commands', () => ({ invoke: mocks.invoke }));
-vi.mock('../../ui/returnFocus', () => ({ returnFocus: () => undefined }));
 
 import { BUILTIN_PRESETS } from '../../engine/style/readingStyle';
 import { useSettings } from '../../state/settingsStore';

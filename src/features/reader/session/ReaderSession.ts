@@ -635,7 +635,6 @@ export class ReaderSession {
     this.#set({ ready: true, effectivePages: renderer.getEffectivePagesPerView() });
     this.#visibility();
     this.#scheduleMarks();
-    this.#focusIfNobodyHas();
     this.panels.textReady();
     // Settings that changed while mounting are applied by the queued transitions they scheduled.
   }
@@ -1105,12 +1104,6 @@ export class ReaderSession {
     });
   };
 
-  /** The text is there: the keyboard belongs to it, unless a control, a panel or a dialog has it. */
-  #focusIfNobodyHas(): void {
-    const focused = document.activeElement;
-    if ((!focused || focused === document.body) && !this.#suspended && !overlays.covering()) this.panels.focusText();
-  }
-
   setSearchQuery = (query: string): void => this.#search.setQuery(query);
   setSearchScope = (scope: SearchScope): void => this.#search.setScope(scope);
 
@@ -1172,10 +1165,10 @@ export class ReaderSession {
   };
 
   /**
-   * G0: a pointer click on a chrome button, link, tab or TOC entry, or on nothing in particular, hands
-   * keyboard focus back to the text, so the reading keys work without another click. Keyboard
-   * activation (click detail 0) keeps focus where the user put it; a value control (field, slider,
-   * select) keeps it too; a menu, popover or dialog that opened takes focus itself (it is then covering).
+   * G0: a pointer click on a chrome button, link, tab or TOC entry hands keyboard focus back to the
+   * text, so the reading keys work without another click. Keyboard activation (click detail 0) keeps
+   * focus where the user put it; a value control (field, slider, select) keeps it too; a menu, popover
+   * or dialog that opened takes focus itself (it is then covering).
    */
   #pointerFocus = (e: MouseEvent): void => {
     if (e.detail === 0 || this.#suspended || overlays.covering()) return;
@@ -1183,9 +1176,8 @@ export class ReaderSession {
     if (path.includes(this.#host)) return;
     const control = path.find(keyOwner) as Element | undefined;
     const owner = control && keyOwner(control);
+    if (e.button !== 0 || (owner !== 'navigation' && owner !== 'activator')) return;
     const focused = document.activeElement;
-    const used = e.button === 0 && (owner === 'navigation' || owner === 'activator');
-    if (!used && focused !== document.body) return;
     // The click opened a field that has the cursor by now (the Search tab, Clear search).
     if (keyOwner(focused) === 'entry' && !path.includes(focused!)) return;
     this.panels.focusText();
@@ -1224,7 +1216,7 @@ export class ReaderSession {
         if (phase === 'down') this.stepHistory(action === 'history.back' ? 'back' : 'forward');
         return true;
       case 'position.goto':
-        if (phase === 'down') this.panels.onceReady(() => this.panels.setGoto(!this.#state.goto, true));
+        if (phase === 'down') this.panels.onceReady(() => this.panels.setGoto(!this.#state.goto));
         return true;
       // Chrome actions (also while opening and with a panel open).
       case 'bookmark.toggle': // the text goes on: marking a place in passing never pauses auto-scroll

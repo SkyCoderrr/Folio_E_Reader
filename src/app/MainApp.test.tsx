@@ -357,6 +357,16 @@ it('Ctrl+, opens Settings and closes it, back to where it was opened', async () 
   expect(here()).toBe('notes');
 });
 
+it('closing Settings gives the focus back to what had it', async () => {
+  await start();
+  button('Notes').focus();
+  await press('Comma', { ctrlKey: true });
+  button('pane').focus();
+  await press('Comma', { ctrlKey: true });
+  expect(here()).toBe('library');
+  expect(document.activeElement).toBe(button('Notes'));
+});
+
 it('a book is not wanted any more after Escape, another screen or a dialog', async () => {
   await start();
   const respond = ipc.invoke.getMockImplementation()!;

@@ -49,7 +49,6 @@ export default function StatsDemo() {
           speedLabel="40 px/s"
           onAction={() => setPaused((p) => !p)}
           onHold={() => undefined}
-          focusHome={() => null}
         />
       </div>
     );

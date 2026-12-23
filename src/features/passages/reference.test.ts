@@ -6,7 +6,6 @@ import { ReferenceShelf, textLocator, type Reference } from './reference';
 
 const { toast } = vi.hoisted(() => ({ toast: Object.assign(vi.fn(), { dismiss: vi.fn() }) }));
 vi.mock('sonner', () => ({ toast }));
-vi.mock('../../ui/returnFocus', () => ({ returnFocus: () => undefined }));
 beforeEach(() => vi.clearAllMocks());
 
 const bookOf = (...bodies: string[]) =>

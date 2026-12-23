@@ -1,6 +1,7 @@
-import { useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
+import { useContext, useRef, type MouseEvent, type ReactNode } from 'react';
 import { invoke } from '../ipc/commands';
 import { CaptionButtons } from './CaptionButtons';
+import { useFocusReturn } from './focusHome';
 import { IconButton } from './IconButton';
 import { PanelLeftCloseIcon, PanelLeftIcon } from './icons';
 import { NO_DRAG_SELECTOR, dragAction } from './titleBarActions';
@@ -38,16 +39,6 @@ interface Props {
 
 const warn = (e: unknown) => console.warn('window command failed', e);
 
-/** Focusable only until focus moves on: a click on the bar must not focus it, or the reader's stays up. */
-function focusOnce(el: HTMLElement) {
-  const release = () => el.removeAttribute('tabindex');
-  el.tabIndex = -1;
-  el.focus({ preventScroll: true });
-  // The reader's bar is inert under Settings: it cannot take focus, so it would never lose it either.
-  if (document.activeElement === el) el.addEventListener('blur', release, { once: true });
-  else release();
-}
-
 /** Frameless title bar: drag region, slots, caption buttons (PRD 6.8). */
 export function TitleBar({
   title,
@@ -60,20 +51,7 @@ export function TitleBar({
 }: Props) {
   const windowState = useWindowState();
   const fullscreen = windowState?.fullscreen ?? false;
-  const fullscreenKey = useShortcut('fullscreen.toggle');
   const native = useContext(TitleBarModeContext) === 'native';
-
-  // Full screen swaps the window buttons, and the focused one goes with them. Focus then belongs to
-  // the text in the reader (unless Settings covers it), and to the bar anywhere else.
-  const bar = useRef<HTMLElement>(null);
-  const wasFullscreen = useRef(fullscreen);
-  useLayoutEffect(() => {
-    if (wasFullscreen.current === fullscreen) return;
-    wasFullscreen.current = fullscreen;
-    if (document.activeElement !== document.body) return;
-    document.querySelector<HTMLElement>('[data-reading-surface]')?.focus({ preventScroll: true });
-    if (document.activeElement === document.body && bar.current) focusOnce(bar.current);
-  }, [fullscreen]);
 
   /** The last press was on the empty part of this bar. */
   const pressed = useRef(false);
@@ -101,7 +79,6 @@ export function TitleBar({
 
   return (
     <header
-      ref={bar}
       className={styles.bar}
       data-inactive={windowState?.focused === false || undefined}
       onMouseDown={onMouseDown}
@@ -126,17 +103,27 @@ export function TitleBar({
       {actions ? <div className={styles.actions}>{actions}</div> : null}
       {fullscreen ? (
         // Also with the native title bar: Windows hides that one in full screen.
-        <button
-          type="button"
-          className={styles.exitFullscreen}
-          onClick={() => void invoke('window_set_fullscreen', { fullscreen: false }).catch(warn)}
-        >
-          Exit full screen
-          {fullscreenKey ? <kbd className={styles.kbd}>{fullscreenKey}</kbd> : null}
-        </button>
+        <ExitFullscreen />
       ) : showCaptionButtons && !native ? (
         <CaptionButtons windowState={windowState} active={captionActive} onClose={onClose} />
       ) : null}
     </header>
+  );
+}
+
+function ExitFullscreen() {
+  const button = useRef<HTMLButtonElement>(null);
+  const shortcut = useShortcut('fullscreen.toggle');
+  useFocusReturn(button); // it goes with what it did
+  return (
+    <button
+      ref={button}
+      type="button"
+      className={styles.exitFullscreen}
+      onClick={() => void invoke('window_set_fullscreen', { fullscreen: false }).catch(warn)}
+    >
+      Exit full screen
+      {shortcut ? <kbd className={styles.kbd}>{shortcut}</kbd> : null}
+    </button>
   );
 }

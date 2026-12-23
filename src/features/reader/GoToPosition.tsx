@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { Popover } from '../../ui/Popover';
 import { useShortcut } from '../../ui/useShortcut';
 import { bookPercent } from '../toc/bookPercent';
@@ -11,27 +10,18 @@ export interface GoToPositionProps {
   onOpenChange: (open: boolean) => void;
   places: GoToPlaces;
   onGo: (progress: number) => void;
-  /** Where the focus goes when it closes. `left`: a place was chosen. */
-  focusHome: (left: boolean) => HTMLElement | null;
+  /** Closes it: a place was chosen. */
+  onLeave: () => void;
 }
 
 /** The percentage in the footer; pressing it (or Ctrl+G) asks where to go. */
-export function GoToPosition({ progress, open, onOpenChange, places, onGo, focusHome }: GoToPositionProps) {
+export function GoToPosition({ progress, open, onOpenChange, places, onGo, onLeave }: GoToPositionProps) {
   const shortcut = useShortcut('position.goto');
-  const left = useRef(false);
-  useEffect(() => {
-    if (open) left.current = false;
-  }, [open]);
-  const leave = () => {
-    left.current = true;
-    onOpenChange(false);
-  };
   return (
     <Popover
       label="Go to"
       open={open}
       onOpenChange={onOpenChange}
-      focusHome={() => focusHome(left.current)}
       tooltip={{ label: 'Go to a chapter or position', shortcut, align: 'end', above: true }}
       trigger={
         <button
@@ -43,7 +33,7 @@ export function GoToPosition({ progress, open, onOpenChange, places, onGo, focus
         </button>
       }
     >
-      <GoToForm places={places} progress={progress} onGo={onGo} onClose={leave} />
+      <GoToForm places={places} progress={progress} onGo={onGo} onClose={onLeave} />
     </Popover>
   );
 }

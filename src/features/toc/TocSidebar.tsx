@@ -12,6 +12,7 @@ import {
 import { flushSync } from 'react-dom';
 import { ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
 import type { TocItem } from '../../engine/book/BookSource';
+import { nobodyHasFocus } from '../../ui/focusHome';
 import { enterList, moveInRows, rowFor, rowsIn } from '../../ui/listKeys';
 import { ListPlaces, useListPlace } from '../../ui/listPlaces';
 import { useShortcut } from '../../ui/useShortcut';
@@ -380,12 +381,11 @@ function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarPr
   // A deleted row takes the focus with it: it goes to the row that took its place, else the last
   // one, else the tab, so deleting several in a row needs no way back from the top of the page.
   const deleted = useRef<number | null>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const index = deleted.current;
     if (index === null) return;
     deleted.current = null;
-    const active = document.activeElement;
-    if (active && active !== document.body) return; // focus is somewhere on purpose
+    if (!nobodyHasFocus()) return; // focus is somewhere on purpose
     const rows = rowsIn(list.current);
     (rows[Math.min(index, rows.length - 1)] ?? document.getElementById('toc-tab-bookmarks'))?.focus();
   }, [list, bookmarks]);

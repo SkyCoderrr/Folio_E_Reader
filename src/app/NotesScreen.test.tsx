@@ -224,7 +224,7 @@ it('has a way on when the list cannot be read, and words for an empty one', asyn
   ipc.annotationsList.mockResolvedValueOnce({ annotations: [], books: [] });
   await act(async () => named('Try again').click());
   expect(document.body.textContent).toContain('No highlights yet');
-  expect(document.activeElement).toBe(document.querySelector('[data-notes-page]'));
+  await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('main')));
   await key(document.activeElement!, 'Escape');
   expect(here()).toBe('library');
 });
@@ -244,7 +244,6 @@ it('draws only the first rows of a long list, and more when it is scrolled', asy
   );
   expect(quotes().length).toBeGreaterThan(first);
 });
-
 it('a list that is scrolled down keeps its place when a key leads into it; a new filter starts at its top', async () => {
   await show();
   const list = document.querySelector('section')!.parentElement!;

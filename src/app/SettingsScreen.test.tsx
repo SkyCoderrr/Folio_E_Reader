@@ -30,13 +30,12 @@ let disk: Settings;
 let broken = false;
 
 /** The part of the app that matters here: the view behind is inert while Settings is open. */
-function App({ reader, open }: { reader: boolean; open: boolean }) {
+function App({ open }: { open: boolean }) {
   useSettingsNotice(!open);
   return (
     <>
       <div inert={open || undefined}>
         <button type="button">Reading stats</button>
-        {reader ? <div data-reading-surface="" tabIndex={-1} /> : null}
       </div>
       {open ? (
         <SettingsScreen
@@ -81,12 +80,8 @@ afterEach(async () => {
   act(() => root.unmount());
   host.remove();
 });
-let reader = false;
-const toggle = (open: boolean) => act(async () => root.render(<App reader={reader} open={open} />));
-const mount = (inReader = false) => {
-  reader = inReader;
-  return toggle(false);
-};
+const toggle = (open: boolean) => act(async () => root.render(<App open={open} />));
+const mount = () => toggle(false);
 const commitPattern = (value: string) =>
   act(async () => {
     const field = host.querySelector('textarea')!;
@@ -96,27 +91,6 @@ const commitPattern = (value: string) =>
     field.blur();
   });
 const errors = () => mocks.toast.error.mock.calls;
-
-it('closing gives focus back to the control it was opened from', async () => {
-  await mount();
-  const from = host.querySelector('button')!;
-  from.focus();
-  await toggle(true);
-  expect(document.activeElement).not.toBe(from);
-  await toggle(false);
-  expect(document.activeElement).toBe(from);
-});
-
-it('in the reader, focus goes to the text when that control is gone', async () => {
-  await mount(true);
-  const gone = document.createElement('button');
-  document.body.append(gone);
-  gone.focus();
-  await toggle(true);
-  gone.remove();
-  await toggle(false);
-  expect(document.activeElement).toBe(host.querySelector('[data-reading-surface]'));
-});
 
 it('a refused pattern already shown in Settings needs no toast; one that was not gets it once', async () => {
   await mount();

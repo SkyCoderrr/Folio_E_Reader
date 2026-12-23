@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { SETTINGS_PANES } from '@contract/types';
 import type {
   ActionId,
@@ -10,6 +10,7 @@ import type {
 } from '@contract/types';
 import { BackButton } from '../../ui/BackButton';
 import { TitleBar } from '../../ui/TitleBar';
+import { useFocusHome } from '../../ui/useFocusHome';
 import { KeyboardPane, type KeymapEntry } from './KeyboardPane';
 import {
   AboutPane,
@@ -89,6 +90,10 @@ export function SettingsPage(p: SettingsPageProps) {
     requestAnimationFrame(() => document.getElementById(`settings-tab-${next}`)?.focus());
   };
 
+  // Focus lands on the pane's heading, not on Back: no ring, no tooltip. Tab moves into the pane.
+  const heading = useRef<HTMLHeadingElement>(null);
+  useFocusHome(() => heading.current);
+
   const narrow = useNarrow();
   const common = { settings, onPatch: p.onPatch };
   return (
@@ -131,8 +136,7 @@ export function SettingsPage(p: SettingsPageProps) {
         >
           <div className={styles.paneInner}>
             {p.alerts ? <div className={styles.alerts}>{p.alerts}</div> : null}
-            {/* Focus lands here on open (no ring, no tooltip); Tab moves into the pane. */}
-            <h2 className={styles.paneTitle} tabIndex={-1} data-settings-autofocus>
+            <h2 ref={heading} className={styles.paneTitle} tabIndex={-1}>
               {PANE_LABELS[pane]}
             </h2>
             {pane === 'general' && <GeneralPane {...common} />}

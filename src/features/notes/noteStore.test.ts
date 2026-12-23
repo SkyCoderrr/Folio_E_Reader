@@ -14,12 +14,12 @@ const { ipc, toast } = vi.hoisted(() => ({
 }));
 vi.mock('../../ipc/commands', async (original) => ({ ...(await original<object>()), ...ipc }));
 vi.mock('sonner', () => ({ toast }));
-vi.mock('../../ui/returnFocus', () => ({ returnFocus: () => undefined }));
 
 const news: NoteChange[] = [];
 beforeEach(async () => {
   noteStore.reset();
   vi.resetAllMocks();
+  vi.stubGlobal('requestAnimationFrame', vi.fn()); // no page here: nothing to focus
   news.length = 0;
   ipc.annotationsList.mockResolvedValue({
     annotations: [noteRow('1'), noteRow('2', { color: 'rose' })],

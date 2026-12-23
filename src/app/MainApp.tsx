@@ -40,7 +40,11 @@ export default function MainApp() {
   const [, layoutChanged] = useState(0);
   useEffect(() => watchKeyboardLayout(() => layoutChanged((v) => v + 1)), []);
   const { screen, settings: settingsOpen } = useNavigation();
-  useOverlay('app.settings', 'screen', settingsOpen, back); // #13: it covers what is below
+  const settingsScreen = useRef<HTMLDivElement>(null);
+  // #13: it covers what is below
+  useOverlay('app.settings', 'screen', settingsOpen, back, {
+    holds: (el) => !!settingsScreen.current?.contains(el),
+  });
   useSettingsNotice(!settingsOpen);
   const [bossStatus, setBossStatus] = useState<BossKeyStatus | null>(null);
   const info = useLibrary((s) => s.info);
@@ -169,6 +173,7 @@ export default function MainApp() {
       </div>
       {settingsOpen && (
         <div
+          ref={settingsScreen}
           data-settings-screen
           style={{
             position: 'fixed',

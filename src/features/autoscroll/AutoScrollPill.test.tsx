@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
+import { addScreen } from '../../ui/focusHome';
 import { AutoScrollPill } from './AutoScrollPill';
 
 it('shows the state and does everything the keys do; the text gets the focus when it goes', async () => {
@@ -12,7 +13,7 @@ it('shows the state and does everything the keys do; the text gets the focus whe
   const root = createRoot(container);
   const onAction = vi.fn();
   const onHold = vi.fn();
-  const home = () => text;
+  const leave = addScreen({ home: () => text, reading: true });
   const render = (paused: boolean) =>
     act(async () =>
       root.render(
@@ -21,7 +22,6 @@ it('shows the state and does everything the keys do; the text gets the focus whe
           speedLabel="40 px/s"
           onAction={onAction}
           onHold={onHold}
-          focusHome={home}
         />,
       ),
     );
@@ -43,6 +43,7 @@ it('shows the state and does everything the keys do; the text gets the focus whe
   await act(async () => root.render(null));
   expect(document.activeElement).toBe(text);
   await act(async () => root.unmount());
+  leave();
   container.remove();
   text.remove();
 });
@@ -54,7 +55,7 @@ it('a click hands the focus to the text, but the pointer still rests on the cont
   const onHold = vi.fn();
   await act(async () =>
     root.render(
-      <AutoScrollPill paused={false} speedLabel="40 px/s" onAction={() => undefined} onHold={onHold} focusHome={() => null} />,
+      <AutoScrollPill paused={false} speedLabel="40 px/s" onAction={() => undefined} onHold={onHold} />,
     ),
   );
   const pill = container.querySelector('[role="group"]')!;

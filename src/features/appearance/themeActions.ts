@@ -1,4 +1,5 @@
 import type { Preset } from '@contract/types';
+import { nobodyHasFocus } from '../../ui/focusHome';
 import { dropToast, undoToast } from '../../ui/undoToast';
 import { useSettings, type Discarded } from '../../state/settingsStore';
 
@@ -73,12 +74,13 @@ export const THEMES_ROOT = { 'data-themes-root': '' };
 
 /**
  * A step that takes its own button away leaves the keyboard on a theme: its card, or the button of
- * its menu, which is where Edit was chosen.
+ * its menu, which is where Edit was chosen. Called after the step: the button goes at the end of the
+ * event it was pressed in, and nobody else has asked for the focus yet.
  */
 export function focusTheme(from: Element | null, id = api().settings.activePresetId, menu = false) {
   const root = from?.closest('[data-themes-root]');
-  requestAnimationFrame(() => {
-    if (document.activeElement && document.activeElement !== document.body) return;
+  queueMicrotask(() => {
+    if (!nobodyHasFocus()) return;
     const theme = root?.querySelector(`[data-theme-id="${CSS.escape(id)}"]`);
     const buttons = theme?.querySelectorAll('button');
     (menu ? buttons?.[1] : buttons?.[0])?.focus();

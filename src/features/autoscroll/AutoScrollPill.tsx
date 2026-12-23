@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import type { ActionId } from '@contract/types';
 import { Minus, Pause, Play, Plus, X } from 'lucide-react';
 import { useShortcuts } from '../../ui/useShortcut';
-import { useFocusReturn } from '../reader/useFocusReturn';
+import { useFocusReturn } from '../../ui/focusHome';
 import styles from './AutoScrollPill.module.css';
 
 export interface AutoScrollPillProps {
@@ -12,7 +12,6 @@ export interface AutoScrollPillProps {
   onAction: (action: ActionId) => void;
   /** The pointer or the focus is on the controls: they must not fade away under it. */
   onHold: (held: boolean) => void;
-  focusHome: () => HTMLElement | null;
 }
 
 /** Auto-scroll state and controls (AS-03), for the mouse as well as the keys. */
@@ -21,7 +20,6 @@ export function AutoScrollPill({
   speedLabel,
   onAction,
   onHold,
-  focusHome,
 }: AutoScrollPillProps) {
   const ref = useRef<HTMLDivElement>(null);
   const sc = useShortcuts();
@@ -31,7 +29,7 @@ export function AutoScrollPill({
     Object.assign(held.current, change);
     onHold(held.current.hovered || held.current.focused);
   };
-  useFocusReturn(ref, focusHome);
+  useFocusReturn(ref);
   const button = (label: string, action: ActionId, key: ActionId, icon: React.ReactNode) => {
     const shortcut = sc(key);
     return (

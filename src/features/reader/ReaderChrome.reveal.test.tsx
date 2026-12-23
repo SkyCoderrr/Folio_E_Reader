@@ -2,6 +2,7 @@
 import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { addScreen } from '../../ui/focusHome';
 import { ReaderChrome } from './ReaderChrome';
 
 vi.mock('../../ui/TitleBar', () => ({
@@ -19,13 +20,12 @@ vi.mock('../../ui/Popover', () => ({
 let root: Root, container: HTMLElement;
 const text = () => container.querySelector<HTMLElement>('#text')!;
 const visible = () => container.querySelector<HTMLElement>('[data-visible]')!.dataset.visible;
-const home = () => text();
+let leave: () => void;
 const render = (pinned: boolean) =>
   act(async () =>
     root.render(
       <ReaderChrome
         pinned={pinned}
-        focusHome={home}
         footer={<button type="button">Percent</button>}
       >
         <div id="text" tabIndex={-1}>
@@ -48,10 +48,12 @@ beforeEach(async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
+  leave = addScreen({ home: text, reading: true });
   await render(false);
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  leave();
   container.remove();
 });
 

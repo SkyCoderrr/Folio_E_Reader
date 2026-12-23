@@ -22,6 +22,7 @@ vi.mock('../ipc/events', () => ({
 }));
 
 import { overlays } from '../state/overlayStore';
+import { addScreen } from '../ui/focusHome';
 import { useLibrary } from '../state/libraryStore';
 import { useSettings } from '../state/settingsStore';
 import { TitleBar } from '../ui/TitleBar';
@@ -174,47 +175,22 @@ it('draws no caption buttons under the native title bar, but still offers the wa
 
 it('never drops focus when full screen swaps the window buttons', async () => {
   await mount();
+  const home = document.createElement('div');
+  home.tabIndex = -1;
+  host.append(home);
+  const leave = addScreen({ home: () => home, reading: false });
   host.querySelector<HTMLElement>('[aria-label="Maximize"]')!.focus();
   await key('F11');
-  expect(document.activeElement).toBe(host.querySelector('header'));
+  expect(document.activeElement).toBe(home);
   const exit = [...host.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Exit full screen'))!;
   exit.focus();
-  const surface = document.createElement('div');
-  surface.tabIndex = -1;
-  surface.dataset.readingSurface = '';
-  host.append(surface);
   await act(async () => exit.click());
-  expect(document.activeElement).toBe(surface);
-  expect(host.querySelector('header')!.hasAttribute('tabindex')).toBe(false); // a click cannot focus it
+  expect(document.activeElement).toBe(home);
   // Focus anywhere else stays where it is.
   field().focus();
   await key('F11', field());
   expect(document.activeElement).toBe(field());
-});
-
-it('leaves the title bar under Settings unfocusable', async () => {
-  // jsdom ignores inert; a browser refuses focus inside it.
-  const focus = HTMLElement.prototype.focus;
-  const spy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
-    if (!this.closest('[inert]')) focus.call(this, options);
-  });
-  await act(async () =>
-    root.render(
-      <WindowShell>
-        <div inert>
-          <TitleBar title="Book" />
-        </div>
-        <TitleBar title="Settings" />
-      </WindowShell>,
-    ),
-  );
-  await key('F11');
-  const [reader, settings] = host.querySelectorAll('header');
-  expect(document.activeElement).toBe(settings);
-  expect(reader.hasAttribute('tabindex')).toBe(false);
-  settings.blur();
-  expect(settings.hasAttribute('tabindex')).toBe(false);
-  spy.mockRestore();
+  leave();
 });
 
 it('never shows the browser page menu, except on text fields', async () => {

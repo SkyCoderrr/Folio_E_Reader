@@ -4,7 +4,6 @@
  * another one opens, on a press on the text or on Escape is the overlay store's to decide.
  */
 import type { TextPoint } from '../../../engine/search';
-import { keyOwner } from '../../../engine/input/keyRouter';
 import { overlays } from '../../../state/overlayStore';
 import { useSettings } from '../../../state/settingsStore';
 import type { ReferenceShelf } from '../../passages/reference';
@@ -43,27 +42,12 @@ export interface PanelsHooks {
 }
 
 const SIDEBAR = 'reader.sidebar';
-const GOTO_FIELD = 'reader-goto';
 const focused = () => document.activeElement as HTMLElement | null;
 const inSidebar = (el: Element | null) => !!el?.closest('[data-reader-sidebar]');
-/**
- * What had the focus before a panel took it, if it is a control that is still there. After a jump
- * the text has the reader's attention, unless they are writing a note.
- */
-const backTo = (from: HTMLElement | null, jumped: boolean): HTMLElement | null =>
-  from?.isConnected &&
-  keyOwner(from) &&
-  !from.closest('[inert]') &&
-  (!jumped || from.closest('[data-note-card]'))
-    ? from
-    : null;
 
 export class ReaderPanels {
   readonly #host: HTMLElement;
   readonly #hooks: PanelsHooks;
-  /** What had the focus when a key opened "Go to", or took it into the sidebar. */
-  #gotoFrom: HTMLElement | null = null;
-  #sidebarFrom: HTMLElement | null = null;
   /** The tab beside the text that a search was opened over: it is only borrowed. */
   #under: SidebarTab | null = null;
   #fieldStamp = 0;
@@ -83,6 +67,10 @@ export class ReaderPanels {
 
   /** Hands the keyboard back to the text. */
   focusText = (): void => this.#host.focus({ preventScroll: true });
+  /** A place was chosen: the text has the reader's attention, unless they are writing a note. */
+  #arrived(): void {
+    if (!focused()?.closest('[data-note-card]')) this.focusText();
+  }
 
   /** Now, or as soon as the text is there. Another panel that is asked for meanwhile comes instead. */
   onceReady(act: () => void): void {
@@ -113,13 +101,6 @@ export class ReaderPanels {
     useSettings.getState().patch({ ui: { tocOpen: open } });
   }
 
-  /** The focus goes into the sidebar: Escape leads back to where a key took it from. */
-  #enter(byKey: boolean): void {
-    const from = focused();
-    if (from?.id === GOTO_FIELD) this.#sidebarFrom = this.#gotoFrom;
-    else if (!inSidebar(from)) this.#sidebarFrom = byKey ? from : null;
-  }
-
   /** The one place where the sidebar changes: what is remembered, borrowed and marked goes with it. */
   #setSidebar(patch: Partial<PanelsState['sidebar']>): void {
     const { search } = this.#hooks;
@@ -129,7 +110,15 @@ export class ReaderPanels {
     if (!sidebar.open || sidebar.tab !== 'search') this.#under = null;
     else if (before.open && !searched && !this.#floats(before.tab)) this.#under = before.tab;
     this.#hooks.set({ sidebar });
-    if (sidebar.open) overlays.open({ id: SIDEBAR, kind: 'panel', kept: () => !this.#floats(), close: (reason) => this.close(reason === 'escape') });
+    if (sidebar.open)
+      overlays.open({
+        id: SIDEBAR,
+        kind: 'panel',
+        kept: () => !this.#floats(),
+        close: (reason) => this.close(reason === 'escape'),
+        holds: inSidebar,
+        leavesFocus: !patch.focus && !patch.field,
+      });
     else overlays.close(SIDEBAR);
     // A search is for a single use too: it changes nothing about the next book.
     if (sidebar.tab !== 'search') this.#remember(sidebar.open);
@@ -164,7 +153,6 @@ export class ReaderPanels {
     this.#asked = null;
     const { open, tab: shown, focus } = this.#hooks.state().sidebar;
     if (toggle && open && shown === tab) return this.close(byKey);
-    if (byKey) this.#enter(true);
     this.#setSidebar({ open: true, tab, ...(open ? {} : { animate: !byKey }), ...(byKey ? { focus: focus + 1 } : {}) });
   };
   /** The sidebar button of the title bar: closes it whatever it shows. */
@@ -188,7 +176,6 @@ export class ReaderPanels {
     if (byKey && !inSidebar(focused())) text ??= searchTerm(selectedOnPage(this.#host)) ?? undefined;
     if (text !== undefined && before) search.searchEarlier(text, before);
     else if (text !== undefined) search.searchBook(text);
-    this.#enter(byKey);
     this.#setSidebar({ open: true, tab: 'search', animate: !byKey, field: ++this.#fieldStamp });
   };
   /** The toolbar button. */
@@ -198,27 +185,25 @@ export class ReaderPanels {
     else this.openSearch(false);
   };
 
-  /** Closes it, or gives it back to the tab that a search was opened over. The text gets the keyboard. */
+  /** Closes it, or gives it back to the tab that a search was opened over. */
   close = (byKey: boolean): void => {
     const under = this.#under;
-    if (under && !this.#floats(under)) this.#leave(byKey, { tab: under, field: 0 });
+    if (under && !this.#floats(under)) this.#leave({ tab: under, field: 0 });
     else this.#hide(byKey);
   };
   #hide(byKey: boolean): void {
-    if (this.#hooks.state().sidebar.open) this.#leave(byKey, { open: false, animate: !byKey, field: 0 });
+    if (this.#hooks.state().sidebar.open) this.#leave({ open: false, animate: !byKey, field: 0 });
   }
-  #leave(byKey: boolean, patch: Partial<PanelsState['sidebar']>): void {
-    const at = focused(); // before it closes: what is inert loses the focus
-    const to = backTo(inSidebar(at) ? this.#sidebarFrom : at?.closest('[data-note-card]') ? at : null, !byKey);
-    this.#sidebarFrom = null;
+  #leave(patch: Partial<PanelsState['sidebar']>): void {
+    overlays.close(SIDEBAR); // the tab under a search stays, but the focus goes all the same
     this.#hooks.search.closed();
     this.#setSidebar(patch);
-    to?.focus({ preventScroll: true });
-    if (!to || focused() !== to) this.focusText(); // the chrome's idle rule can hide the bar again
   }
   /** A row was used: a sidebar that lies over the text has done its job. */
   closeFloating(): void {
-    if (this.#hooks.state().sidebar.open && this.#floats()) this.#hide(false);
+    if (!this.#hooks.state().sidebar.open || !this.#floats()) return;
+    this.#hide(false);
+    this.#arrived();
   }
   /** The focus is in the sidebar. */
   get focusInside(): boolean {
@@ -231,25 +216,32 @@ export class ReaderPanels {
     this.#asked = null;
     if (this.#hooks.state().appearance.open) return this.closeAppearance(byKey);
     this.#hooks.set({ appearance: { open: true, byKey } });
-    overlays.open({ id: APPEARANCE, kind: 'panel', close: (reason) => this.closeAppearance(reason === 'escape') });
+    overlays.open({
+      id: APPEARANCE,
+      kind: 'panel',
+      close: (reason) => this.closeAppearance(reason === 'escape'),
+      holds: (el) => !!el.closest('[data-themes-root]'),
+      leavesFocus: true,
+    });
   };
   closeAppearance = (byKey = false): void => {
     overlays.close(APPEARANCE);
     if (!this.#hooks.state().appearance.open) return;
     this.#hooks.set({ appearance: { open: false, byKey } });
-    this.focusText();
   };
 
-  setGoto = (open: boolean, byKey = false): void => {
+  setGoto = (open: boolean): void => {
     if (open) {
       if (!this.#hooks.ready('goto')) return;
       this.#hooks.stopMotion();
-      this.#gotoFrom = byKey ? focused() : null;
     }
     this.#hooks.set({ goto: open });
   };
-  /** Where the focus goes when "Go to" closes. `left`: a place was chosen. */
-  gotoHome = (left: boolean): HTMLElement => backTo(this.#gotoFrom, left) ?? this.#host;
+  /** A place was chosen in it. */
+  leaveGoto = (): void => {
+    overlays.makeWay();
+    this.#arrived();
+  };
 
   /** The passage kept beside the page, where it has to lie over the text. */
   openReference = (byKey = false): void => this.#hooks.reference.setOpen(true, byKey);

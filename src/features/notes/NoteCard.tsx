@@ -10,7 +10,7 @@ import {
 import { NOTE_MAX } from '../../ipc/annotationLimits';
 import { overlays } from '../../state/overlayStore';
 import { Button } from '../../ui/Button';
-import { useFocusReturn } from '../reader/useFocusReturn';
+import { screenHome, useFocusReturn } from '../../ui/focusHome';
 import { placeBeside } from './beside';
 import { ColorDots } from './ColorDots';
 import { noteEditor, type NoteDraft } from './noteEditor';
@@ -47,7 +47,6 @@ function place(near: NoteDraft['near']): CSSProperties {
 }
 
 interface CardProps {
-  focusHome: () => HTMLElement | null;
   /** Where the passage is now, if it can be seen; and a number that is another when that may have changed. */
   lines?: () => NoteDraft['near'];
   layout?: number;
@@ -61,7 +60,7 @@ export function NoteCard(props: CardProps & { bookId?: string }) {
   return <Card key={draft.id} draft={draft} {...card} />;
 }
 
-function Card({ draft, focusHome, lines, layout }: CardProps & { draft: NoteDraft }) {
+function Card({ draft, lines, layout }: CardProps & { draft: NoteDraft }) {
   const card = useRef<HTMLElement>(null);
   const field = useRef<HTMLTextAreaElement>(null);
   const back = useRef<Element | null>(null);
@@ -74,7 +73,7 @@ function Card({ draft, focusHome, lines, layout }: CardProps & { draft: NoteDraf
       from.localName !== 'iframe' &&
       !from.closest('[inert]')
       ? from
-      : focusHome();
+      : screenHome();
   });
   useFocusReturn(card, home);
   useLayoutEffect(() => {

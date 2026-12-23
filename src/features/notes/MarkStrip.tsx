@@ -13,7 +13,7 @@ import { useOverlay } from '../../state/overlayStore';
 import { IconButton } from '../../ui/IconButton';
 import { useBookMove } from '../reader-parts/place';
 import type { Strip } from '../reader/session/readerNotes';
-import { useFocusReturn } from '../reader/useFocusReturn';
+import { useFocusReturn } from '../../ui/focusHome';
 import { placeBeside, placeOver, type Box, type Spot } from './beside';
 import { ColorDots } from './ColorDots';
 import styles from './notes.module.css';
@@ -27,7 +27,6 @@ export interface MarkStripProps {
   /** The highlight it was opened for; null: selected text. */
   row: Annotation | null;
   surface: RefObject<HTMLElement | null>;
-  focusHome: () => HTMLElement | null;
   onPick(color: Annotation['color']): void;
   onNote(): void;
   onCopy(): void;
@@ -48,7 +47,6 @@ export function MarkStrip({
   strip,
   row,
   surface,
-  focusHome,
   onPick,
   onNote,
   onCopy,
@@ -60,7 +58,7 @@ export function MarkStrip({
 }: MarkStripProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
-  useFocusReturn(ref, focusHome);
+  useFocusReturn(ref);
   useBookMove(strip.place, onClose);
   useOverlay('reader.mark-strip', 'bar', true, (by) => (by === 'escape' ? onEscape() : onClose()), { passes });
   // From selected text, where the app's own way to the first panel does not reach.

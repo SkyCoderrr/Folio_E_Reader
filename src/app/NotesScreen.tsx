@@ -20,13 +20,9 @@ import { BackButton } from '../ui/BackButton';
 import { Button } from '../ui/kit';
 import { enterList } from '../ui/listKeys';
 import { Menu } from '../ui/Menu';
-import { returnFocus } from '../ui/returnFocus';
 import { TitleBar } from '../ui/TitleBar';
-import { useKeepFocus } from '../ui/useKeepFocus';
+import { useFocusHome } from '../ui/useFocusHome';
 import styles from './NotesScreen.module.css';
-
-const focusPage = () =>
-  document.querySelector<HTMLElement>('[data-notes-page]')?.focus({ preventScroll: true });
 
 /** Highlights and notes of all books, or of the one it was opened for. */
 export function NotesScreen({
@@ -63,14 +59,8 @@ export function NotesScreen({
       return free;
     },
   });
-  useKeepFocus(() => scroller.current ?? page.current);
-  useEffect(() => {
-    if (!scroller.current) focusPage();
-    return () => {
-      void noteEditor.leave();
-      returnFocus();
-    };
-  }, []);
+  useFocusHome(() => scroller.current ?? page.current);
+  useEffect(() => () => void noteEditor.leave(), []);
   useEffect(() => {
     let disposed = false;
     const stop = noteStore.subscribe((changes) =>
@@ -140,12 +130,11 @@ export function NotesScreen({
   const narrowed = isFiltered(filter);
   const these = narrowed ? ` these ${count.toLocaleString()}` : '';
   const retry = useCallback(() => {
-    focusPage(); // the button goes with the message
     setError('');
     setAttempt((n) => n + 1);
   }, []);
   const showAll = () => setScope(null);
-  const toField = useCallback(() => (field.current ? field.current.focus() : focusPage()), []);
+  const toField = useCallback(() => (field.current ?? page.current)?.focus(), []);
   const scopeTitle = books?.find((b) => b.bookId === scope)?.title;
 
   return (
@@ -163,7 +152,6 @@ export function NotesScreen({
         tabIndex={books && total ? undefined : -1} // else the list has the keyboard
         className={styles.page}
         aria-labelledby="notes-title"
-        data-notes-page
       >
         {error ? (
           <div className={styles.message} role="alert">
@@ -269,7 +257,7 @@ export function NotesScreen({
           </>
         )}
       </main>
-      <NoteCard focusHome={() => page.current} />
+      <NoteCard />
     </div>
   );
 }

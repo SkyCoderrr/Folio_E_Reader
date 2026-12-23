@@ -1,6 +1,6 @@
 import { useEffect, type CSSProperties } from 'react';
 import { Toaster as Sonner } from 'sonner';
-import { returnFocus } from './returnFocus';
+import { focusHome, nobodyHasFocus } from './focusHome';
 import { onUndoKey } from './undoToast';
 
 /**
@@ -22,7 +22,7 @@ export function Toaster() {
         const button = (e.target as Element).closest('button');
         if (!button || button !== document.activeElement) return;
         button.blur();
-        returnFocus();
+        if (nobodyHasFocus()) focusHome();
       }}
     >
       <Sonner

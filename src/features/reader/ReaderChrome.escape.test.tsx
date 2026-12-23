@@ -3,12 +3,15 @@
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
+import { addScreen } from '../../ui/focusHome';
 import { ReaderChrome } from './ReaderChrome';
 
 vi.mock('../../ui/TitleBar', () => ({ TitleBar: ({ actions }: { actions: ReactNode }) => <div>{actions}</div> }));
 
 const wait = (ms: number) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
+let leave: () => void;
 afterEach(() => {
+  leave();
   document.body.innerHTML = '';
 });
 
@@ -18,13 +21,13 @@ async function setup() {
   document.body.append(container);
   const root = createRoot(container);
   const reader = { el: null as HTMLElement | null };
+  leave = addScreen({ home: () => reader.el, reading: true });
   await act(async () =>
     root.render(
       <ReaderChrome
         autoHideDelayMs={50}
         layout={{ pagesPerView: 1, onPagesPerViewChange: () => undefined }}
         commands={[{ label: 'Item', onSelect: () => undefined }]}
-        focusHome={() => reader.el}
       >
         <div tabIndex={-1} ref={(e) => void (reader.el = e)}>
           Book
@@ -63,6 +66,7 @@ for (const [name, label] of [['Layout popover', 'Layout'], ['More menu', 'More']
     const { container, root } = await setup();
     const trigger = container.ownerDocument.querySelector(`button[aria-label="${label}"]`) as HTMLButtonElement;
     trigger.focus();
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await act(async () => trigger.click()); // Enter/Space on a button: a click with detail 0
     await wait(50);
     await pressEscape();

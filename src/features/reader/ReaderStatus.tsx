@@ -2,18 +2,17 @@ import { useRef } from 'react';
 import { LoaderCircle } from 'lucide-react';
 import { useBackLabel } from '../../state/navigation';
 import { Button } from '../../ui/Button';
-import { useFocusReturn } from './useFocusReturn';
+import { useFocusReturn } from '../../ui/focusHome';
 import styles from './ReaderStatus.module.css';
 
 interface OpeningProps {
   title: string;
   onBack: () => void;
-  focusHome: () => HTMLElement | null;
 }
 
-export function OpeningStatus({ title, onBack, focusHome }: OpeningProps) {
+export function OpeningStatus({ title, onBack }: OpeningProps) {
   const ref = useRef<HTMLDivElement>(null);
-  useFocusReturn(ref, focusHome); // the text has arrived while Cancel had the focus
+  useFocusReturn(ref); // the text has arrived while Cancel had the focus
   return (
     <div ref={ref} className={`${styles.center} ${styles.page}`}>
       <div className={styles.opening} role="status">

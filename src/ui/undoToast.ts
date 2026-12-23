@@ -3,7 +3,6 @@ import { useSettings } from '../state/settingsStore';
 import { overlays } from '../state/overlayStore';
 import { effectiveKeymap, eventChord } from '../engine/input/keymap';
 import { isEditing } from '../engine/input/keyRouter';
-import { returnFocus } from './returnFocus';
 
 /** How long a way back is offered: it is the only one. */
 export const UNDO_MS = 10_000;
@@ -67,7 +66,15 @@ async function takeBack(message: Message): Promise<void> {
   if (!messages.includes(message)) return; // a double click
   dropToast(message.about);
   const back = await message.undo!();
-  returnFocus(typeof back === 'string' ? back : undefined);
+  if (typeof back === 'string') focusRow(back);
+}
+
+/** What an Undo brought back takes the focus, if its list is on the screen, unless the reader reads on. */
+function focusRow(row: string): void {
+  requestAnimationFrame(() => {
+    if (!document.activeElement?.closest('[data-reading-surface]'))
+      document.querySelector<HTMLElement>(row)?.focus();
+  });
 }
 
 /** Ctrl+Z by the letter; by the place of the key where the layout has other letters there. */

@@ -12,14 +12,14 @@ import {
 import { X } from 'lucide-react';
 import type { Locator } from '@contract/types';
 import { fontStack } from '../../engine/style/compileStyle';
-import { useOverlay } from '../../state/overlayStore';
+import { overlays, useOverlay } from '../../state/overlayStore';
 import { useSettings } from '../../state/settingsStore';
 import { Button } from '../../ui/Button';
+import { useFocusReturn } from '../../ui/focusHome';
 import { useScrollEdges } from '../../ui/scrollEdges';
 import { NoteContent } from '../reader-parts/NoteContent';
 import { noteFontSize } from '../reader-parts/noteType';
 import type { ReaderSession } from '../reader/session/ReaderSession';
-import { useFocusReturn } from '../reader/useFocusReturn';
 import { bookPercent } from '../toc/bookPercent';
 import { clearOf, useNoteCard } from './clearOfNote';
 import { openingScroll } from './openingScroll';
@@ -35,7 +35,6 @@ interface Props {
   pages: 1 | 2;
   /** Where the reader is: whether the passage is on the page changes with it. */
   position: Locator | null;
-  focusHome: () => HTMLElement | null;
 }
 
 /** Width of the reading surface, and how far its right edge is from that of the window. */
@@ -63,7 +62,7 @@ function useSurface(host: RefObject<HTMLElement | null>) {
  * a small tab at the edge that opens it over the text. Where the tab would lie on the text itself,
  * the title bar has a button instead (ReferenceButton).
  */
-export function ReferencePanel({ session, host, pages, position, focusHome }: Props) {
+export function ReferencePanel({ session, host, pages, position }: Props) {
   const { id, item, open, byKey } = useSyncExternalStore(
     session.reference.subscribe,
     session.reference.getState,
@@ -81,11 +80,16 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
   const beside = room.for === 'card';
   const floating = item !== null && !beside && open;
   const { setOpen, setInBar } = session.reference;
+  const overlay = useId();
+  const card = useRef<HTMLElement>(null);
   const fold = () => {
+    overlays.close(overlay);
     setOpen(false);
-    session.panels.focusText();
   };
-  useOverlay(useId(), 'panel', floating, fold);
+  useOverlay(overlay, 'panel', floating, fold, {
+    holds: (el) => !!card.current?.contains(el),
+    leavesFocus: !byKey,
+  });
   // There is room now: the card is there without being opened, and stays closed when it goes again.
   useEffect(() => {
     if (beside && open) setOpen(false);
@@ -97,7 +101,7 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
   if (!item || !surface.width) return null;
   if (!beside && !open)
     return room.for === 'tab' ? (
-      <Tab right={surface.right} focusHome={focusHome} onOpen={session.panels.openReference} />
+      <Tab right={surface.right} onOpen={session.panels.openReference} />
     ) : null;
   const over = {
     right: surface.right + CARD_EDGE_PX,
@@ -109,6 +113,7 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
   return (
     <Card
       key={id}
+      card={card}
       session={session}
       item={item}
       position={position}
@@ -122,22 +127,13 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
       noteId={note.id}
       clear={clear !== null}
       onFold={fold}
-      focusHome={focusHome}
     />
   );
 }
 
-function Tab({
-  right,
-  onOpen,
-  focusHome,
-}: {
-  right: number;
-  onOpen: (byKey: boolean) => void;
-  focusHome: () => HTMLElement | null;
-}) {
+function Tab({ right, onOpen }: { right: number; onOpen: (byKey: boolean) => void }) {
   const ref = useRef<HTMLElement>(null);
-  useFocusReturn(ref, focusHome);
+  useFocusReturn(ref);
   return (
     <aside
       ref={ref}
@@ -161,6 +157,7 @@ function Tab({
 const LINE_PX = 40;
 
 function Card({
+  card,
   session,
   item,
   position,
@@ -170,8 +167,8 @@ function Card({
   noteId,
   clear,
   onFold,
-  focusHome,
 }: {
+  card: RefObject<HTMLElement | null>;
   session: ReaderSession;
   item: Reference;
   position: Locator | null;
@@ -182,15 +179,13 @@ function Card({
   noteId: number | null;
   clear: boolean;
   onFold: () => void;
-  focusHome: () => HTMLElement | null;
 }) {
-  const card = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const bodyRef = useScrollEdges(body);
   const reading = useSettings((s) => s.effectiveStyle);
   // Where there is no room for both, the one opened last is on top.
   const [noteBefore] = useState(noteId);
-  useFocusReturn(card, focusHome);
+  useFocusReturn(card);
   // A mention deep in a long paragraph: that line is what was kept, so the card opens at it, with
   // whole lines before it.
   useLayoutEffect(() => {
@@ -204,7 +199,7 @@ function Card({
       line: parseFloat(getComputedStyle(el).lineHeight),
     });
   }, []);
-  useLayoutEffect(() => {
+  useEffect(() => {
     if (takesFocus) body.current?.focus();
   }, [takesFocus]);
 
@@ -313,10 +308,7 @@ function Card({
         className={styles.close}
         aria-label="Close reference"
         title="Close reference"
-        onClick={() => {
-          session.reference.close();
-          session.panels.focusText();
-        }}
+        onClick={session.reference.close}
       >
         <X size={16} strokeWidth={1.5} aria-hidden />
       </button>

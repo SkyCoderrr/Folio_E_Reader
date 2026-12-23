@@ -1,11 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { useOverlay } from '../state/overlayStore';
 import { commitDraft } from '../engine/input/keyRouter';
 import { Button } from './Button';
-import { closeFocus } from './closeFocus';
-import { useFocusHome } from './focusHome';
-import { byKeyboard } from './lastInput';
 import styles from './kit.module.css';
 
 export interface DialogProps {
@@ -45,19 +42,13 @@ export function Dialog({
   onKeyDown,
   dirty = false,
 }: DialogProps) {
-  const home = useFocusHome();
   const [inner, setInner] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
   /** The popup that has had its first focus. */
   const placed = useRef<HTMLDivElement>(null);
   const isOpen = open ?? inner;
-  useOverlay(useId(), 'modal', isOpen); // #13: dialogs own the keyboard and Escape
-  /** A key opened it from a control, which gets the focus back when a key closes it. */
-  const fromControl = useRef(false);
-  useLayoutEffect(() => {
-    const at = document.activeElement;
-    if (isOpen) fromControl.current = byKeyboard() && !!at && at !== document.body && !home?.()?.contains(at);
-  }, [isOpen, home]);
+  // #13: dialogs own the keyboard and Escape
+  useOverlay(useId(), 'modal', isOpen, undefined, { holds: (el) => !!popup.current?.contains(el) });
   const [asking, setAsking] = useState(false);
   const latest = useRef(dirty);
   useEffect(() => {
@@ -101,10 +92,7 @@ export function Dialog({
             placed.current = e.currentTarget;
             initialFocus?.()?.focus();
           }}
-          finalFocus={
-            home &&
-            (() => closeFocus({ popup: popup.current, trigger: null, openedByKeyboard: fromControl.current, home }))
-          }
+          finalFocus={false}
         >
           <BaseDialog.Title className={styles.dialogTitle}>{title}</BaseDialog.Title>
           {description ? (

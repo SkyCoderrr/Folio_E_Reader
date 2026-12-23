@@ -5,6 +5,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BookSource } from '../../engine/book/BookSource';
 import { overlays } from '../../state/overlayStore';
+import { useFocusHome } from '../../ui/useFocusHome';
 import { useReaderParts, type ReaderParts } from './useReaderParts';
 
 const TEXT =
@@ -32,8 +33,8 @@ function Reader() {
     onToggleBookmark: vi.fn(),
     onContents: vi.fn(),
     onAppearance: vi.fn(),
-    focusHome: () => surface,
   });
+  useFocusHome(() => surface, true);
   useLayoutEffect(() => void (parts = now));
   return now.element;
 }

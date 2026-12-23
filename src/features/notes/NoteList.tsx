@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { NotebookPen, Pencil, Trash2 } from 'lucide-react';
 import { ANNOTATION_COLORS, type Annotation } from '@contract/types';
+import { nobodyHasFocus } from '../../ui/focusHome';
 import { enterList, moveInRows, rowsIn } from '../../ui/listKeys';
 import { useLongList } from '../../ui/listPlaces';
 import { quietFocus } from '../../ui/quietFocus';
@@ -229,10 +230,9 @@ export function NoteList({
       removed.current = rowsIn(list.current).indexOf(el);
     actions.onRemove(row);
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     const index = removed.current;
-    if (index === null || (document.activeElement && document.activeElement !== document.body))
-      return;
+    if (index === null || !nobodyHasFocus()) return;
     removed.current = null;
     const rows = rowsIn(list.current);
     if (rows.length) rows[Math.min(index, rows.length - 1)]!.focus();

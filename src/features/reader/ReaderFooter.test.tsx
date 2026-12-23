@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parsePercent } from './parsePercent';
+import { addScreen } from '../../ui/focusHome';
 import { buildTocSpans } from '../toc/tocModel';
 import type { GoToPlaces } from './goto/GoToForm';
 import { ReaderFooter } from './ReaderFooter';
@@ -12,7 +13,8 @@ let root: Root, container: HTMLElement, text: HTMLElement;
 const seek = vi.fn();
 const end = vi.fn();
 const setGoto = vi.fn();
-const home = () => text;
+const leaveGoto = vi.fn();
+let leave: () => void;
 const toc = Array.from({ length: 9 }, (_, i) => ({ label: `Chapter ${i + 1}`, href: `c${i + 1}` }));
 const places: GoToPlaces = {
   toc,
@@ -40,8 +42,7 @@ const render = (progress: number, extra: { timeLeft?: TimeLeft; open?: boolean }
         timeLeft={extra.timeLeft ?? NO_TIME_LEFT}
         chapterAt={chapterAt}
         onSeek={seek}
-        goto={{ open: extra.open ?? false, onOpenChange: setGoto, places, focusHome: home }}
-        focusHome={home}
+        goto={{ open: extra.open ?? false, onOpenChange: setGoto, places, onLeave: leaveGoto }}
         onEnd={end}
       />,
     ),
@@ -67,12 +68,14 @@ beforeEach(() => {
   container = document.body.appendChild(document.createElement('div'));
   text = document.body.appendChild(document.createElement('div'));
   text.tabIndex = -1;
+  leave = addScreen({ home: () => text, reading: true });
   root = createRoot(container);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
     new DOMRect(0, 0, 1000, 20),
   );
 });
 afterEach(async () => {
+  leave();
   await act(async () => root.unmount());
   container.remove();
   text.remove();
@@ -188,7 +191,7 @@ describe('ReaderFooter', () => {
     expect(chosen()).toBe('72%of the book');
     await submit();
     expect(seek).toHaveBeenCalledExactlyOnceWith(0.72);
-    expect(setGoto).toHaveBeenCalledWith(false);
+    expect(leaveGoto).toHaveBeenCalledOnce();
   });
 });
 

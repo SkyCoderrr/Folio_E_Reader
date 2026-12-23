@@ -251,18 +251,6 @@ it('an apply that ends after its dialog was closed leaves the next dialog alone'
   });
 });
 
-it('gives the focus to the text or the list when it closes', async () => {
-  backend(saved);
-  const list = document.createElement('div');
-  list.setAttribute('role', 'listbox');
-  list.tabIndex = 0;
-  document.body.append(list);
-  await dialog('encoding', {});
-  await act(async () => root.render(null));
-  await settle();
-  expect(document.activeElement).toBe(list);
-});
-
 it.each(['encoding', 'chapters'] as const)(
   '%s: the keyboard starts on the first field, however fast the preferences come',
   async (mode) => {
