@@ -1176,9 +1176,9 @@ export class ReaderSession {
 
   /**
    * G0: a pointer click on a chrome button, link, tab or TOC entry hands keyboard focus back to the
-   * text, or to the note that is being written, so the keys go on there without another click. Keyboard activation (click detail 0) keeps
-   * focus where the user put it; a value control (field, slider, select) keeps it too; a menu, popover
-   * or dialog that opened takes focus itself (it is then covering).
+   * text, or to the note that is being written, so the keys go on there without another click. Keyboard
+   * activation (click detail 0) keeps focus where the user put it; a value control (field, slider,
+   * select) keeps it too; a menu, popover or dialog that opened takes focus itself (it is then covering).
    */
   #pointerFocus = (e: MouseEvent): void => {
     if (e.detail === 0 || this.#suspended || overlays.covering()) return;

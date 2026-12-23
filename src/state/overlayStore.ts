@@ -117,7 +117,7 @@ export const overlays = {
     if (gone.length) publish(stack.filter((o) => !gone.includes(o)));
     return () => release(gone);
   },
-  /** Settings covers the screen, or no longer does. */
+  /** Settings covers the screen, or no longer does. It never does while a dialog waits (openSettings). */
   cover(by: boolean): void {
     if (by === !!covered) return;
     if (by) {
@@ -204,7 +204,7 @@ export const overlays = {
   },
 };
 
-/** Registers an overlay while `open` is true; what `close`, `kept`, `passes` and `unsaved` do may change meanwhile. */
+/** Registers an overlay while `open` is true; what its functions do may change meanwhile. */
 export function useOverlay(
   id: string,
   kind: OverlayKind,
