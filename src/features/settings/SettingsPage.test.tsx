@@ -56,7 +56,6 @@ function mount(over: Partial<SettingsPageProps> = {}) {
     pane: 'keyboard',
     onPaneChange: vi.fn(),
     onPatch: vi.fn(),
-    onBack: vi.fn(),
     bossStatus: null,
     onBossShortcut: vi.fn().mockResolvedValue(undefined),
     onBossEnabled: vi.fn(),

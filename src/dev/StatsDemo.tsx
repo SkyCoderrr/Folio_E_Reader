@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { StatsPage, type StatsBookVM, type StatsDayVM } from '../features/stats/StatsPage';
+import { StatsFrame } from '../features/stats/StatsFrame';
+import { StatsReport, type StatsBookVM, type StatsDayVM } from '../features/stats/StatsReport';
 import { AutoScrollPill } from '../features/autoscroll/AutoScrollPill';
 
 const days: StatsDayVM[] = Array.from({ length: 30 }, (_, i) => {
@@ -54,5 +55,9 @@ export default function StatsDemo() {
       </div>
     );
   }
-  return <StatsPage days={days} books={books} onBack={() => {}} onOpenBook={() => {}} />;
+  return (
+    <StatsFrame>
+      <StatsReport days={days} books={books} onOpenBook={() => {}} />
+    </StatsFrame>
+  );
 }

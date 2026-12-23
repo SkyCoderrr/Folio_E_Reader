@@ -1,5 +1,5 @@
 import { formatSpeed, speedUnit, type SpeedUnit } from './format';
-import type { StatsBookVM, StatsDayVM } from './StatsPage';
+import type { StatsBookVM, StatsDayVM } from './StatsReport';
 
 /**
  * Average speed per unit, weighted by time, the most read first. Characters of Chinese and of English

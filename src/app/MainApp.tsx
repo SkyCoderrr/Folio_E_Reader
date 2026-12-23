@@ -177,7 +177,6 @@ export default function MainApp() {
           }}
         >
           <SettingsScreen
-            onBack={back}
             bossStatus={bossStatus}
             onBossStatus={setBossStatus}
             info={info}

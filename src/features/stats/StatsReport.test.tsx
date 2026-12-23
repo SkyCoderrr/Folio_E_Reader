@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { StatsReport, type StatsBookVM, type StatsDayVM } from './StatsPage';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { StatsReport, type StatsBookVM, type StatsDayVM } from './StatsReport';
 import { DEFAULT_ORDER, nextOrder, orderBooks } from './booksOrder';
 import { timeTicks } from './chartScale';
 import { averageSpeeds } from './statsTotals';
-import { formatDay, formatTimeLeft } from './format';
+import { formatDay, formatMinutes, formatSpeed, formatTimeLeft, timeLeftMs } from './format';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let host: HTMLDivElement;
@@ -129,4 +130,81 @@ it('opens a book once, from the row or its title', () => {
   expect(onOpenBook).toHaveBeenCalledExactlyOnceWith('A', expect.anything());
   act(() => host.querySelector<HTMLElement>('tbody td:last-child')!.click());
   expect(onOpenBook).toHaveBeenCalledTimes(2);
+});
+
+const noop = () => {};
+
+describe('StatsReport', () => {
+  it('renders bars, totals and the book table', () => {
+    const days = Array.from({ length: 30 }, (_, i) => ({
+      day: `2026-10-${String(i + 1).padStart(2, '0')}`,
+      activeMs: i === 29 ? 1_800_000 : 600_000,
+      chars: 1000,
+    }));
+    const html = renderToStaticMarkup(
+      <StatsReport
+        days={days}
+        books={[
+          {
+            bookId: 'a',
+            title: 'Moby',
+            activeMs: 9_000_000,
+            progress: 0.4,
+            lastReadAt: '2026-10-30T12:00:00Z',
+            charsPerMin: 900,
+          },
+        ]}
+        onOpenBook={noop}
+        locale="en"
+      />,
+    );
+    expect(html.match(/data-slot="bar"/g)).toHaveLength(30);
+    expect(html).toContain('Today: 30 min');
+    expect(html).toContain('Moby');
+    expect(html).toContain('40%');
+    expect(html).toContain('Last 7 days');
+    expect(html).toContain('Oct 2'); // four weeks before the last day
+    expect(html).toContain('Today');
+    expect(html).toContain('900 chars/min');
+  });
+
+  it('shows the empty state without data', () => {
+    const html = renderToStaticMarkup(
+      <StatsReport days={[]} books={[]} onOpenBook={noop} />,
+    );
+    expect(html).toContain('data-slot="stats-empty"');
+    expect(html).not.toContain('data-slot="bar"');
+  });
+});
+
+describe('stats formats', () => {
+  it('formats sub-minute durations, word speeds, time left and hides the unqualified average', () => {
+    expect(formatMinutes(20_000)).toBe('< 1 min');
+    expect(formatMinutes(0)).toBe('0 min');
+    expect(formatSpeed(1100, 'en')).toBe('200 words/min');
+    expect(formatSpeed(1100, 'zh-Hans')).toBe('1,100 chars/min');
+    expect(
+      timeLeftMs({ charsPerMin: null, charsLeft: 5_000 }),
+    ).toBeNull();
+    expect(timeLeftMs({ charsPerMin: 600, charsLeft: 6_000 })).toBe(600_000);
+    const days = [{ day: '2026-10-30', activeMs: 20_000, chars: 500 }];
+    const html = renderToStaticMarkup(
+      <StatsReport
+        days={days}
+        books={[
+          {
+            bookId: 'a',
+            title: 'Alice',
+            activeMs: 20_000,
+            progress: 0.1,
+            lastReadAt: null,
+            charsPerMin: null,
+          },
+        ]}
+        onOpenBook={noop}
+      />,
+    );
+    expect(html).toContain('&lt; 1 min');
+    expect(html).not.toContain('Average speed');
+  });
 });

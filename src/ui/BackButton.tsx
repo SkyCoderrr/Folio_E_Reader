@@ -3,9 +3,9 @@ import { IconButton } from './IconButton';
 import { ArrowLeftIcon } from './icons';
 
 /** The arrow of every screen: one step back. */
-export function BackButton({ onClick = back }: { onClick?: () => void }) {
+export function BackButton() {
   return (
-    <IconButton label={useBackLabel()} action="dismiss" align="start" onClick={() => onClick()}>
+    <IconButton label={useBackLabel()} action="dismiss" align="start" onClick={back}>
       <ArrowLeftIcon />
     </IconButton>
   );

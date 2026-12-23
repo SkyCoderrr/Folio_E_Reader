@@ -1,4 +1,4 @@
-import type { StatsBookVM } from './StatsPage';
+import type { StatsBookVM } from './StatsReport';
 
 export type BookColumn = 'title' | 'lastRead' | 'time' | 'progress' | 'speed' | 'timeLeft';
 export interface BookOrder {

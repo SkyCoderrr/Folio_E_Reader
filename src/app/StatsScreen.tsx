@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useSlowOpening } from '../features/library/useSlowOpening';
 import { StatsFrame } from '../features/stats/StatsFrame';
-import { StatsReport } from '../features/stats/StatsPage';
+import { StatsReport } from '../features/stats/StatsReport';
 import styles from '../features/stats/StatsPage.module.css';
 import { invoke } from '../ipc/commands';
 import { errorCopy } from '../ipc/errorCopy';

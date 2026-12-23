@@ -40,7 +40,6 @@ function App({ reader, open }: { reader: boolean; open: boolean }) {
       </div>
       {open ? (
         <SettingsScreen
-          onBack={() => undefined}
           bossStatus={null}
           onBossStatus={() => undefined}
           info={null}

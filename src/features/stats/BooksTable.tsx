@@ -5,7 +5,7 @@ import { quietFocus } from '../../ui/quietFocus';
 import { OpeningMark } from '../library/OpeningMark';
 import { DEFAULT_ORDER, nextOrder, orderBooks, type BookColumn, type BookOrder } from './booksOrder';
 import { formatDay, formatMinutes, formatPercent, formatSpeed, formatTimeLeft } from './format';
-import type { StatsBookVM } from './StatsPage';
+import type { StatsBookVM } from './StatsReport';
 import styles from './BooksTable.module.css';
 
 const COLUMNS: { id: BookColumn; label: string; wide?: boolean }[] = [

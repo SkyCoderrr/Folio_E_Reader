@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { timeTicks } from './chartScale';
 import { formatAxisDay, formatLongDay, formatMinutes, formatTimeLeft } from './format';
-import type { StatsDayVM } from './StatsPage';
+import type { StatsDayVM } from './StatsReport';
 import styles from './ReadingChart.module.css';
 
 const MOVES: Record<string, (i: number, last: number) => number> = {
