@@ -54,11 +54,14 @@ export interface LibraryState extends Preferences {
   connect(toLibrary?: () => boolean): Promise<() => void>;
   refresh(): Promise<void>;
   loadInfo(): Promise<AppInfo>;
-  /** `onBook`: called with the first book of the job, new or known, as soon as it is in the library. */
-  importPaths(paths: string[], onBook?: (book: BookRecord) => void): Promise<void>;
+  /**
+   * `onBook`: called with the first book of the job, new or known, as soon as it is in the library. It
+   * shows the book itself, or answers false: then a message tells of it, as of any other import.
+   */
+  importPaths(paths: string[], onBook?: (book: BookRecord) => boolean): Promise<void>;
   pickAndImport(): Promise<void>;
   /** Imports the files Folio was asked to open from Explorer; a single one goes to `onBook`. */
-  takeOpenFiles(onBook: (book: BookRecord) => void): Promise<void>;
+  takeOpenFiles(onBook: (book: BookRecord) => boolean): Promise<void>;
   remove(ids: string[]): Promise<void>;
   setFinished(ids: string[], finished: boolean): Promise<void>;
   /**
@@ -94,7 +97,7 @@ interface Job {
   added: BookRecord[];
   known: BookRecord[];
   restored: BookRecord[];
-  onBook?: (book: BookRecord) => void;
+  onBook?: (book: BookRecord) => boolean;
   /** The selection when the job began: an import moves it only if the user has not. */
   selection: string[];
 }
@@ -301,8 +304,8 @@ export function createLibraryStore(settings = useSettings) {
                 arrived.push(book);
               }
               flushSoon();
-              if (book && j.added.length + j.known.length + j.restored.length === 1)
-                j.onBook?.(book);
+              if (book && j.added.length + j.known.length + j.restored.length === 1 && !j.onBook?.(book))
+                j.onBook = undefined;
             }),
           );
           stops.push(

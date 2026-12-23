@@ -168,6 +168,49 @@ it('a file opened from Explorer saves the open book and replaces it, above Setti
   expect(document.querySelector('[data-settings-screen]')).toBeNull();
 });
 
+describe('while a dialog waits for its answer, what is asked for from outside the window waits too', () => {
+  const at = () => [here(), useLibrary.getState().opened?.id];
+  afterEach(() => void toast.dismiss());
+  const ask = () => act(async () => overlays.open({ id: 'dialog', kind: 'modal' }));
+  it.each<[string, () => Promise<unknown>]>([
+    ['Settings in the tray', () => act(async () => ipc.listeners.get('tray://open-settings')!(null))],
+    ['Library in the tray', () => act(async () => ipc.listeners.get('tray://open-library')!(null))],
+  ])('%s', async (_, go) => {
+    await start();
+    await act(async () => void useLibrary.getState().open(books[2]!.id));
+    const before = at();
+    await ask();
+    act(() => overlays.open({ id: 'a list over it', kind: 'modal', close: () => {} }));
+    await go();
+    await settle();
+    expect(at()).toEqual(before);
+    await act(async () => overlays.close('a list over it'));
+    await press('KeyW', { ctrlKey: true }); // the dialog owns the keyboard
+    expect(at()).toEqual(before);
+    await act(async () => overlays.close('dialog'));
+    await go();
+    await settle();
+    expect(at()).not.toEqual(before);
+  });
+  it('a book from Explorer: it is added, and a message says so', async () => {
+    await start();
+    for (const [waits, title] of [[false, books[3]!.title], [true, books[2]!.title]] as const) {
+      await act(async () => void useLibrary.getState().open(books[2]!.id));
+      if (waits) await ask();
+      openFiles = ['C:\\x\\a.epub'];
+      await act(async () => ipc.listeners.get('app://open-files')!(null));
+      await imported(books[3]!);
+      const { jobId } = ipc.invoke.mock.calls.filter(([n]) => n === 'library_import').at(-1)![1];
+      await act(async () =>
+        ipc.listeners.get('import://done')!({ jobId, total: 1, added: 0, duplicates: 1, unsupported: [], failed: [] }),
+      );
+      await settle();
+      expect(host.textContent).toContain(`reading ${title}`);
+      expect(document.body.textContent!.includes('is already in your library')).toBe(waits);
+    }
+  });
+});
+
 it('an empty library takes the focus when the statistics close', async () => {
   const invoke = ipc.invoke.getMockImplementation()!;
   ipc.invoke.mockImplementation(async (name: string, args: Record<string, unknown>) =>

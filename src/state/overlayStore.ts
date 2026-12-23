@@ -168,6 +168,10 @@ export const overlays = {
   has(kind: OverlayKind): boolean {
     return stack.some((o) => o.kind === kind);
   },
+  /** A dialog waits for its answer, and nothing else can close it. A list may lie over it. */
+  asking(): boolean {
+    return stack.some((o) => o.kind === 'modal' && !o.close);
+  },
   /** Something covers the reading: auto-scroll, the reading clock and the reading keys pause. */
   covering(): boolean {
     return stack.some((o) => o.kind !== 'panel' && o.kind !== 'bar');

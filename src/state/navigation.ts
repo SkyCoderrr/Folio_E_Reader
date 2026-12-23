@@ -81,8 +81,15 @@ const go = (to: Partial<{ screen: Screen; settings: boolean }>) => {
   overlays.cover(useNavigation.getState().settings);
 };
 
+/**
+ * A dialog is answered first. The tray and Explorer ask for a place without knowing of it: the native
+ * side brings the window up, and the reader finds the dialog in front, with what they typed in it.
+ */
+export const canLeave = (): boolean => !overlays.asking();
+
 export const openScreen = (screen: Screen): void => go({ screen });
 export function openSettings(): void {
+  if (!canLeave()) return;
   pauseReading();
   go({ settings: true });
 }

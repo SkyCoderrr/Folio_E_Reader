@@ -312,7 +312,7 @@ it('tells a restored file from a duplicate', () => {
 });
 
 it('opens the one file Folio was started with, and only imports several', async () => {
-  const opened = vi.fn();
+  const opened = vi.fn(() => true);
   ipc.invoke.mockResolvedValueOnce(['C:\\a.epub']);
   await store.getState().takeOpenFiles(opened);
   const jobId = () =>

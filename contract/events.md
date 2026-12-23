@@ -96,6 +96,7 @@
 
 ### `tray://open-settings` · M7 · stable
 - **When:** tray menu › Settings. Same as above, and the UI opens Settings.
+- **Both, and a file from `app://open-files`:** while a dialog waits for an answer, the UI goes nowhere: the window comes up with the dialog in front. The file is imported all the same, and a message says so.
 
 ---
 
