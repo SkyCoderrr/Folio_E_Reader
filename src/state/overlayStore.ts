@@ -103,8 +103,14 @@ export const overlays = {
   },
   /** It has closed, or is about to. */
   close(id: string): void {
+    overlays.take(id)();
+  },
+  /** The same in two steps: it is out of the store now, and the answer gives the keyboard back. */
+  take(id: string): () => void {
     covered &&= covered.filter((o) => o.id !== id);
-    leave(stack.filter((o) => o.id === id));
+    const gone = stack.filter((o) => o.id === id);
+    if (gone.length) publish(stack.filter((o) => !gone.includes(o)));
+    return () => release(gone);
   },
   /** Settings covers the screen, or no longer does. */
   cover(by: boolean): void {
@@ -192,8 +198,9 @@ export function useOverlay(
   useLayoutEffect(() => {
     latest.current = { close, nature };
   });
-  // Before what opens takes the focus. The end is an effect: React itself puts the focus back where it
-  // was while it changes the page.
+  const giveKeyboard = useRef<() => void>(undefined);
+  // It opens before it takes the focus, and it is gone before anything that comes in its place opens,
+  // maybe under the same id: React ends all of these effects before it starts the next ones.
   useLayoutEffect(() => {
     if (!open) return;
     overlays.open({
@@ -207,8 +214,10 @@ export function useOverlay(
       holds: nature.holds,
       leavesFocus: nature.leavesFocus,
     });
+    return () => void (giveKeyboard.current = overlays.take(id));
   }, [id, kind, open]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The keyboard later: React itself puts the focus back where it was while it changes the page.
   useEffect(() => {
-    if (open) return () => overlays.close(id);
+    if (open) return () => giveKeyboard.current?.();
   }, [id, kind, open]);
 }
