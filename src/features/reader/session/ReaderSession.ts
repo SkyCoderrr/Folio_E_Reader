@@ -1226,7 +1226,7 @@ export class ReaderSession {
       case 'position.goto':
         if (phase === 'down') this.panels.onceReady(() => this.panels.setGoto(!this.#state.goto, true));
         return true;
-      // Chrome actions (also while opening and with a panel open).
+      // Chrome actions and settings (also while the pages are being made, and with a panel open).
       case 'bookmark.toggle': // the text goes on: marking a place in passing never pauses auto-scroll
         if (phase === 'down') this.toggleBookmark();
         return true;
@@ -1253,6 +1253,12 @@ export class ReaderSession {
         return true;
       case 'fullscreen.toggle':
         if (phase === 'down') this.toggleFullscreen();
+        return true;
+      case 'layout.toggleFlow':
+        if (phase === 'down') this.#toggleFlow();
+        return true;
+      case 'layout.togglePages':
+        if (phase === 'down') this.setPages(layoutOf(useSettings.getState().settings).pagesPerView === 1 ? 2 : 1);
         return true;
       case 'font.increase':
       case 'font.decrease':
@@ -1304,12 +1310,6 @@ export class ReaderSession {
         break;
       case 'annotation.note':
         void this.notes.write();
-        break;
-      case 'layout.toggleFlow':
-        this.#toggleFlow();
-        break;
-      case 'layout.togglePages':
-        this.setPages(this.#layout.pagesPerView === 1 ? 2 : 1);
         break;
       case 'chapter.start':
       case 'chapter.end':

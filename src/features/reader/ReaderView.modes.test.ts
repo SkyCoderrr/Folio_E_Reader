@@ -180,6 +180,20 @@ it('defaults to one page and toggles twice with the locator and source preserved
   expect(order(vi.mocked(createRenderer), 1)).toBeLessThan(order(mocks.mount, 1));
   expect(order(mocks.mount, 1)).toBeLessThan(order(mocks.scroller, 1));
 });
+it.each([
+  ['KeyD', { flow: 'scroll', pagesPerView: 1 }],
+  ['KeyM', { flow: 'scroll', pagesPerView: 1 }],
+])('%s pressed again while the pages are being made leads back to where it started', async (code, start) => {
+  await open();
+  let mounted!: () => void;
+  mocks.mount.mockImplementationOnce(() => new Promise((resolve) => (mounted = resolve)));
+  await key(code);
+  expect(createRenderer).toHaveBeenCalledTimes(2);
+  await key(code);
+  await act(async () => mounted());
+  expect(createRenderer).toHaveBeenLastCalledWith(start, expect.any(Object));
+  expect(useSettings.getState().settings.reader).toMatchObject(start);
+});
 it('keeps the number of pages across reader openings', async () => {
   await open();
   expect(createRenderer).toHaveBeenLastCalledWith(
@@ -193,21 +207,6 @@ it('keeps the number of pages across reader openings', async () => {
     { flow: 'scroll', pagesPerView: 2 },
     expect.any(Object),
   );
-});
-it('ignores a second toggle while the replacement renderer is mounting', async () => {
-  await open();
-  let mounted!: () => void;
-  mocks.mount.mockImplementationOnce(
-    () =>
-      new Promise<void>((resolve) => {
-        mounted = resolve;
-      }),
-  );
-  await key('KeyD');
-  await key('KeyD');
-  expect(createRenderer).toHaveBeenCalledTimes(2);
-  await act(async () => mounted());
-  expect(useSettings.getState().settings.reader.pagesPerView).toBe(2);
 });
 
 it('previews store appearance changes without remounting and resets to the active preset', async () => {
