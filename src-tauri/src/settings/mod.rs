@@ -1,7 +1,7 @@
 use crate::{
     contract::{AppError, Settings},
     profile::Profile,
-    storage::{atomic_write, io_error, quarantine},
+    storage::{self, atomic_write, io_error, quarantine},
 };
 use serde_json::{Map, Value, json};
 use std::{
@@ -23,7 +23,7 @@ pub struct LoadedSettings {
     pub library_dir: PathBuf,
 }
 mod repair;
-use repair::{matches, repair, schema};
+use repair::{loses, matches, repair, schema};
 pub fn load(
     profile: &Profile,
     documents: impl FnOnce() -> Result<PathBuf, AppError>,
@@ -32,30 +32,27 @@ pub fn load(
     if profile.is_test {
         defaults["bossKey"]["enabled"] = json!(false);
     }
-    let raw = match fs::read(&profile.settings) {
-        Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
-            Ok(v) if v.is_object() => v,
-            _ => {
-                log::warn!("Unparseable settings moved aside");
-                quarantine(&profile.settings)?;
-                json!({})
-            }
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => json!({}),
+    let bytes = match fs::read(&profile.settings) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => b"{}".to_vec(),
         Err(e) => return Err(io_error(e)),
     };
+    let mut raw = match serde_json::from_slice::<Value>(&bytes) {
+        Ok(v) if v.is_object() => v,
+        _ => {
+            quarantine(&profile.settings)?;
+            json!({})
+        }
+    };
+    migrations::refresh_defaults(&mut raw, &defaults);
     let version = raw.get("version").and_then(Value::as_u64).unwrap_or(1);
     let migration = version != 1;
-    if migration {
-        migrations::backup(&profile.settings, version)?;
-    }
     let root = schema();
     let mut fixed = repair(&raw, &root, &defaults, &root, "");
     if crate::system::boss::parse(fixed["bossKey"]["shortcut"].as_str().unwrap_or("")).is_err() {
         fixed["bossKey"]["shortcut"] = json!("Ctrl+Alt+B");
     }
     fixed["version"] = json!(1);
-    migrations::refresh_defaults(&mut fixed, &defaults);
     let requested = fixed["library"]["folder"]
         .as_str()
         .map(PathBuf::from)
@@ -121,22 +118,39 @@ pub fn load(
         }
     }
     fixed["keybindings"] = Value::Object(bindings);
-    if fixed != raw && !raw.as_object().is_some_and(Map::is_empty) {
-        log::warn!("Settings repaired in memory; persisted with next change");
-    }
-    let effective = serde_json::from_value(fixed.clone()).map_err(io_error)?;
+    let effective = serde_json::from_value(fixed).map_err(io_error)?;
     let loaded = LoadedSettings {
         effective,
         raw,
         library_dir,
     };
+    // Repairs are in memory; the next change writes them, and what they leave out is gone.
+    if loses(&loaded.raw, &loaded.to_disk()?)
+        && let Err(e) = keep_copy(&profile.settings, &bytes)
+    {
+        log::error!("copy of settings.json: {e}");
+    }
     if migration {
         loaded.write(&profile.settings)?;
     }
     Ok(loaded)
 }
+/// Every start repairs the same file until a setting changes, and one copy of it is enough.
+fn keep_copy(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
+    let age = |rest: &str| rest.strip_prefix("bak-")?.parse::<i64>().ok();
+    let mut copies = storage::copies(path, age).into_iter();
+    if copies.any(|copy| fs::read(copy).is_ok_and(|kept| kept == bytes)) {
+        return Ok(());
+    }
+    let copy = storage::free_name(path, "bak").map_err(io_error)?;
+    storage::atomic_bytes(&copy, bytes)?;
+    log::warn!("settings repaired; the file as it was: {}", copy.display());
+    storage::keep_newest(path, age);
+    Ok(())
+}
 impl LoadedSettings {
-    pub fn write(&self, path: &Path) -> Result<(), AppError> {
+    /// The effective settings, with the keys of the file that this version does not know.
+    fn to_disk(&self) -> Result<Value, AppError> {
         fn overlay(raw: &Value, effective: &mut Value) {
             if let (Some(source), Some(target)) = (raw.as_object(), effective.as_object_mut()) {
                 for (key, value) in source {
@@ -152,7 +166,10 @@ impl LoadedSettings {
         }
         let mut raw = serde_json::to_value(&self.effective).map_err(io_error)?;
         overlay(&self.raw, &mut raw);
-        atomic_write(path, &raw)
+        Ok(raw)
+    }
+    pub fn write(&self, path: &Path) -> Result<(), AppError> {
+        atomic_write(path, &self.to_disk()?)
     }
 }
 pub mod write;

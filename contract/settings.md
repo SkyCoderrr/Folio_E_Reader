@@ -1,4 +1,4 @@
-# Settings (contract v0.12.0)
+# Settings (contract v0.13.0)
 
 Source: PRD §8 (the closed list of v1 settings) and §9.2. Files:
 
@@ -50,7 +50,7 @@ Contract 0.11.0 keeps settings schema version 1: existing files missing `chrome.
 
 1. Missing file: use the defaults (with the profile rules above). Do not write the file until the first change.
 2. Unparseable JSON: rename it to `settings.json.corrupt-<unixMs>`, log a warning, and use the defaults.
-3. `version` missing: treat as 1. `version` lower than the current version: run the migrations (§7). `version` higher than supported (a downgrade): copy the file once to `settings.json.bak-v<N>`, log a warning, and load it as the current version.
+3. `version` missing: treat as 1. `version` lower than the current version: run the migrations (§7). `version` higher than supported (a downgrade): load it as the current version; step 6 keeps a copy.
 4. Merge the file over the defaults, key by key, and repair each known key on its own (log every repair at `warn`):
    - Wrong JSON type, unknown enum value, bad colour, bad path → the default for that key.
    - A number out of range → clamped to the nearest bound. An integer key with a fraction → rounded half away from zero, then clamped. For "0 or range" keys (`layout.maxLineWidthEm`, `cursor.autoHideDelayMs`): ≤ 0 → 0; between 0 and the minimum → the minimum; above the maximum → the maximum.
@@ -62,6 +62,7 @@ Contract 0.11.0 keeps settings schema version 1: existing files missing `chrome.
    - `activePresetId` that is not a built-in id and not in `presets` → `"builtin.dark"`.
    - `bossKey.shortcut` that is not a valid boss chord → `"Ctrl+Alt+B"`.
 5. Repairs are **not** written back at startup. They are written with the next change. Migrations (step 3) are written at once.
+6. **Copy.** When the settings that would be written now lack something of the file, or have another value for it (a theme that is not valid, a number that was clamped, another `version`), the file is first copied unchanged to `settings.json.bak-<unixMs>`. Keys that this version does not know are preserved (§4), and keys that are filled in lose nothing, so they are no reason for a copy. Neither is the default pattern of an earlier release. A file that has such a copy already gets no second one. The last 3 copies stay. `settings.json.bak-v<N>`, from a build before 0.13.0, is left alone.
 
 ## 4. Write (atomic)
 
@@ -120,7 +121,7 @@ Built-ins are `Preset` objects with `builtIn: true` and `updatedAt: 0`.
 ## 7. Migration rule
 
 - `version` is the settings schema version. It is bumped only when an existing key changes meaning, type or location, or is removed. **Adding a key with a default does not bump it**, because defaults merge in on load.
-- Migrations live in Rust (`src-tauri/src/settings/migrations.rs`). They are pure `serde_json::Value` → `Value` functions, one per step (`v1 → v2`, …), run in order on load. Before migrating, Rust copies the file to `settings.json.bak-v<old>`, then writes the migrated file at once.
+- Migrations live in Rust (`src-tauri/src/settings/migrations.rs`). They are pure `serde_json::Value` → `Value` functions, one per step (`v1 → v2`, …), run in order on load. The migrated file is written at once, after the copy of §3 step 6.
 - Every version bump is a contract change: new schema, defaults, types and a changelog entry in README.md.
 
 ## 8. Key table (summary; the schema is authoritative)

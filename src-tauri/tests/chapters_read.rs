@@ -180,6 +180,20 @@ fn library_remove_cascades_only_the_removed_book_and_reimport_starts_empty() {
     assert!(db.chapters_read_get(ID).unwrap().chapter_keys.is_empty());
 }
 
+/// The copy made before the migration from `version`.
+fn migration_copy(p: &Profile, version: i64) -> std::path::PathBuf {
+    let name = format!("library.db.bak-v{version}-");
+    std::fs::read_dir(&p.root)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(&name)
+        })
+        .unwrap()
+}
 #[test]
 fn migration_from_v1_preserves_existing_book_position_and_backup() {
     let (_temp, p) = profile();
@@ -194,7 +208,7 @@ fn migration_from_v1_preserves_existing_book_position_and_backup() {
     assert_eq!(db.position_get(ID).unwrap().unwrap().char_offset, 12);
     assert!(db.chapters_read_get(ID).unwrap().chapter_keys.is_empty());
     db.chapter_mark_read(ID, "t:0").unwrap();
-    let backup = Connection::open(p.root.join("library.db.bak-v1")).unwrap();
+    let backup = Connection::open(migration_copy(&p, 1)).unwrap();
     assert_eq!(
         backup
             .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))

@@ -1,8 +1,8 @@
-# Commands, UI → backend (contract v0.12.0)
+# Commands, UI → backend (contract v0.13.0)
 
 Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (Rust). Errors are in [`errors.md`](errors.md), events in [`events.md`](events.md). Every M0–M8 command has an example file `examples/<command>.json` (`{ "args": …, "result": … }`) that the UI's IPC mock harness and Codex's contract tests both use. The inline examples below are identical to those files.
 
-**Status:** **stable** = implement as written. **provisional** = fully specified but may change after spike M0.6 / ADR-003. **temporary** = will be removed (with a version bump) after the milestone noted. **draft** = signature and intent only; finalized (minor version bump) before its milestone starts. Do not build against a draft.
+**Status:** **stable** = implement as written. **provisional** = fully specified but may change after spike M0.6 / ADR-003. **draft** = signature and intent only; finalized (minor version bump) before its milestone starts. Do not build against a draft.
 
 ## Index
 
@@ -23,8 +23,6 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `open_external_url` | M0 | stable | 0.10.0 | Links in books |
 | `app_take_open_files` | M0 | stable | 0.10.0 | Open from Explorer |
 | `window_set_fullscreen` | M1 | stable | M1.6 | KB-06 |
-| `kv_get` | M1 | temporary (until M3.5b) | M1.5a | NAV-01 |
-| `kv_set` | M1 | temporary (until M3.5b) | M1.5a | NAV-01 |
 | `settings_get` | M2 | stable | M2.1a | RS-*, UI-04 |
 | `settings_patch` | M2 | stable | M2.1a | RS-10 |
 | `settings_set` | M2 | stable | M2.1a | — |
@@ -62,7 +60,7 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `stats_query` | M8 | stable | M8.1a | ST-03…05 |
 | `book_set_total_chars` | M8 | stable | M8.1b | ST-01, ST-05 |
 
-Count: M0 13 · M1 3 · M2 4 · M3 9 · M4 3 · M5 12 · M7 5 · M8 4 = **53**.
+Count: M0 13 · M1 1 · M2 4 · M3 9 · M4 3 · M5 12 · M7 5 · M8 4 = **51**.
 
 ## General rules
 
@@ -114,7 +112,7 @@ Example (`examples/app_info.json`):
   "args": {},
   "result": {
     "appVersion": "0.1.0",
-    "contractVersion": "0.12.0",
+    "contractVersion": "0.13.0",
     "profileDir": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01",
     "libraryDir": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library",
     "libraryOffline": false,
@@ -268,7 +266,7 @@ Example (`examples/app_take_open_files.json`):
 }
 ```
 
-## M1: fullscreen and temporary persistence
+## M1: fullscreen
 
 ### `window_set_fullscreen` · M1 · stable
 - **Args:** `{ fullscreen: boolean }`. **Returns:** `null`. **Errors:** `WINDOW_OP_FAILED`.
@@ -278,51 +276,6 @@ Example (`examples/app_take_open_files.json`):
 Example (`examples/window_set_fullscreen.json`):
 ```json
 { "args": { "fullscreen": true }, "result": null }
-```
-
-### `kv_get` · M1 · temporary (removed after M3.5b)
-- **Args:** `{ key: string }`, where `key` matches `^[A-Za-z0-9._:-]{1,128}$`.
-- **Returns:** the stored JSON value, or `null` if the key is absent.
-- **Errors:** `INVALID_ARGUMENT` (bad key), `IO_ERROR`.
-- **Side effects:** none. The store is `<profile>\kv.json` (one JSON object). If that file is unparseable, it is renamed to `kv.json.corrupt-<unixMs>` and treated as empty.
-- **Purpose:** M1.5b stores locators before the DB exists. After M3.5b the UI uses `position_*`, and `kv_*` are removed from the contract with a minor version bump. KV data is not migrated.
-
-Example (`examples/kv_get.json`):
-```json
-{
-  "args": { "key": "position:dev:a-tale-of-two-cities.epub:812340" },
-  "result": {
-    "sectionIndex": 5,
-    "cfi": "epubcfi(/6/12!/4/2/14/1:118)",
-    "charOffset": 2140,
-    "globalCharOffset": null,
-    "progress": 0.1834,
-    "snippet": "It was the best of times, it was"
-  }
-}
-```
-
-### `kv_set` · M1 · temporary (removed after M3.5b)
-- **Args:** `{ key: string, value: JsonValue }`. `value` ≤ 64 KiB when serialized. `null` deletes the key.
-- **Returns:** `null`. **Errors:** `INVALID_ARGUMENT` (bad key, value too large), `IO_ERROR`.
-- **Side effects:** atomic rewrite of `<profile>\kv.json` (`kv.json.tmp` → rename).
-
-Example (`examples/kv_set.json`):
-```json
-{
-  "args": {
-    "key": "position:dev:a-tale-of-two-cities.epub:812340",
-    "value": {
-      "sectionIndex": 5,
-      "cfi": "epubcfi(/6/12!/4/2/14/1:118)",
-      "charOffset": 2140,
-      "globalCharOffset": null,
-      "progress": 0.1834,
-      "snippet": "It was the best of times, it was"
-    }
-  },
-  "result": null
-}
 ```
 
 ## M2: settings and fonts
@@ -584,14 +537,14 @@ Example (`examples/position_get.json`):
 ```
 
 ### `position_save` · M3 · stable
-- **Args:** `{ bookId, locator: Locator }`. Validation: `sectionIndex`, `charOffset` and `globalCharOffset` are integers ≥ 0; `progress` is finite and in 0..1; all integer values obey safe-integer bounds; `snippet` ≤ 200 Unicode scalars; `cfi` ≤ 4096 Unicode scalars. Raw validation requires every Locator key, including nullable `cfi`/`globalCharOffset`. Offsets use UTF-16 code units.
+- **Args:** `{ bookId, locator: Locator, moved: boolean }`. `moved`: the reader went on or elsewhere since the last save that was written (scrolling, a page turn, a jump). False when only the layout made the place another one: opening the book, a new size, style or page view, or measuring the text. Validation: `sectionIndex`, `charOffset` and `globalCharOffset` are integers ≥ 0; `progress` is finite and in 0..1; all integer values obey safe-integer bounds; `snippet` ≤ 200 Unicode scalars; `cfi` ≤ 4096 Unicode scalars. Raw validation requires every Locator key, including nullable `cfi`/`globalCharOffset`. Offsets use UTF-16 code units.
 - **Returns:** `null`.
 - **Errors:** `INVALID_ARGUMENT`, `BOOK_NOT_FOUND`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`.
 - **Side effects, in one transaction:** upsert `positions` (`locator_json` = the locator as serialized by Rust, `updated_at` = now); `books.progress` = `locator.progress`; `finished_at` follows the rule below. No events.
 - **Finished rule** (compares with the position stored before this save):
   - Set `finished_at` = now, if it is null, only when progress **crosses** 0.995: the stored progress was below it, or there was no stored position, and the new progress is at or above it. Saving again at the end does not mark a book the user has marked as not finished.
-  - Clear `finished_at` when the position really moved and the new progress is below 0.95 (the reader only peeked at the end, or is reading the book again).
-  - Otherwise leave it alone. Opening a book saves the restored position, which layout can shift by up to a page, so this is not a move: the same section (for TXT, the same text) and at most 100 characters later or 4096 earlier. The first save of a book is not a move either.
+  - Clear `finished_at` when `moved` is true and the new progress is below 0.95 (the reader only peeked at the end, or is reading the book again).
+  - Otherwise leave it alone. Rust does not judge from the distance whether the reader moved.
 - **UI (NAV-01):** save 1 s after scrolling settles, on mode switch, on book close, on `boss://hidden` and before `app_quit`. At most one save in flight per book.
 
 Example (`examples/position_save.json`):
@@ -606,22 +559,23 @@ Example (`examples/position_save.json`):
       "globalCharOffset": null,
       "progress": 0.2011,
       "snippet": "The Mail Coach. It was the Dover"
-    }
+    },
+    "moved": true
   },
   "result": null
 }
 ```
 
 ### `book_set_finished` · M3 · stable
-- **Args:** `{ bookId, finished: boolean }`. **Returns:** the updated `BookRecord`.
+- **Args:** `{ bookId, finished: boolean, finishedAt?: UnixMs }`. `finishedAt` goes only with `finished: true`, and is a safe integer (`INVALID_ARGUMENT` otherwise). **Returns:** the updated `BookRecord`.
 - **Errors:** `INVALID_ARGUMENT`, `BOOK_NOT_FOUND`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`.
-- **Side effects:** `true` sets `finishedAt` = now if it is null (an existing time is kept); `false` sets it to null. Progress, position and `lastOpenedAt` do not change. No events. Reading on can change the status again (`position_save`, finished rule).
-- **UI:** "Mark as finished" / "Mark as not finished".
+- **Side effects:** `true` sets `finishedAt` = the given time, or now without one, if it is null (an existing time is kept); `false` sets it to null. Progress, position and `lastOpenedAt` do not change. No events. Reading on can change the status again (`position_save`, finished rule).
+- **UI:** "Mark as finished" / "Mark as not finished". Undo of the second gives back the time the book had.
 
 Example (`examples/book_set_finished.json`):
 ```json
 {
-  "args": { "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d", "finished": true },
+  "args": { "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d", "finished": true, "finishedAt": 1794312000000 },
   "result": {
     "id": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
     "format": "epub",

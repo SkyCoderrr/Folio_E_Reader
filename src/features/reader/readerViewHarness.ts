@@ -43,7 +43,6 @@ beforeEach(() => {
   mocks.window = null;
   mocks.rect.mockReturnValue(null);
   mocks.anchorCfi.mockReturnValue(null);
-  mocks.pages = null;
   mocks.getLocator.mockImplementation(() => mocks.current);
   mocks.listeners.clear();
   mocks.events.clear();
@@ -56,7 +55,7 @@ beforeEach(() => {
   mocks.invoke.mockImplementation(
     async (
       command: string,
-      args: { key?: string; value?: unknown; locator?: Locator; patch?: SettingsPatch },
+      args: { locator?: Locator; patch?: SettingsPatch },
     ) => {
       if (command === 'settings_get') return structuredClone(disk);
       if (command === 'book_open') return openExample.result;
@@ -75,13 +74,6 @@ beforeEach(() => {
       }
       if (command === 'position_save') {
         mocks.saved = args.locator!;
-        return null;
-      }
-      if (command === 'kv_get')
-        return args.key === 'reader.pagesPerView' ? mocks.pages : mocks.saved;
-      if (command === 'kv_set') {
-        if (args.key === 'reader.pagesPerView') mocks.pages = args.value;
-        else mocks.saved = args.value as Locator;
         return null;
       }
       return null;

@@ -1,4 +1,4 @@
-# Errors (contract v0.12.0)
+# Errors (contract v0.13.0)
 
 ## Shape
 
@@ -34,7 +34,7 @@ Rust: `AppError { code: ErrorCode, message: String, details: Option<serde_json::
 
 | Code | M | When | `details` |
 | --- | --- | --- | --- |
-| `INVALID_ARGUMENT` | M0 | Args are well-typed but invalid: bad pattern (book id, key, job id, chord in a non-settings command), out of range, empty list, relative path, reuse of any previously accepted `jobId`, KV value > 64 KiB. | `{ field: string, reason: string }` |
+| `INVALID_ARGUMENT` | M0 | Args are well-typed but invalid: bad pattern (book id, job id, chord in a non-settings command), out of range, empty list, relative path, reuse of any previously accepted `jobId`. | `{ field: string, reason: string }` |
 | `INTERNAL` | M0 | Bug or unexpected state (including caught panics), or Windows refused to open a URL (`open_external_url`). | none, or `{ context: string }` |
 | `NOT_IMPLEMENTED` | M0 | The command is a stub from a later milestone. | `{ command: string }` |
 | `IPC_ERROR` | M0 | **UI-side only:** a non-AppError rejection from `invoke()` (see above). | none |

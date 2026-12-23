@@ -2,7 +2,11 @@ use crate::{
     contract::{AppError, ErrorCode},
     profile::{canonical_future, is_reparse},
 };
-use std::{fs, io::Write, path::Path};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 type Update<T> = Box<dyn FnOnce(&mut T) + Send>;
 /// One writer owns persistence. Readers only lock an in-memory snapshot; no lock
@@ -61,6 +65,11 @@ pub fn io_error(error: impl std::fmt::Display) -> AppError {
     AppError::new(ErrorCode::IoError, error.to_string())
 }
 pub fn atomic_write(path: &Path, value: &serde_json::Value) -> Result<(), AppError> {
+    let mut bytes = serde_json::to_vec_pretty(value).map_err(io_error)?;
+    bytes.push(b'\n');
+    atomic_bytes(path, &bytes)
+}
+pub(crate) fn atomic_bytes(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
     if path.exists() && is_reparse(path)? {
         return Err(io_error("Refusing persistence reparse point"));
     }
@@ -80,12 +89,14 @@ pub fn atomic_write(path: &Path, value: &serde_json::Value) -> Result<(), AppErr
         .truncate(true)
         .open(&temporary)
         .map_err(io_error)?;
-    let mut bytes = serde_json::to_vec_pretty(value).map_err(io_error)?;
-    bytes.push(b'\n');
-    file.write_all(&bytes).map_err(io_error)?;
-    file.sync_all().map_err(io_error)?;
+    let written = file.write_all(bytes).and_then(|_| file.sync_all());
     drop(file);
-    replace(&temporary, path).map_err(io_error)
+    written
+        .and_then(|_| replace(&temporary, path))
+        .map_err(|e| {
+            let _ = fs::remove_file(&temporary);
+            io_error(e)
+        })
 }
 /// Rename that takes the place of an existing file in one step. On Windows the call returns only
 /// after the new name is on disk.
@@ -141,32 +152,62 @@ pub(crate) fn holds_book(path: &Path, id: &str) -> std::io::Result<bool> {
     hash.update_reader(fs::File::open(path)?)?;
     Ok(hash.finalize().to_hex()[..32] == *id)
 }
+/// A name beside `path` that nothing has yet: `<name>.<label>-<unixMs>`, counted up until free.
+pub(crate) fn free_name(path: &Path, label: &str) -> std::io::Result<PathBuf> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let mut stamp = crate::db::now();
+    loop {
+        let free = path.with_file_name(format!("{name}.{label}-{stamp}"));
+        if !free.try_exists()? {
+            return Ok(free);
+        }
+        stamp += 1;
+    }
+}
+/// The files named `<name>.<rest>` beside `path` for which `age` finds an age in `rest`, oldest
+/// first.
+pub(crate) fn copies<K: Ord>(path: &Path, age: impl Fn(&str) -> Option<K>) -> Vec<PathBuf> {
+    let name = format!(
+        "{}.",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    );
+    let folder = path.parent().map(fs::read_dir);
+    let mut copies: Vec<_> = folder
+        .into_iter()
+        .flatten()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            Some((
+                age(entry.file_name().to_str()?.strip_prefix(&name)?)?,
+                entry,
+            ))
+        })
+        .collect();
+    copies.sort_by(|a, b| a.0.cmp(&b.0));
+    copies.into_iter().map(|(_, entry)| entry.path()).collect()
+}
+/// Deletes all but the last three of `copies`. One that is in use goes another time.
+pub(crate) fn keep_newest<K: Ord>(path: &Path, age: impl Fn(&str) -> Option<K>) {
+    let copies = copies(path, age);
+    for old in &copies[..copies.len().saturating_sub(3)] {
+        if let Err(e) = fs::remove_file(old) {
+            log::warn!("old copy {}: {e}", old.display());
+        }
+    }
+}
 /// Frees a managed name without losing what is there: a hash-shaped name alone does not
 /// prove that Folio wrote the file.
 pub(crate) fn set_aside(path: &Path) -> std::io::Result<()> {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let mut stamp = crate::db::now();
-    let mut spare = path.with_file_name(format!("{name}.bak-{stamp}"));
-    while spare.try_exists()? {
-        stamp += 1;
-        spare = path.with_file_name(format!("{name}.bak-{stamp}"));
-    }
+    let spare = free_name(path, "bak")?;
     log::warn!("{} set aside as {}", path.display(), spare.display());
     fs::rename(path, spare)
 }
+/// The same for a file of Folio's own that cannot be read as what it should be.
 pub fn quarantine(path: &Path) -> Result<(), AppError> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(io_error)?
-        .as_millis();
-    fs::rename(
-        path,
-        path.with_file_name(format!(
-            "{}.corrupt-{now}",
-            path.file_name().unwrap().to_string_lossy()
-        )),
-    )
-    .map_err(io_error)
+    let spare = free_name(path, "corrupt").map_err(io_error)?;
+    log::warn!("{} set aside as {}", path.display(), spare.display());
+    fs::rename(path, spare).map_err(io_error)
 }
 
 #[cfg(test)]
@@ -230,6 +271,15 @@ mod snapshot_tests {
                 .effective,
             live.effective
         );
+    }
+    #[test]
+    fn a_write_that_fails_leaves_no_temporary_file() {
+        let temp = tempfile::tempdir().unwrap();
+        // A folder has the name, so the finished file cannot take it.
+        let path = temp.path().join("settings.json");
+        fs::create_dir(&path).unwrap();
+        atomic_write(&path, &serde_json::json!({})).unwrap_err();
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
     }
     #[test]
     fn failed_update_does_not_publish_partial_settings() {

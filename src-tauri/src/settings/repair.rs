@@ -9,6 +9,18 @@ fn equal(a: &Value, b: &Value) -> bool {
         _ => a == b,
     }
 }
+/// Whether something in `file` is missing or different in `kept`.
+pub(super) fn loses(file: &Value, kept: &Value) -> bool {
+    match (file, kept) {
+        (Value::Object(file), Value::Object(kept)) => file
+            .iter()
+            .any(|(key, value)| kept.get(key).is_none_or(|kept| loses(value, kept))),
+        (Value::Array(file), Value::Array(kept)) => {
+            file.len() != kept.len() || file.iter().zip(kept).any(|(a, b)| loses(a, b))
+        }
+        _ => !equal(file, kept),
+    }
+}
 fn deref<'a>(node: &'a Value, root: &'a Value) -> &'a Value {
     node.get("$ref")
         .and_then(Value::as_str)

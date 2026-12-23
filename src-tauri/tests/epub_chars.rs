@@ -113,6 +113,20 @@ fn book_open_stats_seed_is_book_scoped_and_uses_latest_thirty_active_minutes() {
             .chars_per_min
     );
 }
+/// The copy made before the migration from `version`.
+fn migration_copy(p: &Profile, version: i64) -> std::path::PathBuf {
+    let name = format!("library.db.bak-v{version}-");
+    std::fs::read_dir(&p.root)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(&name)
+        })
+        .unwrap()
+}
 #[test]
 fn v2_migration_preserves_existing_data_and_creates_cache() {
     let (_temp, db) = setup();
@@ -135,7 +149,7 @@ fn v2_migration_preserves_existing_data_and_creates_cache() {
             .section_chars
             .is_empty()
     );
-    assert!(profile.root.join("library.db.bak-v2").exists());
+    assert!(migration_copy(&profile, 2).exists());
 }
 #[test]
 fn v3_migration_keeps_txt_preferences() {

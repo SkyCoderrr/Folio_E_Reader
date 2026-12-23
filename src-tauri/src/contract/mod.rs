@@ -1,8 +1,8 @@
-// src-tauri/src/contract/mod.rs — contract v0.11.0. Do not edit; see contract/README.md.
+// src-tauri/src/contract/mod.rs: the block of contract/rust-types.md. Do not edit; see contract/README.md.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const CONTRACT_VERSION: &str = "0.12.0";
+pub const CONTRACT_VERSION: &str = "0.13.0";
 
 // ───────────── Primitives ─────────────
 // All integer IPC values must be safe integers (unsigned <= 9007199254740991;
@@ -156,15 +156,6 @@ pub struct OpenExternalUrlArgs { pub url: String }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CaptionStatePayload { pub hovered: Option<CaptionButton>, pub pressed: Option<CaptionButton> }
-
-// ───────────── KV (temporary, M1.5a) ─────────────
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct KvGetArgs { pub key: String }
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct KvSetArgs { pub key: String, pub value: JsonValue }
 
 // ───────────── Settings ─────────────
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -601,7 +592,11 @@ pub struct BookSetSectionCharsArgs { pub book_id: BookId, pub metrics: EpubSecti
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BookSetFinishedArgs { pub book_id: BookId, pub finished: bool }
+pub struct BookSetFinishedArgs {
+    pub book_id: BookId,
+    pub finished: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub finished_at: Option<UnixMs>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -615,7 +610,7 @@ pub struct BookOpenResult {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PositionSaveArgs { pub book_id: BookId, pub locator: Locator }
+pub struct PositionSaveArgs { pub book_id: BookId, pub locator: Locator, pub moved: bool }
 
 // ───────────── TXT (M4, stable) ─────────────
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

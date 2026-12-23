@@ -5,7 +5,6 @@ import { invoke } from './commands';
 import { listen } from './events';
 import { installMocks } from './mocks';
 import appInfo from '../../contract/examples/app_info.json';
-import kvExample from '../../contract/examples/kv_get.json';
 import eventExamples from '../../contract/examples/_events.json';
 import type { SettingsPatch } from '@contract/types';
 beforeEach(() => {
@@ -26,12 +25,12 @@ describe('typed IPC wrapper', () => {
     const error = {
       code: 'INVALID_ARGUMENT',
       message: 'bad',
-      details: { field: 'key', reason: 'empty' },
+      details: { field: 'bookId', reason: 'empty' },
     };
     mockIPC(() => {
       throw error;
     });
-    await expect(invoke('kv_get', { key: '' })).rejects.toEqual(error);
+    await expect(invoke('book_get', { bookId: '' })).rejects.toEqual(error);
   });
   it.each(['disconnected', new Error('transport'), { message: 'unknown', code: 'BOGUS' }, null])(
     'maps non-AppError rejection to IPC_ERROR: %s',
@@ -59,20 +58,6 @@ describe('contract mock harness', () => {
     info.profileDir = 'changed';
     expect(await invoke('app_info', {})).toEqual(appInfo.result);
   });
-  it('supports KV writes, deletion, missing keys and fixture reads', async () => {
-    installMocks();
-    await expect(invoke('kv_get', { key: 'new' })).resolves.toBeNull();
-    await invoke('kv_set', { key: 'new', value: { x: 1 } });
-    await expect(invoke('kv_get', { key: 'new' })).resolves.toEqual({ x: 1 });
-    await invoke('kv_set', { key: 'new', value: null });
-    await expect(invoke('kv_get', { key: 'new' })).resolves.toBeNull();
-  });
-  it('deletes seeded contract KV values', async () => {
-    installMocks();
-    await expect(invoke('kv_get', kvExample.args)).resolves.toEqual(kvExample.result);
-    await invoke('kv_set', { ...kvExample.args, value: null });
-    await expect(invoke('kv_get', kvExample.args)).resolves.toBeNull();
-  });
   it('delivers typed event payloads and unlistens', async () => {
     const mock = installMocks();
     const handler = vi.fn();
@@ -82,13 +67,6 @@ describe('contract mock harness', () => {
     stop();
     mock.emit('window://state-changed');
     expect(handler).toHaveBeenCalledTimes(1);
-  });
-  it('disposes and reinstalls without retaining KV', async () => {
-    const mock = installMocks();
-    await invoke('kv_set', { key: 'session', value: 3 });
-    mock.dispose();
-    installMocks();
-    await expect(invoke('kv_get', { key: 'session' })).resolves.toBeNull();
   });
   it('maps asset paths to public test fixtures', () => {
     installMocks();

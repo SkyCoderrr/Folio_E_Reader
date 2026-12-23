@@ -19,7 +19,6 @@ import { root, container, saveRef, back, quit, disk, open, key, emit, button, co
 vi.mock('../../engine/book/epubSource', async () => (await import('./readerViewMocks')).epubSourceModule());
 vi.mock('../../engine/renderers/createRenderer', async (original) => (await import('./readerViewMocks')).createRendererModule(original));
 vi.mock('../../engine/input/smoothScroller', async () => (await import('./readerViewMocks')).smoothScrollerModule());
-vi.mock('../../engine/locator', async (original) => (await import('./readerViewMocks')).locatorModule(original));
 vi.mock('@tauri-apps/api/core', async () => (await import('./readerViewMocks')).tauriCoreModule());
 vi.mock('../../ipc/commands', async (original) => (await import('./readerViewMocks')).commandsModule(original));
 vi.mock('../../ipc/events', async () => (await import('./readerViewMocks')).eventsModule());
@@ -38,8 +37,26 @@ it('flushes the old renderer position before a layout switch without waiting for
   expect(mocks.invoke).toHaveBeenCalledWith('position_save', {
     bookId: openExample.result.book.id,
     locator: mocks.current,
+    moved: false,
   });
   expect(mocks.mount.mock.calls.at(-1)?.[3]).toEqual(mocks.current);
+});
+
+it('says of a saved place whether the reader went there or the layout moved it', async () => {
+  await open();
+  const saved = async (at: Partial<Locator>, reason: RendererEventMap['relocate']['reason']) => {
+    mocks.invoke.mockClear();
+    await relocate(at, reason);
+    await act(async () => saveRef.current!());
+    return mocks.invoke.mock.calls.flatMap(([name, args]) => (name === 'position_save' ? [args.moved] : []));
+  };
+  expect(await saved({ charOffset: 700 }, 'mount')).toEqual([false]);
+  expect(await saved({ charOffset: 9000 }, 'resize')).toEqual([false]);
+  expect(await saved({ charOffset: 200 }, 'style')).toEqual([false]);
+  expect(await saved({ charOffset: 210 }, 'scroll')).toEqual([true]);
+  expect(await saved({ charOffset: 5000 }, 'goto')).toEqual([true]);
+  // A taller window shows the end of the book: the same line, reported as scrolling.
+  expect(await saved({ charOffset: 5000, progress: 1 }, 'scroll')).toEqual([false]);
 });
 
 it('opens TXT through txt_prepare and keeps the global offset when encoding changes', async () => {
@@ -162,8 +179,7 @@ it('defaults to one page and toggles twice with the locator and source preserved
   expect(order(vi.mocked(createRenderer), 1)).toBeLessThan(order(mocks.mount, 1));
   expect(order(mocks.mount, 1)).toBeLessThan(order(mocks.scroller, 1));
 });
-it('restores only a valid saved page preference across reader openings', async () => {
-  mocks.pages = '2';
+it('keeps the number of pages across reader openings', async () => {
   await open();
   expect(createRenderer).toHaveBeenLastCalledWith(
     { flow: 'scroll', pagesPerView: 1 },

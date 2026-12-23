@@ -1,4 +1,4 @@
-# Rust types (contract v0.12.0)
+# Rust types (contract v0.13.0)
 
 These are the Rust definitions that match [`types.ts`](types.ts) one-to-one. Every TS type has a Rust type of the **same name**, and every field matches. Codex pastes these into `src-tauri/src/contract/` (for example `contract/mod.rs`, split into files if needed) and does not change names, field types or serde attributes. A change here is a contract change (README › Change process).
 
@@ -9,7 +9,7 @@ Crates: `serde` (derive), `serde_json`, `thiserror`.
 | TypeScript | Rust | Notes |
 | --- | --- | --- |
 | `T \| null` (key always present) | `Option<T>` with no skip attribute | Serialized as `null`. Serde alone also accepts missing keys; raw argument validation rejects missing required nullable keys, including `Locator.cfi` and `globalCharOffset`, before typed conversion. |
-| `key?: T` (optional key) | `Option<T>` + `#[serde(default, skip_serializing_if = "Option::is_none")]` | Only in `ReadingStylePatch` and its parts, `AnnotationAddArgs.createdAt`, `TxtSection.continued` and `AppError.details`. |
+| `key?: T` (optional key) | `Option<T>` + `#[serde(default, skip_serializing_if = "Option::is_none")]` | Only in `ReadingStylePatch` and its parts, `AnnotationAddArgs.createdAt`, `BookSetFinishedArgs.finishedAt`, `TxtSection.continued` and `AppError.details`. |
 | `MergePatch<…>` (`SettingsPatch`, `TxtPrefsPatch`), `AnnotationPatch` | `serde_json::Value` (must be a JSON object) | Needs three states (absent / null / value), so Rust applies RFC 7396 on `Value`, then validates the result as the typed struct. |
 | `UnixMs` | `i64` | Integer ms, UTC. |
 | integer counts, indices, px, ms, sizes | `u32` (`u64` for `fileSize`, char offsets, `totalChars`, `activeMs`, `charsRead`, `chars`) | README safe integer bounds apply before IPC output and after input. JSON Schema accepts mathematically integral `20.0`; serde integer fields require integer tokens. JS safe integers serialize as integer tokens. |
@@ -24,7 +24,7 @@ Crates: `serde` (derive), `serde_json`, `thiserror`.
 
 Other rules:
 - Structs use `#[serde(rename_all = "camelCase", deny_unknown_fields)]` (except `EmptyArgs` has no fields). Unknown nested fields are rejected; standard named-parameter dispatch ignores unknown top-level invoke keys. Test-only `*Args` structs do not validate the real invoke envelope. Tauri deserialization failures become UI `IPC_ERROR`; domain validation returns `INVALID_ARGUMENT`. The on-disk settings **loader** is the exception: it works on `serde_json::Value`, is lenient and preserves unknown keys (settings.md).
-- **Command parameters.** Tauri maps each named parameter of a `#[tauri::command]` fn to a camelCase key of the invoke args object. Parameter names are exactly the fields of its `…Args` struct, in snake_case. Raw validation boundaries below use `Value` before typed conversion. Example: `async fn position_save(state: State<'_, AppState>, book_id: String, locator: serde_json::Value) -> Result<(), AppError>` validates the raw locator, then converts to `Locator`, matching `PositionSaveArgs { bookId, locator }` on the wire. The `…Args` structs exist so the contract tests can round-trip `contract/examples/*.json`.
+- **Command parameters.** Tauri maps each named parameter of a `#[tauri::command]` fn to a camelCase key of the invoke args object. Parameter names are exactly the fields of its `…Args` struct, in snake_case. Raw validation boundaries below use `Value` before typed conversion. Example: `async fn position_save(state: State<'_, AppState>, book_id: String, locator: serde_json::Value, moved: bool) -> Result<(), AppError>` validates the raw locator, then converts to `Locator`, matching `PositionSaveArgs { bookId, locator, moved }` on the wire. The `…Args` structs exist so the contract tests can round-trip `contract/examples/*.json`.
 - **Raw boundaries:** `settings_set` accepts the named `settings: serde_json::Value` parameter, validates the complete raw body against settings.schema.json before converting to `Settings`, and returns `SETTINGS_INVALID.issues` on invalid bodies. This is an intentional exception to the typed parameter rule. `settings_patch` accepts raw `Value`, requires an object, rejects version/unknown paths even when null, applies resets/prunes empty override groups, then validates before conversion. Explicit null in complete `ReadingStylePatch` groups/leaves is invalid; serde `Option` alone cannot enforce this. Raw Locator inputs (e.g. `position_save.locator` and `bookmark_add.locator`) require all keys before typed conversion; missing nullable keys return `INVALID_ARGUMENT`. The same holds for an `AnnotationAnchor` (`annotation_add.anchor`, `annotation_update.patch.anchor`); `annotation_update.patch` is raw because its `note` has three states.
 - **Contract tests (PRD §14.1).** For every `contract/examples/<command>.json`: deserialize `args` into the command's args type and `result` into its result type, serialize them back, and assert the JSON is equal to the original. Do the same for every entry of `contract/examples/_events.json` with the payload types. `Settings::default()` must equal `contract/settings.defaults.json`.
   - **Compare numbers numerically.** `serde_json` writes an `f64` such as `arrowSpeed` or `progress` as `720.0` / `0.0`, while the examples say `720` / `0`. Plain `serde_json::Value` equality treats those as different. The test therefore compares values recursively and compares any two numbers with `as_f64()`. Key sets, key names, strings, booleans and nulls must still match exactly. (JS parses `720.0` as `720`, so the UI is unaffected.)
@@ -34,11 +34,11 @@ Other rules:
 ## Code
 
 ```rust
-// src-tauri/src/contract/mod.rs — contract v0.11.0. Do not edit; see contract/README.md.
+// src-tauri/src/contract/mod.rs: the block of contract/rust-types.md. Do not edit; see contract/README.md.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const CONTRACT_VERSION: &str = "0.12.0";
+pub const CONTRACT_VERSION: &str = "0.13.0";
 
 // ───────────── Primitives ─────────────
 // All integer IPC values must be safe integers (unsigned <= 9007199254740991;
@@ -192,15 +192,6 @@ pub struct OpenExternalUrlArgs { pub url: String }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CaptionStatePayload { pub hovered: Option<CaptionButton>, pub pressed: Option<CaptionButton> }
-
-// ───────────── KV (temporary, M1.5a) ─────────────
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct KvGetArgs { pub key: String }
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct KvSetArgs { pub key: String, pub value: JsonValue }
 
 // ───────────── Settings ─────────────
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -637,7 +628,11 @@ pub struct BookSetSectionCharsArgs { pub book_id: BookId, pub metrics: EpubSecti
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BookSetFinishedArgs { pub book_id: BookId, pub finished: bool }
+pub struct BookSetFinishedArgs {
+    pub book_id: BookId,
+    pub finished: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub finished_at: Option<UnixMs>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -651,7 +646,7 @@ pub struct BookOpenResult {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PositionSaveArgs { pub book_id: BookId, pub locator: Locator }
+pub struct PositionSaveArgs { pub book_id: BookId, pub locator: Locator, pub moved: bool }
 
 // ───────────── TXT (M4, stable) ─────────────
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

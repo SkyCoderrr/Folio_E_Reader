@@ -39,6 +39,19 @@ fn book(db: &Database) -> BookRecord {
 fn locator(progress: f64) -> serde_json::Value {
     json!({"sectionIndex":2,"cfi":null,"charOffset":12,"globalCharOffset":null,"progress":progress,"snippet":"中文😀"})
 }
+/// The copies made before a migration from `version`, oldest first.
+fn migration_copies(p: &Profile, version: i64) -> Vec<std::path::PathBuf> {
+    let mut copies: Vec<_> = fs::read_dir(&p.root)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|path| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            name.starts_with(&format!("library.db.bak-v{version}-"))
+        })
+        .collect();
+    copies.sort();
+    copies
+}
 #[test]
 fn schema_is_exact_contract_snapshot_and_strict_with_pragmas() {
     let (_temp, db) = database();
@@ -93,7 +106,7 @@ fn older_database_backup_includes_committed_wal_and_is_preserved() {
     source.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE sentinel(value TEXT); INSERT INTO sentinel VALUES ('WAL data');").unwrap();
     let db = Database::open(p.clone(), p.root.join("library"));
     db.available().unwrap();
-    let backup = p.root.join("library.db.bak-v0");
+    let backup = migration_copies(&p, 0).remove(0);
     let bytes = fs::read(&backup).unwrap();
     let saved = Connection::open(&backup).unwrap();
     assert_eq!(
@@ -114,7 +127,75 @@ fn older_database_backup_includes_committed_wal_and_is_preserved() {
     Database::open(p.clone(), p.root.join("library"))
         .available()
         .unwrap();
-    assert_eq!(bytes, fs::read(backup).unwrap());
+    assert_eq!(bytes, fs::read(&backup).unwrap());
+    assert_eq!(migration_copies(&p, 0), [backup]);
+}
+#[test]
+fn every_migration_gets_a_copy_of_its_own_and_the_last_three_stay() {
+    let (_temp, p) = profile();
+    let library = p.default_library(|| panic!("Documents")).unwrap();
+    // As earlier builds named it, and never replaced it.
+    let first = p.root.join("library.db.bak-v3");
+    fs::write(&first, "from the first upgrade").unwrap();
+    let mut made = Vec::new();
+    // Version 1 comes back with its library, is used for a while and is upgraded again.
+    for title in ["one", "two", "three", "four"] {
+        for end in ["", "-wal", "-shm"] {
+            let _ = fs::remove_file(p.root.join(format!("library.db{end}")));
+        }
+        version_1(&p, &library);
+        Connection::open(&p.database)
+            .unwrap()
+            .execute("UPDATE books SET title=?1", [title])
+            .unwrap();
+        Database::open(p.clone(), library.clone())
+            .available()
+            .unwrap();
+        made.push(migration_copies(&p, 3).pop().unwrap());
+    }
+    assert_eq!(migration_copies(&p, 3), made[1..]);
+    for (copy, title) in made[1..].iter().zip(["two", "three", "four"]) {
+        let found: String = Connection::open(copy)
+            .unwrap()
+            .query_row("SELECT title FROM books", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(found, title);
+    }
+    assert_eq!(fs::read(first).unwrap(), b"from the first upgrade");
+}
+#[test]
+fn a_library_that_cannot_be_copied_is_not_migrated() {
+    let (_temp, p) = profile();
+    let library = p.default_library(|| panic!("Documents")).unwrap();
+    version_1(&p, &library);
+    // The copy cannot be written there, as on a full disk.
+    let blocked = p.root.join("library.db.copy.tmp");
+    fs::create_dir(&blocked).unwrap();
+    let before = fs::read(&p.database).unwrap();
+    let db = Database::open(p.clone(), library.clone());
+    assert_eq!(db.list().unwrap_err().code, ErrorCode::DbError);
+    assert_eq!(fs::read(&p.database).unwrap(), before);
+    assert!(migration_copies(&p, 3).is_empty());
+    fs::remove_dir(blocked).unwrap();
+    assert_eq!(Database::open(p, library).list().unwrap().len(), 1);
+}
+#[test]
+fn migrations_that_fail_push_out_no_earlier_copy() {
+    let (_temp, p) = profile();
+    let good = p.root.join("library.db.bak-v0-1");
+    fs::write(&good, "the last good one").unwrap();
+    Connection::open(&p.database)
+        .unwrap()
+        .execute_batch("CREATE TABLE books(conflict TEXT)")
+        .unwrap();
+    for _ in 0..4 {
+        assert!(
+            Database::open(p.clone(), p.root.join("library"))
+                .available()
+                .is_err()
+        );
+    }
+    assert!(good.exists());
 }
 #[test]
 fn failed_migration_rolls_back_and_disables_only_database() {
@@ -160,7 +241,7 @@ fn newer_database_is_untouched_and_all_repositories_reject() {
         db.remove(&[ID.into()]).unwrap_err(),
         db.open_book(ID).unwrap_err(),
         db.position_get(ID).unwrap_err(),
-        db.position_save(ID, locator(0.2)).unwrap_err(),
+        db.position_save(ID, locator(0.2), true).unwrap_err(),
         db.chapters_read_get(ID).unwrap_err(),
         db.chapter_mark_read(ID, "t:0").unwrap_err(),
         db.annotations_list(None).unwrap_err(),
@@ -174,7 +255,7 @@ fn newer_database_is_untouched_and_all_repositories_reject() {
     assert_eq!(db.get("bad").unwrap_err().code, ErrorCode::InvalidArgument);
     assert_eq!(before, fs::read(&p.database).unwrap());
     assert!(!p.root.join("library.db-wal").exists());
-    assert!(!p.root.join("library.db.bak-v999").exists());
+    assert!(migration_copies(&p, 999).is_empty());
 }
 #[test]
 fn crud_open_and_position_round_trip_survive_reopen() {
@@ -186,7 +267,7 @@ fn crud_open_and_position_round_trip_survive_reopen() {
     let opened = db.open_book(ID).unwrap();
     assert!(opened.book.last_opened_at.is_some());
     assert_eq!(opened.txt_prefs.unwrap().encoding, TxtEncoding::Auto);
-    db.position_save(ID, locator(0.25)).unwrap();
+    db.position_save(ID, locator(0.25), true).unwrap();
     let p = db.profile.clone();
     let library = db.library_dir();
     drop(db);
@@ -202,58 +283,75 @@ fn crud_open_and_position_round_trip_survive_reopen() {
 fn finished_follows_reading_and_the_manual_mark() {
     let (_temp, db) = database();
     book(&db);
-    let save = |offset: u64, progress: f64| {
-        let mut value = locator(progress);
-        value["charOffset"] = json!(offset);
-        db.position_save(ID, value).unwrap();
+    let save = |progress: f64, moved: bool| {
+        db.position_save(ID, locator(progress), moved).unwrap();
         db.get(ID).unwrap().finished_at
     };
     assert_eq!(db.open_book(ID).unwrap().book.finished_at, None);
-    assert_eq!(save(0, 0.0), None);
+    assert_eq!(save(0.0, false), None);
     // Reaching the end finishes the book; resting there or stepping back a little keeps the time.
-    let finished = save(99_600, 0.996);
+    let finished = save(0.996, true);
     assert!(finished.is_some());
     std::thread::sleep(std::time::Duration::from_millis(5));
-    assert_eq!(save(100_000, 1.0), finished);
-    assert_eq!(save(96_000, 0.96), finished);
-    assert_eq!(save(99_900, 0.999), finished);
+    assert_eq!(save(1.0, true), finished);
+    assert_eq!(save(0.96, true), finished);
+    assert_eq!(save(0.999, true), finished);
     // Reading again clears it, and reaching the end again sets it again.
-    assert_eq!(save(10_000, 0.1), None);
-    assert!(save(100_000, 1.0) > finished);
+    assert_eq!(save(0.1, true), None);
+    assert!(save(1.0, true) > finished);
     // Marked as not finished: reopening at the end does not bring it back.
-    let unmarked = db.set_finished(ID, false).unwrap();
+    let unmarked = db.set_finished(ID, false, None).unwrap();
     assert_eq!((unmarked.finished_at, unmarked.progress), (None, 1.0));
     assert_eq!(db.open_book(ID).unwrap().book.finished_at, None);
-    assert_eq!(save(100_000, 1.0), None);
-    // Marked as finished in the middle: reopening keeps the mark, reading on clears it.
-    assert_eq!(save(30_000, 0.3), None);
-    let marked = db.set_finished(ID, true).unwrap().finished_at;
+    assert_eq!(save(1.0, false), None);
+    // Marked as finished in the middle: opening it, a new window size or another font keep the
+    // mark, however far they shift the place. One page of reading clears it.
+    assert_eq!(save(0.3, true), None);
+    let marked = db.set_finished(ID, true, None).unwrap().finished_at;
     assert!(marked.is_some());
-    assert_eq!(db.set_finished(ID, true).unwrap().finished_at, marked);
+    assert_eq!(db.set_finished(ID, true, None).unwrap().finished_at, marked);
     db.open_book(ID).unwrap();
-    assert_eq!(save(29_500, 0.295), marked);
+    assert_eq!(save(0.29, false), marked);
+    assert_eq!(save(0.34, false), marked);
     let stats = db.stats_query("2026-11-10", "2026-11-10").unwrap();
     assert!(stats.books[0].finished);
-    assert_eq!(save(31_000, 0.31), None);
+    assert_eq!(save(0.339, true), None);
     let stats = db.stats_query("2026-11-10", "2026-11-10").unwrap();
     assert!(!stats.books[0].finished);
+}
+#[test]
+fn a_mark_taken_back_returns_with_its_time() {
+    let (_temp, db) = database();
+    book(&db);
+    let then = 1_600_000_000_000;
+    let set = |finished, at| db.set_finished(ID, finished, at);
+    assert_eq!(set(true, Some(then)).unwrap().finished_at, Some(then));
+    assert_eq!(set(false, None).unwrap().finished_at, None);
+    assert_eq!(set(true, Some(then)).unwrap().finished_at, Some(then));
+    // Finished again meanwhile: that time stays.
+    assert_eq!(set(true, Some(5)).unwrap().finished_at, Some(then));
+    for (finished, at) in [(false, then), (true, i64::MAX)] {
+        let error = set(finished, Some(at)).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidArgument);
+    }
+    assert_eq!(db.get(ID).unwrap().finished_at, Some(then));
 }
 #[test]
 fn a_book_marked_finished_before_its_first_opening_stays_finished() {
     let (_temp, db) = database();
     book(&db);
-    let marked = db.set_finished(ID, true).unwrap().finished_at;
+    let marked = db.set_finished(ID, true, None).unwrap().finished_at;
     db.open_book(ID).unwrap();
-    db.position_save(ID, locator(0.0)).unwrap();
+    db.position_save(ID, locator(0.0), false).unwrap();
     assert_eq!(db.get(ID).unwrap().finished_at, marked);
     assert_eq!(
-        db.set_finished("00000000000000000000000000000000", true)
+        db.set_finished("00000000000000000000000000000000", true, None)
             .unwrap_err()
             .code,
         ErrorCode::BookNotFound
     );
     assert_eq!(
-        db.set_finished("bad", true).unwrap_err().code,
+        db.set_finished("bad", true, None).unwrap_err().code,
         ErrorCode::InvalidArgument
     );
 }
@@ -262,7 +360,7 @@ fn batch_remove_cascades_all_tables() {
     let (_temp, db) = database();
     book(&db);
     db.open_book(ID).unwrap();
-    db.position_save(ID, locator(1.0)).unwrap();
+    db.position_save(ID, locator(1.0), true).unwrap();
     db.with(|c| {
         c.execute(
             "INSERT INTO bookmarks(book_id,locator_json,progress,created_at) VALUES (?1,'{}',0,0)",
@@ -301,12 +399,9 @@ fn batch_remove_cascades_all_tables() {
     .unwrap();
 }
 #[test]
-fn position_raw_required_keys_bounds_and_no_kv_migration() {
+fn position_raw_required_keys_and_bounds() {
     let (_temp, db) = database();
     book(&db);
-    let kv = e_reader_lib::kv::KvStore::open(db.profile.kv.clone()).unwrap();
-    kv.set(&format!("position:{ID}"), locator(0.9)).unwrap();
-    assert!(db.position_get(ID).unwrap().is_none());
     for key in [
         "sectionIndex",
         "cfi",
@@ -318,7 +413,7 @@ fn position_raw_required_keys_bounds_and_no_kv_migration() {
         let mut value = locator(0.5);
         value.as_object_mut().unwrap().remove(key);
         assert_eq!(
-            db.position_save(ID, value).unwrap_err().code,
+            db.position_save(ID, value, true).unwrap_err().code,
             ErrorCode::InvalidArgument
         );
     }
@@ -332,13 +427,12 @@ fn position_raw_required_keys_bounds_and_no_kv_migration() {
         let mut raw = locator(0.5);
         raw[key] = value;
         assert_eq!(
-            db.position_save(ID, raw).unwrap_err().code,
+            db.position_save(ID, raw, true).unwrap_err().code,
             ErrorCode::InvalidArgument
         );
     }
     assert_eq!(db.get(ID).unwrap().progress, 0.0);
     assert!(db.position_get(ID).unwrap().is_none());
-    assert_eq!(kv.get(&format!("position:{ID}")).unwrap(), locator(0.9));
 }
 #[test]
 fn invalid_persisted_paths_prevent_entire_removal_batch() {

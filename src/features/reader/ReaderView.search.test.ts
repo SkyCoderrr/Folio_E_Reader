@@ -9,7 +9,6 @@ import { container, open, key, sidebar, relocate, backPill, bodies, bookWithText
 vi.mock('../../engine/book/epubSource', async () => (await import('./readerViewMocks')).epubSourceModule());
 vi.mock('../../engine/renderers/createRenderer', async (original) => (await import('./readerViewMocks')).createRendererModule(original));
 vi.mock('../../engine/input/smoothScroller', async () => (await import('./readerViewMocks')).smoothScrollerModule());
-vi.mock('../../engine/locator', async (original) => (await import('./readerViewMocks')).locatorModule(original));
 vi.mock('@tauri-apps/api/core', async () => (await import('./readerViewMocks')).tauriCoreModule());
 vi.mock('../../ipc/commands', async (original) => (await import('./readerViewMocks')).commandsModule(original));
 vi.mock('../../ipc/events', async () => (await import('./readerViewMocks')).eventsModule());

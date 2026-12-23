@@ -87,6 +87,24 @@ describe('locator serialization and resolution (jsdom has no line layout)', () =
     expect(set).toHaveBeenCalledTimes(2);
     expect(set.mock.calls[1]?.[1]).toEqual(position(3));
   });
+  it('a move by the reader counts until it is on disk, whatever the layout reports after it', async () => {
+    const set = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('disk')).mockResolvedValue(undefined);
+    const store = new PositionPersistence('pos:moved', { get: async () => null, set });
+    const moves = () => set.mock.calls.map(([, at, moved]) => [at.charOffset, moved]);
+    store.schedule(position(1), true);
+    store.schedule(position(2));
+    await store.flush(position(3));
+    store.schedule(position(4), true);
+    await expect(store.flush()).rejects.toThrow('disk');
+    await store.flush(position(5));
+    await store.flush(position(6));
+    expect(moves()).toEqual([[3, true], [4, true], [5, true], [6, false]]);
+    store.schedule(position(7), true);
+    const again = new PositionPersistence('pos:moved', { get: async () => null, set });
+    await again.restore();
+    await again.flush();
+    expect(moves().at(-1)).toEqual([7, true]);
+  });
   it('flushes immediately for close and retries failed writes', async () => {
     const set = vi.fn().mockRejectedValueOnce(new Error('disk')).mockResolvedValue(undefined);
     const store = new PositionPersistence('pos:test', { get: async () => null, set });
@@ -115,7 +133,7 @@ describe('locator serialization and resolution (jsdom has no line layout)', () =
     const again = open();
     expect(await again.restore()).toEqual(position(7));
     await again.flush();
-    expect(set.mock.calls.at(-1)).toEqual(['pos:slow', position(7)]);
+    expect(set.mock.calls.at(-1)).toEqual(['pos:slow', position(7), false]);
   });
 });
 

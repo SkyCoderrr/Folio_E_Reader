@@ -1,4 +1,4 @@
-use e_reader_lib::{contract::*, kv::KvStore, profile::Profile, settings};
+use e_reader_lib::{contract::*, profile::Profile, settings};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 fn profile() -> (tempfile::TempDir, Profile) {
@@ -18,7 +18,6 @@ fn every_path_is_under_override() {
     for path in [
         &p.settings,
         &p.database,
-        &p.kv,
         &p.logs,
         &p.webview,
         &p.cache,
@@ -100,63 +99,6 @@ fn library_guard_resolves_existing_ancestors() {
             .is_err()
     );
     assert!(p.validate_library(&p.root.join("cache/../library")).is_ok());
-}
-#[test]
-fn kv_roundtrip_replace_delete_and_reopen() {
-    let (_temp, p) = profile();
-    let store = KvStore::open(p.kv.clone()).unwrap();
-    assert_eq!(store.get("position:test").unwrap(), Value::Null);
-    store
-        .set("position:test", json!({"progress":0.2,"snippet":"中文"}))
-        .unwrap();
-    store.set("other", json!([true, 3])).unwrap();
-    let reopened = KvStore::open(p.kv.clone()).unwrap();
-    assert_eq!(
-        reopened.get("position:test").unwrap(),
-        json!({"progress":0.2,"snippet":"中文"})
-    );
-    store.set("position:test", Value::Null).unwrap();
-    assert_eq!(
-        KvStore::open(p.kv).unwrap().get("position:test").unwrap(),
-        Value::Null
-    );
-}
-#[test]
-fn kv_rejects_invalid_args_without_mutation() {
-    let (_temp, p) = profile();
-    let store = KvStore::open(p.kv.clone()).unwrap();
-    for key in ["", "bad key", "../x", "中文"] {
-        assert_eq!(
-            store.set(key, json!(1)).unwrap_err().code,
-            ErrorCode::InvalidArgument
-        );
-    }
-    assert!(store.set("large", json!("a".repeat(65537))).is_err());
-    assert!(!p.kv.exists());
-}
-#[test]
-fn kv_corruption_is_quarantined() {
-    let (_temp, p) = profile();
-    fs::write(&p.kv, b"not json").unwrap();
-    let store = KvStore::open(p.kv.clone()).unwrap();
-    assert_eq!(store.get("key").unwrap(), Value::Null);
-    assert!(!p.kv.exists());
-    assert!(fs::read_dir(&p.root).unwrap().any(|v| {
-        v.unwrap()
-            .file_name()
-            .to_string_lossy()
-            .starts_with("kv.json.corrupt-")
-    }));
-}
-#[test]
-fn kv_failed_write_leaves_memory_unchanged() {
-    let (_temp, p) = profile();
-    let store = KvStore::open(p.kv.clone()).unwrap();
-    store.set("key", json!(1)).unwrap();
-    fs::create_dir(p.root.join("kv.json.tmp")).unwrap();
-    assert!(store.set("key", json!(2)).is_err());
-    assert_eq!(store.get("key").unwrap(), json!(1));
-    assert_eq!(KvStore::open(p.kv).unwrap().get("key").unwrap(), json!(1));
 }
 #[test]
 fn app_error_shape() {
@@ -254,12 +196,18 @@ fn malformed_settings_quarantined() {
     assert!(!p.settings.exists());
 }
 #[test]
-fn newer_settings_backed_up_once() {
+fn settings_of_a_newer_version_are_copied_before_they_are_rewritten() {
     let (_temp, p) = profile();
-    fs::write(&p.settings, b"{\"version\":2,\"future\":42}").unwrap();
+    let newer = b"{\"version\":2,\"future\":42}";
+    fs::write(&p.settings, newer).unwrap();
     let loaded = settings::load(&p, || panic!()).unwrap();
     assert_eq!(loaded.effective.version, 1);
-    assert!(p.root.join("settings.json.bak-v2").exists());
+    let copy = fs::read_dir(&p.root)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|path| path.to_string_lossy().contains("settings.json.bak-"))
+        .unwrap();
+    assert_eq!(fs::read(copy).unwrap(), newer);
     let written: Value = serde_json::from_slice(&fs::read(p.settings).unwrap()).unwrap();
     assert_eq!(written["future"], 42);
     assert_eq!(written["version"], 1);
@@ -416,7 +364,7 @@ fn unreadable_file_is_skipped_without_aborting_the_library() {
         db.open_book(&id).unwrap_err().code,
         ErrorCode::BookFileMissing
     );
-    db.position_save(&id, json!({"sectionIndex":0,"cfi":null,"charOffset":7,"globalCharOffset":7,"progress":0.5,"snippet":"saved"})).unwrap();
+    db.position_save(&id, json!({"sectionIndex":0,"cfi":null,"charOffset":7,"globalCharOffset":7,"progress":0.5,"snippet":"saved"}), true).unwrap();
     // The denial applies only to ReadData. TempDir can still delete this file.
 }
 

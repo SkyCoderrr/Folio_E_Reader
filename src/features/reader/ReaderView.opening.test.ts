@@ -20,7 +20,6 @@ import { root, container, saveRef, back, quit, disk, open, key, button, relocate
 vi.mock('../../engine/book/epubSource', async () => (await import('./readerViewMocks')).epubSourceModule());
 vi.mock('../../engine/renderers/createRenderer', async (original) => (await import('./readerViewMocks')).createRendererModule(original));
 vi.mock('../../engine/input/smoothScroller', async () => (await import('./readerViewMocks')).smoothScrollerModule());
-vi.mock('../../engine/locator', async (original) => (await import('./readerViewMocks')).locatorModule(original));
 vi.mock('@tauri-apps/api/core', async () => (await import('./readerViewMocks')).tauriCoreModule());
 vi.mock('../../ipc/commands', async (original) => (await import('./readerViewMocks')).commandsModule(original));
 vi.mock('../../ipc/events', async () => (await import('./readerViewMocks')).eventsModule());
@@ -87,6 +86,7 @@ it('starts in Library, opens through book_open, and returns with Ctrl+W or the r
   expect(mocks.invoke).toHaveBeenCalledWith('position_save', {
     bookId: openExample.result.book.id,
     locator: mocks.current,
+    moved: false,
   });
   await openBook();
   await act(async () =>

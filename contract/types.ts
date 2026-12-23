@@ -1,15 +1,15 @@
 /**
  * E_Reader IPC contract: TypeScript types.
  *
- * Contract version 0.12.0 (see contract/README.md). Owner: Dany_PM.
+ * Contract version 0.13.0 (see contract/README.md). Owner: Dany_PM.
  * Agents never edit this file; propose changes in .agent-logs/conversation.md.
  *
  * Rules (full text in README.md and rust-types.md):
  * - Command names are snake_case. Event names are `domain://name`.
  * - JSON keys are camelCase. Rust uses #[serde(rename_all = "camelCase")].
  * - `T | null` = the key is ALWAYS present and may be null (Rust Option<T>, serialized as null).
- * - `key?: T` (optional key) is used ONLY in patch/override types, AppError.details, TxtSection.continued
- *   and AnnotationAddArgs.createdAt.
+ * - `key?: T` (optional key) is used ONLY in patch/override types, AppError.details, TxtSection.continued,
+ *   AnnotationAddArgs.createdAt and BookSetFinishedArgs.finishedAt.
  * - Timestamps are integer Unix milliseconds, UTC (UnixMs). Ids are strings.
  * - Absolute paths are loaded in the webview only via convertFileSrc(path) (asset protocol).
  *
@@ -17,7 +17,7 @@
  * The matching Rust definitions are in contract/rust-types.md (one-to-one, same names).
  */
 
-export const CONTRACT_VERSION = '0.12.0' as const;
+export const CONTRACT_VERSION = '0.13.0' as const;
 
 // ───────────────────────────── Primitives ─────────────────────────────
 
@@ -195,18 +195,6 @@ export interface WindowSetFullscreenArgs {
 export interface CaptionStatePayload {
   hovered: CaptionButton | null;
   pressed: CaptionButton | null;
-}
-
-// ───────────────────────────── KV, temporary (M1.5a) ─────────────────────────────
-
-export interface KvGetArgs {
-  /** Pattern ^[A-Za-z0-9._:-]{1,128}$ */
-  key: string;
-}
-export interface KvSetArgs {
-  key: string;
-  /** Any JSON value, ≤ 64 KiB serialized. null deletes the key. */
-  value: JsonValue;
 }
 
 // ───────────────────────────── Settings (settings.md, settings.schema.json) ─────────────────────────────
@@ -545,7 +533,7 @@ export interface BookRecord {
   addedAt: UnixMs;
   lastOpenedAt: UnixMs | null;
   /** Finished iff non-null. Set when progress crosses 0.995 or by book_set_finished; cleared by
-   * book_set_finished, or by position_save when reading resumes below 0.95. */
+   * book_set_finished, or by position_save when the reader moves on below 0.95. */
   finishedAt: UnixMs | null;
 }
 
@@ -648,11 +636,15 @@ export interface BookOpenResult {
 export interface BookSetFinishedArgs {
   bookId: BookId;
   finished: boolean;
+  /** Only to undo "not finished", with `finished: true`: the time the book had. */
+  finishedAt?: UnixMs;
 }
 
 export interface PositionSaveArgs {
   bookId: BookId;
   locator: Locator;
+  /** The reader went on or elsewhere since the last save. Opening, resizing and restyling are no moves. */
+  moved: boolean;
 }
 
 // ───────────────────────────── TXT (M4, stable) ─────────────────────────────
@@ -983,8 +975,6 @@ export interface Commands {
   app_take_open_files: { args: EmptyArgs; result: AbsPath[] };
   // M1
   window_set_fullscreen: { args: WindowSetFullscreenArgs; result: null };
-  kv_get: { args: KvGetArgs; result: JsonValue };
-  kv_set: { args: KvSetArgs; result: null };
   // M2
   settings_get: { args: EmptyArgs; result: Settings };
   settings_patch: { args: SettingsPatchArgs; result: Settings };

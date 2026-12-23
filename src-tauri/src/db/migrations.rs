@@ -1,7 +1,7 @@
 use super::db_error;
 use crate::contract::{AppError, ErrorCode};
-use rusqlite::{Connection, OpenFlags, backup::Backup};
-use std::{path::Path, time::Duration};
+use rusqlite::{Connection, OpenFlags};
+use std::path::Path;
 
 pub const VERSION: i64 = 5;
 // Immutable, numbered migration; do not embed the latest contract snapshot here.
@@ -32,24 +32,7 @@ pub fn open(path: &Path, library: &Path) -> Result<Connection, AppError> {
             .with_details(serde_json::json!({"found":old,"supported":VERSION})));
         }
         if old < VERSION {
-            let backup = path.with_file_name(format!("library.db.bak-v{old}"));
-            if !backup.exists() {
-                // Publish a completed SQLite backup, including committed WAL pages.
-                let temporary = backup.with_extension(format!("backup-{}", std::process::id()));
-                let result = (|| {
-                    let mut target = Connection::open(&temporary).map_err(db_error)?;
-                    Backup::new(&source, &mut target)
-                        .map_err(db_error)?
-                        .run_to_completion(128, Duration::from_millis(5), None)
-                        .map_err(db_error)?;
-                    target.close().map_err(|(_, e)| db_error(e))?;
-                    std::fs::rename(&temporary, &backup).map_err(db_error)
-                })();
-                if result.is_err() {
-                    let _ = std::fs::remove_file(temporary);
-                }
-                result?;
-            }
+            super::backup::before_migration(&source, path, old)?;
         }
         old
     } else {
@@ -64,6 +47,9 @@ pub fn open(path: &Path, library: &Path) -> Result<Connection, AppError> {
             super::own_files::record_version_1(&transaction, library)?;
         }
         transaction.commit().map_err(db_error)?;
+    }
+    if old < VERSION {
+        super::backup::drop_old_migrations(path);
     }
     Ok(connection)
 }

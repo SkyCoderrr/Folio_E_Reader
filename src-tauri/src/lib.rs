@@ -4,7 +4,6 @@ mod commands;
 pub mod db;
 pub mod fonts;
 pub mod import;
-pub mod kv;
 pub mod library_folder;
 pub mod profile;
 pub mod settings;
@@ -20,7 +19,6 @@ pub struct AppState {
     pub profile: profile::Profile,
     pub settings: storage::SnapshotStore<settings::LoadedSettings>,
     pub applied_title_bar: TitleBarMode,
-    pub kv: kv::KvStore,
     pub library: Arc<import::Library>,
 }
 fn startup_error(error: impl std::fmt::Display) -> ! {
@@ -141,7 +139,6 @@ pub fn run() {
                 grant_covers(&app.asset_protocol_scope(), &profile)?;
                 log::info!("Asset scope configured");
                 let native = settings.effective.window.title_bar == TitleBarMode::Native;
-                let kv = kv::KvStore::open(profile.kv.clone())?;
                 let database = db::Database::open(profile.clone(), settings.library_dir.clone());
                 database.require_existing_library(settings.effective.library.folder.is_some());
                 std::thread::spawn(|| {
@@ -168,7 +165,6 @@ pub fn run() {
                     profile: profile.clone(),
                     applied_title_bar: settings.effective.window.title_bar,
                     settings: storage::SnapshotStore::new(settings),
-                    kv,
                     library,
                 });
                 let handle = app.handle().clone();
@@ -277,8 +273,6 @@ pub fn run() {
             commands::window_set_background,
             commands::open_external_url,
             commands::app_take_open_files,
-            commands::kv_get,
-            commands::kv_set,
             commands::settings_get,
             commands::settings_patch,
             commands::settings_set,

@@ -147,20 +147,6 @@ fn window_set_fullscreen_example() {
     roundtrip::<()>(&example["result"]);
 }
 #[test]
-fn kv_get_example() {
-    let example: Value =
-        serde_json::from_str(include_str!("../../contract/examples/kv_get.json")).unwrap();
-    roundtrip::<KvGetArgs>(&example["args"]);
-    roundtrip::<JsonValue>(&example["result"]);
-}
-#[test]
-fn kv_set_example() {
-    let example: Value =
-        serde_json::from_str(include_str!("../../contract/examples/kv_set.json")).unwrap();
-    roundtrip::<KvSetArgs>(&example["args"]);
-    roundtrip::<()>(&example["result"]);
-}
-#[test]
 fn settings_get_example() {
     let example: Value =
         serde_json::from_str(include_str!("../../contract/examples/settings_get.json")).unwrap();

@@ -18,7 +18,6 @@ export const mocks = {
   invoke: vi.fn(),
   listeners: new Map<string, () => void>(),
   saved: null as Locator | null,
-  pages: null as unknown,
   stop: vi.fn(),
   wheel: vi.fn(),
   unsubscribe: vi.fn(),
@@ -126,10 +125,6 @@ export const smoothScrollerModule = () => ({
     wheel = mocks.wheel;
     setReducedMotion = vi.fn();
   },
-});
-export const locatorModule = async (original: Original) => ({
-  ...(await original<typeof import('../../engine/locator')>()),
-  positionKey: async () => 'pos:fixture',
 });
 export const tauriCoreModule = () => ({ convertFileSrc: (path: string) => `asset:${path}` });
 export const commandsModule = async (original: Original) => ({

@@ -410,7 +410,7 @@ mod concurrency_tests {
         let (saved_tx, saved_rx) = mpsc::channel();
         let db = library.db.clone();
         let save = std::thread::spawn(move || {
-            let result = db.position_save(&book.id, serde_json::json!({"sectionIndex":0,"cfi":null,"charOffset":7,"globalCharOffset":7,"progress":0.5,"snippet":"saved"}));
+            let result = db.position_save(&book.id, serde_json::json!({"sectionIndex":0,"cfi":null,"charOffset":7,"globalCharOffset":7,"progress":0.5,"snippet":"saved"}), true);
             saved_tx.send(result).unwrap();
         });
         let saved = saved_rx.recv_timeout(Duration::from_millis(1200));

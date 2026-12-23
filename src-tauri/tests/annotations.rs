@@ -607,6 +607,20 @@ fn without_own_files(mut tables: Tables) -> Tables {
     }
     tables
 }
+/// The copy made before the migration from `version`.
+fn migration_copy(p: &Profile, version: usize) -> std::path::PathBuf {
+    let name = format!("library.db.bak-v{version}-");
+    std::fs::read_dir(&p.root)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|path| {
+            path.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .starts_with(&name)
+        })
+        .unwrap()
+}
 #[test]
 fn updating_a_library_in_use_keeps_every_row_and_adds_an_empty_table() {
     for version in [3, 4] {
@@ -633,7 +647,7 @@ fn updating_a_library_in_use_keeps_every_row_and_adds_an_empty_table() {
         })
         .unwrap();
         // The copy made first is the old library, whole.
-        let backup = Connection::open(p.root.join(format!("library.db.bak-v{version}"))).unwrap();
+        let backup = Connection::open(migration_copy(&p, version)).unwrap();
         assert_eq!(rows(&backup), before);
         assert!(db.annotations_list(None).unwrap().annotations.is_empty());
         let added = db.annotation_add(passage(ID, place(2, 12, 4))).unwrap();

@@ -1,4 +1,4 @@
-# File layout (contract v0.12.0)
+# File layout (contract v0.13.0)
 
 Source: PRD §9.1, §10.2, §12.1, §12.5. Windows 11 only.
 
@@ -17,20 +17,30 @@ profileDir = E_READER_PROFILE_DIR   if the variable is present and valid (isTest
 <profileDir>\
   settings.json                    settings (settings.md); atomic via settings.json.tmp → rename
   settings.json.tmp                transient
-  settings.json.bak-v<N>           backup before a settings migration or downgrade load
+  settings.json.bak-<unixMs>       the file as it was before a repair, migration or downgrade load left something out; the last 3 stay (settings.md §3)
   settings.json.corrupt-<unixMs>   unparseable settings moved aside
   window-state.json                window size, position, maximized state, monitor (window-state plugin, path pinned here)
-  kv.json                          TEMPORARY M1–M3 key/value store (kv_get/kv_set); ignored once kv_* are removed
   import-journal.json              app-created staging/publish ownership for crash recovery
+  import-journal.json.corrupt-<unixMs>  a journal that is not valid, or names a file Folio did not make, moved aside at startup
   folder-move.json                 an unfinished move of the books to another library folder (§2); atomic via folder-move.json.tmp
   library.db                       SQLite (WAL) + library.db-wal, library.db-shm (db-schema.md)
-  library.db.bak-v<N>              backup before a DB migration
+  library.db.bak-<YYYY-MM-DD>      daily copy of library.db; the last 3 stay (below)
+  library.db.bak-v<N>-<unixMs>     copy made before a DB migration from version N; the last 3 stay (below)
+  library.db.copy.tmp              transient: a copy until it is complete
   library\covers\<id>.jpg          cover thumbnails: 300 px wide JPEG, quality 85
   cache\txt\<id>\<paramsHash>\     decoded TXT (M4): manifest.json + s0001.html, s0002.html, …; rebuildable, safe to delete
   logs\                            rotating logs (tauri-plugin-log): e_reader.log, at most 5 files × 1 MB
   webview\                         WebView2 user-data folder (cache, cookies; nothing durable is kept here by design)
 ```
 
+- **Copies of the library.** `library.db` holds positions, bookmarks, highlights, notes and statistics, which cannot be made again. The background upkeep after startup makes `library.db.bak-<YYYY-MM-DD>` (local date) with SQLite's backup API, unless that day has one, so at most one a day. It reads through a connection of its own and delays neither startup nor a save. A copy gets its name only once it is complete and `PRAGMA quick_check` finds it sound, and only then the oldest beyond three is deleted. So a damaged library, a full disk or a failed write replaces no earlier copy; the log says why there is no new one. A library without books is not copied. The copies hold no book files, covers or settings.
+- **Before a migration** the library is copied to `library.db.bak-v<N>-<unixMs>`, a new name each time. Without that copy it is not migrated. The oldest beyond three are deleted once the migration has succeeded. `library.db.bak-v<N>`, without a time, is from a build before 0.13.0: Folio neither replaces nor deletes it.
+- **To put a copy back:**
+  1. Quit Folio with Quit in the tray menu; closing the window with the boss key only hides it.
+  2. In the profile (`%APPDATA%\com.dany.ereader`), move `library.db`, `library.db-wal` and `library.db-shm` to another folder. The last two may be absent. They must not stay: SQLite would add their contents to the copy and damage it.
+  3. Copy the wanted `library.db.bak-…` and name the new file `library.db`.
+  4. Start Folio. An older version of the library is migrated as usual. Books added since the copy are missing from the list; their files are still in the library folder, and adding them again brings them back without their notes.
+- **Import journal.** One that is moved aside is replaced by an empty one, and nothing it names is deleted. Files that an interrupted import left then stay in the library folder. A journal that exists but cannot be read (locked, no permission) is not touched: imports and folder changes are refused until a start that can read it.
 - Resolve the profile before any persistence plugin or window. Disable config-driven window auto-creation; create `main` programmatically after settings resolution with absolute `WebviewWindowBuilder::data_directory(profileDir.join("webview"))`. Pin logging to `TargetKind::Folder { path: profileDir.join("logs"), ... }` and window-state to `<profile>/window-state.json`; never rely on plugin default paths. Restore size/position/maximized state, never hidden/minimized/fullscreen state.
 - **Asset-protocol scope** (commands.md › Book bytes): the configured scope is empty. The covers folder is granted once, at startup (the folder itself, not recursively), because the library shows covers before any book is opened. A library copy is granted as a single file by `book_open`, and the TXT-cache directory of a book (not recursive) by `txt_prepare`. Nothing else under the profile can be read by the webview.
 - In a test profile, the default library folder is `<profileDir>\library\`, which also holds `covers\`. That is harmless: book copies are flat `<id>.epub|.txt` files, and nothing in `covers\` matches that pattern. Rust uses DB rows and its import ownership journal for managed-file recovery; a hash-shaped name alone never establishes ownership.

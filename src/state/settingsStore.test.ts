@@ -6,21 +6,14 @@ import { mergePatch } from './appearance';
 const ipc = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('../ipc/commands', () => ({ invoke: ipc.invoke }));
 let disk: Settings;
-let legacy: unknown;
 let store: ReturnType<typeof createSettingsStore>;
 beforeEach(async () => {
   vi.useFakeTimers();
   ipc.invoke.mockReset();
-  legacy = null;
   disk = structuredClone(defaults) as Settings;
   ipc.invoke.mockImplementation(
-    async (command: string, args: { patch?: SettingsPatch; value?: unknown }) => {
+    async (command: string, args: { patch?: SettingsPatch }) => {
       if (command === 'settings_get') return structuredClone(disk);
-      if (command === 'kv_get') return legacy;
-      if (command === 'kv_set') {
-        legacy = args.value;
-        return null;
-      }
       if (command === 'settings_patch') {
         disk = mergePatch(disk, args.patch);
         disk.styleOverrides ??= {};
@@ -523,7 +516,7 @@ it('tries a failed write again by itself, less and less often, until it is saved
   await vi.advanceTimersByTimeAsync(120000);
   expect(writes()).toHaveLength(3);
 });
-it('#24: loading reads settings only (no legacy kv round trip)', async () => {
+it('#24: loading reads settings only', async () => {
   store = createSettingsStore();
   await state().load();
   expect(ipc.invoke.mock.calls.map(([command]) => command)).toEqual(['settings_get']);
