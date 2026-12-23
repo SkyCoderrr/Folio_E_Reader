@@ -73,56 +73,73 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
     latest.current = options;
   });
 
-  // A note is read from the book while the reader goes on. Whatever they do next (`turn` changes)
-  // or a marker that has left the page makes it, and the jump of a link that is no note, unwanted.
-  const turn = useRef(0);
-  const waiting = useRef(false); // for a note, with nothing on screen yet
-  const show = useCallback((next: Open | null) => {
-    turn.current++;
-    waiting.current = false;
-    setOpen(next);
-  }, []);
-  const close = useCallback(() => show(null), [show]);
+  const [parts] = useState(() => {
+    /** What is open as of now; `open` is that of the last render. */
+    let now: Open | null = null;
+    // A note is read from the book while the reader goes on. Whatever they do next (`turn` changes)
+    // or a marker that has left the page makes it, and the jump of a link that is no note, unwanted.
+    let turn = 0;
+    let waiting = false; // for a note, with nothing on screen yet
+    const put = (next: Open | null) => {
+      now = next;
+      waiting = false;
+      setOpen(next);
+    };
+    const show = (next: Open | null) => {
+      turn++;
+      put(next);
+    };
+    const end = (kind: Open['kind']) => () => {
+      if (now?.kind === kind) show(null);
+    };
+    return {
+      show,
+      close: () => show(null),
+      /** Each part ends only itself: another one may have taken its place by then. */
+      end: { note: end('note'), menu: end('menu'), image: end('image'), link: end('link') },
+      /** For a note, until `wanted` is false. */
+      wait: () => {
+        show(null);
+        waiting = true;
+        const mine = turn;
+        return { wanted: () => turn === mine, put };
+      },
+      goOn: () => {
+        if (waiting) show(null);
+      },
+    };
+  });
+  const { show, close, end } = parts;
   useEffect(() => {
-    const act = () => {
-      if (!waiting.current) return;
-      waiting.current = false;
-      turn.current++;
-    };
     const acts = ['keydown', 'pointerdown', 'reader-pointer-down'];
-    acts.forEach((type) => window.addEventListener(type, act, true));
+    acts.forEach((type) => window.addEventListener(type, parts.goOn, true));
     return () => {
-      act();
-      acts.forEach((type) => window.removeEventListener(type, act, true));
+      parts.goOn();
+      acts.forEach((type) => window.removeEventListener(type, parts.goOn, true));
     };
-  }, []);
+  }, [parts]);
   const showNote = useCallback(
     ({ marker, place, note, href }: NoteRequest, source: BookSource) => {
-      show(null);
-      const mine = turn.current;
-      waiting.current = true;
-      /** Shows it at the marker; false when nobody waits for it any more. */
-      const put = (content: Footnote | PendingNote) => {
-        const anchor = turn.current === mine && place.shown() ? place.rect() : null;
-        if (anchor) setOpen({ kind: 'note', note: content, anchor, place, source });
-        waiting.current = false;
-        return anchor !== null;
+      const { wanted, put } = parts.wait();
+      /** Shows it at the marker, if that is still on the page. */
+      const appear = (content: Footnote | PendingNote) => {
+        const anchor = place.shown() ? place.rect() : null;
+        if (anchor) put({ kind: 'note', note: content, anchor, place, source });
+        else parts.close();
       };
       const slow = setTimeout(() => {
-        if (turn.current === mine && !put({ marker, content: null })) turn.current++;
+        if (wanted()) appear({ marker, content: null });
       }, LOADING_MS);
       void note.then((found) => {
         clearTimeout(slow);
-        if (turn.current !== mine) return;
-        if (found) put(found);
-        else {
-          const here = place.shown();
-          close();
-          if (here) latest.current.onNavigate(href);
-        }
+        if (!wanted()) return;
+        if (found) return appear(found);
+        const here = place.shown();
+        parts.close();
+        if (here) latest.current.onNavigate(href);
       });
     },
-    [show, close],
+    [parts],
   );
 
   const openMenu = useCallback((context: ReaderContext) => show({ kind: 'menu', context }), [show]);
@@ -170,7 +187,7 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
           onEarlier: options.onEarlier,
           onKeep: options.onKeep,
           onSearch: options.onSearch,
-          onViewImage: (image) => setOpen({ kind: 'image', image }),
+          onViewImage: (image) => show({ kind: 'image', image }),
           onToggleBookmark: options.onToggleBookmark,
           onContents: options.onContents,
           onAppearance: options.onAppearance,
@@ -201,7 +218,7 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
           note={open?.kind === 'note' ? open.note : null}
           anchor={open?.kind === 'note' ? open.anchor : null}
           theme={theme}
-          onClose={close}
+          onClose={end.note}
           onGoToNote={(note) => {
             close();
             options.onNavigate(note.href);
@@ -215,12 +232,12 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
           }
           onLink={follow}
         />
-        <ReaderContextMenu at={context} items={items} onClose={close} />
-        <ImageViewer image={open?.kind === 'image' ? open.image : null} onClose={close} />
+        <ReaderContextMenu at={context} items={items} onClose={end.menu} />
+        <ImageViewer image={open?.kind === 'image' ? open.image : null} onClose={end.image} />
         <ExternalLinkDialog
           url={open?.kind === 'link' ? open.url : null}
           onOpen={options.onOpenUrl}
-          onClose={close}
+          onClose={end.link}
         />
       </>
     ),
