@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { SurfacePress } from '../engine/input/pressArbiter';
-import { focusHome, giveBack, origin, type Origin } from '../ui/focusHome';
+import { focusHome, giveBack, origin, watchWriting, type Origin } from '../ui/focusHome';
 
 /**
  * What is open on the current screen (#13); which screen that is, navigation.ts knows. Each thing that
@@ -35,6 +35,8 @@ export interface Overlay {
    * when it opened, else to the screen (giveBack).
    */
   holds?: (el: Element) => boolean;
+  /** Work in it that would be lost if Folio ended now: another text whenever it is different. */
+  unsaved?: () => string | false;
   /** It opens without taking the focus, so there is nobody to give it back to but the screen. */
   leavesFocus?: boolean;
 }
@@ -50,6 +52,9 @@ const publish = (next: readonly Open[]) => {
   stack = next;
   listeners.forEach((fn) => fn());
 };
+
+// Settings covers the note with the rest of its screen: it is over it, all of it.
+watchWriting((el) => covered !== null || stack.some((o) => o.holds?.(el)));
 
 const isTemporary = (o: Overlay): boolean =>
   o.kind === 'panel' ? !o.kept?.() : o.close !== undefined;
@@ -103,10 +108,16 @@ export const overlays = {
   },
   /** It has closed, or is about to. */
   close(id: string): void {
-    covered &&= covered.filter((o) => o.id !== id);
-    leave(stack.filter((o) => o.id === id));
+    overlays.take(id)();
   },
-  /** Settings covers the screen, or no longer does. */
+  /** The same in two steps: it is out of the store now, and the answer gives the keyboard back. */
+  take(id: string): () => void {
+    covered &&= covered.filter((o) => o.id !== id);
+    const gone = stack.filter((o) => o.id === id);
+    if (gone.length) publish(stack.filter((o) => !gone.includes(o)));
+    return () => release(gone);
+  },
+  /** Settings covers the screen, or no longer does. It never does while a dialog waits (openSettings). */
   cover(by: boolean): void {
     if (by === !!covered) return;
     if (by) {
@@ -162,6 +173,19 @@ export const overlays = {
   has(kind: OverlayKind): boolean {
     return stack.some((o) => o.kind === kind);
   },
+  /** A dialog waits for its answer, and nothing else can close it. A list may lie over it. */
+  asking(): boolean {
+    return stack.some((o) => o.kind === 'modal' && !o.close);
+  },
+  /** What is typed in a dialog and would be lost if Folio ended now. */
+  unsaved(): string | false {
+    return stack.map((o) => o.unsaved?.()).find(Boolean) ?? false;
+  },
+  /** Something that has the pointer to itself is on top, and the element is not in it. */
+  outOfReach(el: Element): boolean {
+    const top = stack.findLast((o) => o.kind === 'modal' || o.kind === 'popover');
+    return !!top?.holds && !top.holds(el);
+  },
   /** Something covers the reading: auto-scroll, the reading clock and the reading keys pause. */
   covering(): boolean {
     return stack.some((o) => o.kind !== 'panel' && o.kind !== 'bar');
@@ -180,20 +204,21 @@ export const overlays = {
   },
 };
 
-/** Registers an overlay while `open` is true; what `close`, `kept` and `passes` do may change meanwhile. */
+/** Registers an overlay while `open` is true; what its functions do may change meanwhile. */
 export function useOverlay(
   id: string,
   kind: OverlayKind,
   open: boolean,
   close?: Overlay['close'],
-  nature: Pick<Overlay, 'kept' | 'over' | 'stays' | 'passes' | 'holds' | 'leavesFocus'> = {},
+  nature: Pick<Overlay, 'kept' | 'over' | 'stays' | 'passes' | 'holds' | 'unsaved' | 'leavesFocus'> = {},
 ): void {
   const latest = useRef({ close, nature });
   useLayoutEffect(() => {
     latest.current = { close, nature };
   });
-  // Before what opens takes the focus. The end is an effect: React itself puts the focus back where it
-  // was while it changes the page.
+  const giveKeyboard = useRef<() => void>(undefined);
+  // It opens before it takes the focus, and it is gone before anything that comes in its place opens,
+  // maybe under the same id: React ends all of these effects before it starts the next ones.
   useLayoutEffect(() => {
     if (!open) return;
     overlays.open({
@@ -205,10 +230,13 @@ export function useOverlay(
       over: nature.over,
       stays: nature.stays,
       holds: nature.holds,
+      unsaved: () => latest.current.nature.unsaved?.() ?? false,
       leavesFocus: nature.leavesFocus,
     });
+    return () => void (giveKeyboard.current = overlays.take(id));
   }, [id, kind, open]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The keyboard later: React itself puts the focus back where it was while it changes the page.
   useEffect(() => {
-    if (open) return () => overlays.close(id);
+    if (open) return () => giveKeyboard.current?.();
   }, [id, kind, open]);
 }

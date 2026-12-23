@@ -409,6 +409,7 @@ describe('Escape leads back to where the keyboard was', () => {
   const press = (el: Element, k: string) =>
     act(async () => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, code: k, bubbles: true, cancelable: true })));
   const goTo = () => document.querySelector<HTMLInputElement>('#reader-goto');
+  const text = () => container.querySelector<HTMLElement>('.reader-mount');
   beforeEach(async () => {
     window.innerWidth = 1280;
     bookWithText();
@@ -440,14 +441,49 @@ describe('Escape leads back to where the keyboard was', () => {
     await at(goTo);
     await press(goTo()!, 'Escape');
     await at(field);
-    await key('KeyG', { ctrlKey: true });
-    await at(goTo);
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(goTo(), '70');
-      goTo()!.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await press(goTo()!, 'Enter');
-    await at(() => container.querySelector('.reader-mount')); // it goes there to read
+    for (const [where, goesTo] of [['70', note], ['80', text]] as const) {
+      // The note goes on until the reader presses the text; from then on a chosen place is one to read.
+      if (goesTo === text) window.dispatchEvent(new Event('reader-pointer-down'));
+      await act(async () => field()!.focus());
+      await key('KeyG', { ctrlKey: true });
+      await at(goTo);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(goTo(), where);
+        goTo()!.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await press(goTo()!, 'Enter');
+      await at(goesTo);
+    }
+  });
+  it('from a visit with the mouse into the note, but to the text once that was pressed', async () => {
+    const button = (name: string) =>
+      [...container.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent === name)!;
+    const click = (el: HTMLElement) =>
+      act(async () => {
+        el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'mouse', button: 0 }));
+        el.focus(); // as the browser does with the press
+        el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      });
+    const visits: [string, () => HTMLElement | null, string][] = [
+      ['Contents', () => null, 'Contents'],
+      ['Search in book', field, 'Sidebar toggle'],
+      ['Appearance', () => document.querySelector('[data-themes-root] input'), 'Appearance'],
+    ];
+    for (const goesTo of [note, text]) {
+      if (goesTo === text)
+        await act(async () => {
+          window.dispatchEvent(new Event('reader-pointer-down'));
+          text()!.focus();
+        });
+      for (const [opens, inside, closes] of visits) {
+        await click(button(opens));
+        const own = inside();
+        if (own) await click(own);
+        else await at(goesTo);
+        await click(button(closes));
+        await at(goesTo);
+      }
+    }
   });
   it('from the sidebar into the note, which stays as it is', async () => {
     await key('KeyF', { ctrlKey: true });

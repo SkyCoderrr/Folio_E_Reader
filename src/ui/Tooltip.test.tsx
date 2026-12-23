@@ -16,10 +16,10 @@ afterEach(async () => {
   document.body.innerHTML = '';
   vi.useRealTimers();
 });
-const show = (hidden = false) =>
+const show = () =>
   act(async () =>
     root.render(
-      <Tooltip label="Search" shortcut="Ctrl+F" hidden={hidden}>
+      <Tooltip label="Search" shortcut="Ctrl+F">
         <button />
       </Tooltip>,
     ),
@@ -68,11 +68,22 @@ it('comes with Tab, not with a focus that the app gives back', async () => {
   expect(isOpen()).toBe(false);
 });
 
-it('stays away while the menu of its control is open', async () => {
-  await show(true);
-  await point();
-  await wait();
-  expect(isOpen()).toBe(false);
+it('stays away from a menu or popover that its control is not in, whatever lies under that', async () => {
+  await show();
+  const opens = (id: string, kind: 'modal' | 'popover' | 'panel', has: boolean) =>
+    act(async () => overlays.open({ id, kind, close: () => {}, holds: (el) => has && el.contains(button()) }));
+  const comes = async () => {
+    await point();
+    await wait();
+    return isOpen();
+  };
+  await opens('appearance', 'panel', false);
+  expect(await comes()).toBe(true);
+  await opens('a menu', 'modal', false);
+  expect(await comes()).toBe(false);
+  await opens('the popover it is in', 'popover', true);
+  expect(await comes()).toBe(true);
+  await act(async () => ['appearance', 'a menu', 'the popover it is in'].forEach((id) => overlays.close(id)));
 });
 
 it('says nothing without a label and a shortcut', async () => {

@@ -11,12 +11,10 @@ export interface TooltipProps {
   shortcut?: string;
   /** Over the control, away from what lies below it. */
   above?: boolean;
-  /** The control's own menu is open: it says more than the tooltip. */
-  hidden?: boolean;
   children: ReactNode;
 }
-/** For the trigger of a menu or popover, which hides it while that is open. */
-export type TriggerTooltip = Omit<TooltipProps, 'children' | 'hidden'>;
+/** For the trigger of a menu or popover. */
+export type TriggerTooltip = Omit<TooltipProps, 'children'>;
 
 /** The last thing the reader did was to go to another control with Tab or an arrow. */
 let moving = false;
@@ -32,15 +30,16 @@ function watchKeys(): void {
  * 500 ms delay, 125 ms fade in, adjacent tooltips open instantly (PRD 6.6). It comes from a pointer that
  * rests on the control, or from going there with the keyboard; never with a focus that the app gives
  * back. Whatever the reader does next takes it away: a key, a press, scrolling, something that opens.
+ * It never lies over an open menu or popover that the control is not in, its own included.
  */
-export function Tooltip({ label, shortcut, above = false, hidden, children }: TooltipProps) {
+export function Tooltip({ label, shortcut, above = false, children }: TooltipProps) {
   const wrap = useRef<HTMLSpanElement>(null);
   /** 'due': it comes after the delay. */
   const [state, setState] = useState<'off' | 'due' | 'open'>('off');
   const live = state !== 'off';
   const isOpen = useRef(false);
   const show = () => {
-    if (!hidden && (label || shortcut)) setState('due');
+    if ((label || shortcut) && !overlays.outOfReach(wrap.current!)) setState('due');
   };
   const hide = () => {
     if (isOpen.current) noteTooltipClosed();

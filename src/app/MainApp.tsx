@@ -21,6 +21,7 @@ import { watchKeyboardLayout } from '../engine/input/keyboardLayout';
 import { pauseReading } from '../engine/input/pauseBus';
 import {
   back,
+  canLeave,
   closeBook,
   here,
   leaveScreens,
@@ -55,13 +56,18 @@ export default function MainApp() {
   const saveRef = useRef<(() => Promise<void>) | null>(null);
   const { quit, saveAll } = useQuit(saveRef, report);
   useNavigationKeys(quit);
-  /** A book asked for from outside (Explorer): the screen in front of it goes, an open book is saved. */
+  /**
+   * A book asked for from outside (Explorer): the screen in front of it goes, an open book is saved.
+   * False when it has to wait in the library.
+   */
   const openFromOutside = useCallback((book: BookRecord) => {
+    if (!canLeave()) return false;
     void (async () => {
       if (useLibrary.getState().opened?.id === book.id) return void (here() === 'settings' && back());
       await saveRef.current?.();
       if (await openBook(book.id)) leaveScreens();
     })().catch(report);
+    return true;
   }, []);
   useEffect(() => {
     let disposed = false;
@@ -76,6 +82,7 @@ export default function MainApp() {
       keep(await listen('tray://open-settings', openSettings));
       keep(
         await listen('tray://open-library', () => {
+          if (!canLeave()) return;
           pauseReading();
           void Promise.resolve(saveRef.current?.())
             .then(() => {
@@ -149,7 +156,8 @@ export default function MainApp() {
   return (
     <QuitContext.Provider value={quit}>
       <Toaster />
-      <div inert={settingsOpen || undefined}>
+      {/* A layer of its own: nothing in a screen can lie over Settings or a dialog, whatever its z-index. */}
+      <div inert={settingsOpen || undefined} style={{ isolation: 'isolate' }}>
         {opened ? (
           <ReaderView
             key={opened.id}

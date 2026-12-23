@@ -6,6 +6,7 @@ import { DRAFT_TOAST, noteEditor } from '../features/notes/noteEditor';
 import { noteStore } from '../features/notes/noteStore';
 import { settleWithin } from '../features/reader/session/settle';
 import { invoke } from '../ipc/commands';
+import { overlays } from '../state/overlayStore';
 import { flushSettings } from '../state/settingsStore';
 
 /** A second close counts once the warning could be read: a double click on the button is one close. */
@@ -32,15 +33,18 @@ function unsaved(): Unsaved | null {
   const draft = noteEditor.changed() ? noteEditor.get() : null;
   const undone = noteStore.undone();
   const saving = noteStore.writing() || !!draft?.saving;
-  if (!draft && !undone.length && !saving) return null;
+  const dialog = overlays.unsaved();
+  if (!draft && !undone.length && !saving && !dialog) return null;
   const text = saving
     ? 'Your notes are still being saved. Folio closes once they are. Close it again to quit without them.'
     : draft && undone.length
       ? 'Your note could not be saved, and what you removed could not be restored. Close Folio again to quit without them.'
       : draft
         ? 'Your note could not be saved. Copy it, or close Folio again to quit without it.'
-        : 'What you removed could not be restored. Try again, or close Folio again to quit without it.';
-  const key = JSON.stringify([saving, draft && [draft.id, draft.text], undone]);
+        : undone.length
+          ? 'What you removed could not be restored. Try again, or close Folio again to quit without it.'
+          : 'Your changes in this dialog are not applied yet. Close Folio again to quit without them.';
+  const key = JSON.stringify([saving, draft && [draft.id, draft.text], undone, dialog]);
   return { saving, key, text, undone: undone.length > 0, words: !!draft?.text.trim() };
 }
 

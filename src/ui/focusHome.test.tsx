@@ -122,7 +122,7 @@ describe('something closes', () => {
   const page = (open: boolean, takes?: boolean) => (
     <Screen reading>
       <button type="button" id="opener" />
-      <textarea id="note" />
+      <section data-note-card=""><textarea id="note" /></section>
       <Panel open={open} takes={takes} />
     </Screen>
   );
@@ -137,15 +137,38 @@ describe('something closes', () => {
     await show(page(false));
     expect(at()).toBe($('note'));
   });
-  it('and a note that was being written goes on, also after the mouse', async () => {
-    await show(page(false));
-    $('note').focus();
+  const visit = async () => {
     pressed();
+    $('opener').focus(); // as the browser does with the press
     await show(page(true));
     $('inside').focus();
-    pressed();
+  };
+  it.each([['the mouse', pressed], ['Escape', () => window.dispatchEvent(new KeyboardEvent('keydown'))]])(
+    'and the note that had the keyboard before the press on its button goes on, closed with %s',
+    async (_, leave) => {
+      await show(page(false));
+      $('note').focus();
+      await visit();
+      leave();
+      await show(page(false));
+      expect(at()).toBe($('note'));
+    },
+  );
+  it('and a note that was left for the text, or for another control, does not', async () => {
     await show(page(false));
-    expect(at()).toBe($('note'));
+    for (const left of [
+      () => void window.dispatchEvent(new Event('reader-pointer-down')),
+      () => ($('opener').focus(), pressed()),
+    ]) {
+      $('note').focus();
+      pressed();
+      left();
+      $('home').focus();
+      await visit();
+      pressed();
+      await show(page(false));
+      expect(at()).toBe($('home'));
+    }
   });
   it('that never asked for the focus: the text has it, not what a key was last pressed on', async () => {
     await show(page(false));

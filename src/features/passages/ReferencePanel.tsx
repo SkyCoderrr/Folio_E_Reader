@@ -15,7 +15,7 @@ import { fontStack } from '../../engine/style/compileStyle';
 import { overlays, useOverlay } from '../../state/overlayStore';
 import { useSettings } from '../../state/settingsStore';
 import { Button } from '../../ui/Button';
-import { useFocusReturn } from '../../ui/focusHome';
+import { giveKeyboard, useFocusReturn } from '../../ui/focusHome';
 import { useScrollEdges } from '../../ui/scrollEdges';
 import { Tooltip } from '../../ui/Tooltip';
 import { NoteContent } from '../reader-parts/NoteContent';
@@ -217,7 +217,7 @@ function Card({
       e.preventDefault();
       e.stopPropagation();
       if (floating) onFold();
-      else session.panels.focusText();
+      else giveKeyboard();
       return;
     }
     const el = body.current;

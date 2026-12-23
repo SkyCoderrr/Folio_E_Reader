@@ -11,16 +11,17 @@ import { clearOf } from './clearOfNote';
 import { openingScroll } from './openingScroll';
 import { ReferencePanel } from './ReferencePanel';
 import { useSettings } from '../../state/settingsStore';
+import { addScreen } from '../../ui/focusHome';
 
 vi.mock('sonner', () => ({ toast: Object.assign(vi.fn(), { dismiss: vi.fn() }) }));
 
 let root: Root;
 let box: HTMLElement;
 let host: HTMLElement;
+let leaveScreen: () => void;
 let shelf: ReferenceShelf;
 let onPage: boolean;
 const goToPassage = vi.fn();
-const focusText = vi.fn();
 const target = textLocator({ sectionIndex: 1, charOffset: 5 }, 0.2);
 
 beforeEach(() => {
@@ -28,11 +29,14 @@ beforeEach(() => {
   onPage = false;
   box = document.body.appendChild(document.createElement('div'));
   host = document.body.appendChild(document.createElement('main'));
+  host.tabIndex = -1;
+  leaveScreen = addScreen({ home: () => host, reading: true });
   root = createRoot(box);
   shelf = new ReferenceShelf();
 });
 afterEach(() => {
   act(() => root.unmount());
+  leaveScreen();
   document.body.replaceChildren();
 });
 
@@ -41,7 +45,7 @@ function show(width: number) {
   const session = {
     reference: shelf,
     goToPassage,
-    panels: { openReference: (byKey?: boolean) => shelf.setOpen(true, byKey), focusText },
+    panels: { openReference: (byKey?: boolean) => shelf.setOpen(true, byKey) },
     showsPassage: () => onPage,
     placeOf: () => ({ chapter: null, progress: null }),
   } as unknown as ReaderSession;
@@ -92,7 +96,7 @@ it('navigates only when asked to; Escape gives the keyboard back to the text', (
   show(1920);
   keep();
   press(aside().querySelector('[role=group]')!, 'Escape');
-  expect(focusText).toHaveBeenCalledOnce();
+  expect(document.activeElement).toBe(host);
   expect(goToPassage).not.toHaveBeenCalled();
   expect(shelf.getState().item).not.toBeNull();
   act(() => button('Go to passage')!.click());

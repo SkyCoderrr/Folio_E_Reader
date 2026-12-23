@@ -168,6 +168,49 @@ it('a file opened from Explorer saves the open book and replaces it, above Setti
   expect(document.querySelector('[data-settings-screen]')).toBeNull();
 });
 
+describe('while a dialog waits for its answer, what is asked for from outside the window waits too', () => {
+  const at = () => [here(), useLibrary.getState().opened?.id];
+  afterEach(() => void toast.dismiss());
+  const ask = () => act(async () => overlays.open({ id: 'dialog', kind: 'modal' }));
+  it.each<[string, () => Promise<unknown>]>([
+    ['Settings in the tray', () => act(async () => ipc.listeners.get('tray://open-settings')!(null))],
+    ['Library in the tray', () => act(async () => ipc.listeners.get('tray://open-library')!(null))],
+  ])('%s', async (_, go) => {
+    await start();
+    await act(async () => void useLibrary.getState().open(books[2]!.id));
+    const before = at();
+    await ask();
+    act(() => overlays.open({ id: 'a list over it', kind: 'modal', close: () => {} }));
+    await go();
+    await settle();
+    expect(at()).toEqual(before);
+    await act(async () => overlays.close('a list over it'));
+    await press('KeyW', { ctrlKey: true }); // the dialog owns the keyboard
+    expect(at()).toEqual(before);
+    await act(async () => overlays.close('dialog'));
+    await go();
+    await settle();
+    expect(at()).not.toEqual(before);
+  });
+  it('a book from Explorer: it is added, and a message says so', async () => {
+    await start();
+    for (const [waits, title] of [[false, books[3]!.title], [true, books[2]!.title]] as const) {
+      await act(async () => void useLibrary.getState().open(books[2]!.id));
+      if (waits) await ask();
+      openFiles = ['C:\\x\\a.epub'];
+      await act(async () => ipc.listeners.get('app://open-files')!(null));
+      await imported(books[3]!);
+      const { jobId } = ipc.invoke.mock.calls.filter(([n]) => n === 'library_import').at(-1)![1];
+      await act(async () =>
+        ipc.listeners.get('import://done')!({ jobId, total: 1, added: 0, duplicates: 1, unsupported: [], failed: [] }),
+      );
+      await settle();
+      expect(host.textContent).toContain(`reading ${title}`);
+      expect(document.body.textContent!.includes('is already in your library')).toBe(waits);
+    }
+  });
+});
+
 it('an empty library takes the focus when the statistics close', async () => {
   const invoke = ipc.invoke.getMockImplementation()!;
   ipc.invoke.mockImplementation(async (name: string, args: Record<string, unknown>) =>
@@ -401,6 +444,17 @@ it('every way out of Settings takes over what is typed there, from the library a
     }
 });
 
+// jsdom draws nothing: that this puts Settings over a note card (z-index 41) was seen in the browser.
+it('the screen under Settings is a layer of its own', async () => {
+  await start();
+  await act(async () => void useLibrary.getState().open(books[2]!.id));
+  await press('Comma', { ctrlKey: true });
+  const settings = document.querySelector('[data-settings-screen]')!;
+  const screen = document.querySelector('[data-reading-surface]')!.closest<HTMLElement>('[inert]')!;
+  expect(settings.previousElementSibling).toBe(screen);
+  expect(screen.style.isolation).toBe('isolate');
+});
+
 it('Ctrl+, opens Settings and closes it, back to where it was opened', async () => {
   await start();
   await act(async () => button('Notes').click());
@@ -529,6 +583,30 @@ it('takes a close request that comes while the last one is being called off', as
   await settle();
   expect(asked).toBe(2);
   noteEditor.discard();
+});
+
+it('says that what is typed in a dialog is not applied before it quits', async () => {
+  await start();
+  const quits = () => ipc.invoke.mock.calls.filter(([n]) => n === 'app_quit').length;
+  const before = quits();
+  const close = async () => {
+    await act(async () => ipc.listeners.get('app://close-requested')!(null));
+    await settle();
+  };
+  let typed: string | false = 'a pattern';
+  await act(async () => overlays.open({ id: 'dialog', kind: 'modal', unsaved: () => typed }));
+  await close();
+  expect(quits()).toBe(before);
+  expect(document.body.textContent).toContain('Your changes in this dialog are not applied yet');
+  const now = performance.now();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(now + 2000);
+  typed = 'another pattern';
+  await close();
+  expect(quits()).toBe(before);
+  clock.mockReturnValue(now + 4000);
+  await close();
+  expect(quits()).toBe(before + 1);
+  clock.mockRestore();
 });
 
 it('saves the note when Windows ends the session, and stays open', async () => {

@@ -11,7 +11,7 @@ import { useReaderParts, type ReaderParts } from './useReaderParts';
 const TEXT =
   '<p>Text<sup><a id="note" href="notes#n">1</a></sup> <sup><a id="odd" href="notes#x">2</a></sup> ' +
   '<a id="web" href="https://example.com/">web</a></p>';
-const NOTES = '<p id="n"><a href="text#note">1</a> The note.</p><p id="x">Not a note.</p>';
+const NOTES = '<p id="n"><a href="text#note">1</a> The note. <a href="https://example.org/x">out</a></p><p id="x">Not a note.</p>';
 
 let root: Root;
 let surface: HTMLElement;
@@ -169,6 +169,31 @@ it('closing the note while it loads is final', async () => {
   read();
   await wait(200);
   expect(open()).toEqual([]);
+});
+
+it('a note closed by the reader while it loads does not come back', async () => {
+  await mouse('note');
+  await wait(300);
+  await act(async () => document.querySelector<HTMLElement>('[aria-label="Close note"]')!.click());
+  await wait(200);
+  read();
+  await wait(100);
+  expect(open()).toEqual([]);
+});
+
+it('a link in a note that leads out of the book asks first, and Cancel goes back to the text', async () => {
+  read();
+  await mouse('note');
+  await wait();
+  const link = [...document.querySelectorAll<HTMLElement>('[role=dialog] [role=link]')].find((e) => e.textContent === 'out')!;
+  await act(async () => link.click());
+  await wait(100);
+  expect(open()).toEqual([expect.stringContaining('Open this link in your browser?')]);
+  expect(overlays.snapshot().map((o) => o.kind)).toEqual(['modal']);
+  await act(async () => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Cancel')!.click());
+  await wait(200);
+  expect(open()).toEqual([]);
+  expect(document.activeElement).toBe(surface);
 });
 
 it('the note closes when its marker moves', async () => {
