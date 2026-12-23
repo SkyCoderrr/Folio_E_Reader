@@ -115,7 +115,7 @@ export interface NotesState {
   /** Those that nothing can be said about yet: a part of the text could not be read. */
   unread: ReadonlySet<string>;
   strip: Strip | null;
-  /** Another number each time the text was laid out in another way (scroll, pages, a new TXT). */
+  /** Another number each time the text was laid out in another way (scroll, pages, a new TXT, a new style). */
   layout: number;
   /** The Notes tab: what it shows, and the row that was opened last. They outlive the sidebar. */
   filter: NoteFilter;
@@ -311,10 +311,14 @@ export class ReaderNotes {
     this.#docs.clear();
     this.closeStrip();
   }
+  /** The text has other places on the page now, although nobody has read on: a note stays beside its passage. */
+  laidOut(): void {
+    this.#set({ layout: this.#state.layout + 1 });
+  }
   /** The text is on the page. */
   mounted(): void {
     this.#mounted = true;
-    this.#set({ layout: this.#state.layout + 1 });
+    this.laidOut();
     this.#checkAll();
   }
 

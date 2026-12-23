@@ -821,6 +821,7 @@ export class ReaderSession {
     this.#search.moved(reason, this.#hitOnPage);
     this.#end.relocated(locator.progress >= 1);
     this.#scheduleMarks();
+    if (reason === 'style') this.notes.laidOut();
     this.#setPosition(locator);
     if (this.#ready && !this.#repaging) {
       // A new size can put the end of the book in view, which is reported as scrolling.
