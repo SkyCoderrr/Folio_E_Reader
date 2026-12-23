@@ -11,6 +11,7 @@ import { ChevronsUpDown } from 'lucide-react';
 import { Button, Popover } from '../../ui/kit';
 import { useFonts } from '../../state/settingsStore';
 import { filterFonts } from './fontFilter';
+import { APPEARANCE } from './panelMode';
 import styles from './appearance.module.css';
 
 const ROW = 32;
@@ -40,6 +41,8 @@ export function FontPicker({ label, value, onChange, cjk = false }: Props) {
       label={label}
       open={open}
       onOpenChange={setOpen}
+      over={APPEARANCE}
+      stays
       trigger={
         <button type="button" className={styles.fontTrigger} aria-label={`${label}: ${value}`}>
           <span style={{ fontFamily: `"${value}", serif` }}>{value}</span>

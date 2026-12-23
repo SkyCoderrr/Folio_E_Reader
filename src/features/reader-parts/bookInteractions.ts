@@ -5,6 +5,7 @@
  * other click is left alone.
  */
 import type { BookSource } from '../../engine/book/BookSource';
+import { SURFACE_PRESS, type SurfacePress } from '../../engine/input/pressArbiter';
 import type { LoadEvent } from '../../engine/renderers/Renderer';
 import { outsideUrl } from './externalUrl';
 import {
@@ -46,8 +47,7 @@ export interface BookInteractionHandlers {
   onImage(image: ViewerImage): void;
   /** A click on anything else in the text; true when something there answered it (a highlight). */
   onText?(sectionIndex: number, x: number, y: number): boolean;
-  /** `place`: what the menu belongs to; close it when that moves. */
-  onContext(context: ReaderContext, place: Place): void;
+  onContext(context: ReaderContext): void;
 }
 
 const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
@@ -76,10 +76,10 @@ export function attachBookInteractions(
 
   // The press may already have closed a popup. That is decided further up, after this frame has
   // reported it, so keep the report and read it when the click comes.
-  let press: CustomEvent<{ consumed: boolean }> | null = null;
-  const report = (e: Event) => void (press = e as CustomEvent<{ consumed: boolean }>);
-  iframe.addEventListener('reader-pointer-down', report);
-  offs.push(() => iframe.removeEventListener('reader-pointer-down', report));
+  let press: SurfacePress | null = null;
+  const report = (e: Event) => void (press = (e as CustomEvent<SurfacePress>).detail);
+  iframe.addEventListener(SURFACE_PRESS, report);
+  offs.push(() => iframe.removeEventListener(SURFACE_PRESS, report));
 
   const clickLink = (e: MouseEvent, target: Element) => {
     const a = e.detail > 0 ? linkAtPoint(target, e.clientX, e.clientY) : target;
@@ -152,7 +152,7 @@ export function attachBookInteractions(
   };
 
   listen('click', (e) => {
-    if (e.button !== 0 || (e.detail > 0 && press?.detail.consumed && e !== resent)) return;
+    if (e.button !== 0 || (e.detail > 0 && press?.consumed && e !== resent)) return;
     const target = e.target as Element;
     const a = target.closest?.('a[href], area[href]');
     if (a) clickLink(e, a);
@@ -175,10 +175,9 @@ export function attachBookInteractions(
     take(e);
     release();
     const surface = surfaceOf(iframe);
-    const asked =
-      (fromKeyboard(e) && surface && pageContext(surface, { target })) ||
-      readerContext(e, iframe, index);
-    on.onContext(asked.context, asked.place);
+    on.onContext(
+      (fromKeyboard(e) && surface && pageContext(surface, { target })) || readerContext(e, iframe, index),
+    );
   });
 
   const style = doc.createElementNS('http://www.w3.org/1999/xhtml', 'style');
@@ -200,7 +199,7 @@ export function attachSurfaceMenu(
     const asked = pageContext(surface, {
       at: fromKeyboard(e) ? undefined : { x: e.clientX, y: e.clientY },
     });
-    if (asked) onContext(asked.context, asked.place);
+    if (asked) onContext(asked);
   };
   surface.addEventListener('contextmenu', menu);
   return () => surface.removeEventListener('contextmenu', menu);

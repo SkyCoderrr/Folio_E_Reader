@@ -4,7 +4,7 @@
  * and a ResizeObserver to the same-origin document; Chromium runs those parent-realm callbacks even
  * without `allow-scripts` (foliate-js needs allow-scripts only for a WebKit bug, ADR-001).
  */
-import { consumePress } from '../../input/pressArbiter';
+import { reportPress } from '../../input/pressArbiter';
 import { markBookArt } from '../../style/bookArt';
 import { MARK, markBookStyle } from '../../style/bookMarks';
 import { buildSectionText, type SectionText } from './sectionText';
@@ -145,24 +145,14 @@ export class SectionFrame {
     for (const type of ['wheel', 'pointerdown', 'touchstart'] as const)
       on(
         type,
-        () => this.iframe.dispatchEvent(new Event('reader-manual-input', { bubbles: true })),
+        (e) => this.iframe.dispatchEvent(new CustomEvent<Event>('reader-manual-input', { bubbles: true, detail: e })),
         { passive: true, capture: true },
       );
-    // t24u: a press inside the book never reaches the host document (separate document), so the
-    // host cannot close its open popovers/panels on an outside click. Tell it; if it closed
-    // something (detail.consumed) this press must not also turn a page, follow a link or select.
     on(
       'pointerdown',
       (e) => {
-        if (e.button !== 0) return;
-        const press = new CustomEvent<{ consumed: boolean }>('reader-pointer-down', {
-          bubbles: true,
-          detail: { consumed: false },
-        });
-        this.iframe.dispatchEvent(press);
-        if (press.detail.consumed) {
-          if (doc.defaultView) consumePress(doc.defaultView);
-        } else this.#hooks.onPress?.(this);
+        const { consumed } = reportPress(e, this.iframe, doc.defaultView ?? doc);
+        if (e.button === 0 && consumed !== 'press') this.#hooks.onPress?.(this);
       },
       { passive: true, capture: true },
     );

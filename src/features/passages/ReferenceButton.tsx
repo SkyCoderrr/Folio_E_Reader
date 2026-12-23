@@ -17,7 +17,7 @@ export function ReferenceButton({ session }: { session: ReaderSession }) {
       aria-expanded={open}
       onClick={(e) => {
         if (open) session.reference.setOpen(false);
-        else session.openReference(e.detail === 0);
+        else session.panels.openReference(e.detail === 0);
       }}
     >
       <PanelRight size={20} strokeWidth={1.5} aria-hidden />

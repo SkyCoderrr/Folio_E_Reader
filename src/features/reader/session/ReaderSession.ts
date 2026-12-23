@@ -3,9 +3,9 @@
  * opening the book, the renderer and its remounts (layout swap, TXT re-split; one transition queue,
  * N6/N9), the reading position and its one progress (N2: the renderer's locator, char basis via the
  * locator bridge, 1 at the end, N1), position saving, reading stats, bookmarks, chapter visit
- * memory, the reader's keys and the reader panels. ReaderView subscribes to its state and draws it.
+ * memory and the reader's keys. ReaderView subscribes to its state and draws it.
  *
- * Rules that need no session live beside it: jumpHistory (the way back), places (naming and finding
+ * The panels are in panels.ts. Rules that need no session live beside it: jumpHistory (the way back), places (naming and finding
  * a place), readerSearch (search in the book), bookmarksInView, chapterBounds (Home and End),
  * arrivalCue (the tick beside the line of a jump), timeLeft, screens (how much a screen holds),
  * endOfBook, openFailure, settle, frameWatch, newPages (a TXT place on pages made anew).
@@ -59,7 +59,6 @@ import { ReferenceShelf } from '../../passages/reference';
 import { TWO_PAGES_TURN } from '../../settings/layoutCopy';
 import { contentsAnchors } from '../../toc/tocOffsets';
 import { ChapterMemory, type ChapterReadApi } from '../../toc/chapterMemory';
-import { sidebarModeFor } from '../../toc/sidebarMode';
 import { sectionChapterLabels } from '../ReaderFooter.labels';
 import { ArrivalCue, sameCue, type Cue } from './arrivalCue';
 import { bookmarksInView, samePlace } from './bookmarksInView';
@@ -67,6 +66,7 @@ import { EndOfBook } from './endOfBook';
 import { watchFrames } from './frameWatch';
 import { closedHistories, JumpHistory, type JumpHistoryView } from './jumpHistory';
 import { placeOnNewPages } from './newPages';
+import { CLOSED, ReaderPanels, type PanelsState } from './panels';
 import { openFailureCopy } from './openFailure';
 import { chapterAt, locatorAt, positionAt, progressOf } from './places';
 import { ReaderNotes } from './readerNotes';
@@ -82,9 +82,8 @@ export interface Mark {
   left: number;
   top: number;
 }
-export type SidebarTab = 'contents' | 'bookmarks' | 'notes' | 'search';
 
-export interface ReaderState {
+export interface ReaderState extends PanelsState {
   title: string;
   /** The renderer's locator: the one position and progress (footer, readout, TOC, bookmarks). */
   position: Locator | null;
@@ -114,17 +113,9 @@ export interface ReaderState {
   effectivePages: 1 | 2;
   auto: { state: AutoScrollState; speed: number; visible: boolean };
   sizeLabel: { px: number | null; stamp: number };
-  /**
-   * `focus` changes when the keyboard opened it: focus then moves into the panel. `field` changes
-   * when the search field is to take the cursor (0: it does not).
-   */
-  sidebar: { open: boolean; animate: boolean; tab: SidebarTab; focus: number; field: number };
   /** The search in this book; null until it is first opened. It lives on while the sidebar is closed. */
   search: BookSearch | null;
-  appearance: { open: boolean; byKey: boolean };
   pinned: boolean;
-  /** The Go to popover (Ctrl+G, or a click on the percentage). */
-  goto: boolean;
   /** The end-of-book panel, with the time spent in this book (null: not tracked). */
   end: { readMs: number | null } | null;
   /** Open/mount failure (the only fatal panel, #10). User copy, never a backend message. */
@@ -140,8 +131,6 @@ export interface ReaderSessionCallbacks {
 const NONE: TocReading = { currentKey: null, currentHref: null, currentChapterKey: null, percent: null };
 /** Every input that counts as reading activity (#3: added and removed from one list). */
 const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'] as const;
-const SIDEBAR = 'reader.sidebar';
-const APPEARANCE = 'reader.appearance';
 /** Leaving a book waits this long for its last writes, never longer (the same bound as quitting). */
 const LEAVE_MS = 1500;
 const AUTO_PILL_MS = 1500;
@@ -151,20 +140,14 @@ const chapterReadApi: ChapterReadApi = {
   mark: async (bookId, chapterKey) => (await invoke('chapter_mark_read', { bookId, chapterKey })).chapterKeys,
 };
 
-const GOTO_FIELD = 'reader-goto';
-const focused = () => document.activeElement as HTMLElement | null;
-const inSidebar = (el: Element | null) => !!el?.closest('[data-reader-sidebar]');
-/**
- * What had the focus before a panel took it, if it is a control that is still there. After a jump
- * the text has the reader's attention, unless they are writing a note.
- */
-const backTo = (from: HTMLElement | null, jumped: boolean): HTMLElement | null =>
-  from?.isConnected &&
-  keyOwner(from) &&
-  !from.closest('[inert]') &&
-  (!jumped || from.closest('[data-note-card]'))
-    ? from
-    : null;
+/** The wheel is over something that lies on the text (`data-over-text`) and has nothing to scroll there. */
+const liesOnText = (e: WheelEvent): boolean => {
+  for (let el = e.target instanceof Element ? e.target : null; el; el = el.parentElement) {
+    if (el.hasAttribute('data-over-text')) return true;
+    if (el.scrollHeight > el.clientHeight && /auto|scroll/.test(getComputedStyle(el).overflowY)) return false;
+  }
+  return false;
+};
 
 const sameMarks = (a: readonly Mark[], b: readonly Mark[]) =>
   a.length === b.length && a.every((m, i) => m.id === b[i]!.id && m.left === b[i]!.left && m.top === b[i]!.top);
@@ -184,9 +167,10 @@ const sameEstimates = (a: TimeLeft, b: TimeLeft) => a.chapter === b.chapter && a
 export class ReaderSession {
   readonly book: BookRecord;
   /** The passage kept beside the page. */
-  readonly reference = new ReferenceShelf(() => this.openReference());
+  readonly reference = new ReferenceShelf(() => this.panels.openReference());
   /** Highlights and notes. */
   readonly notes: ReaderNotes;
+  readonly panels: ReaderPanels;
   #cb: ReaderSessionCallbacks;
   #openedData?: BookOpenResult;
   #host: HTMLElement;
@@ -237,10 +221,6 @@ export class ReaderSession {
   #txtApplied = 0;
   #styleDirty = false;
   #marksFrame = 0;
-  #fieldStamp = 0;
-  /** What had the focus when a key opened "Go to", or took it into the sidebar. */
-  #gotoFrom: HTMLElement | null = null;
-  #sidebarFrom: HTMLElement | null = null;
   #pillTimer: ReturnType<typeof setTimeout> | undefined;
   #pillHeld = false;
   #motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -272,6 +252,14 @@ export class ReaderSession {
       colors: () => searchMarks(useSettings.getState().effectiveStyle.colors),
       progressAt: (at) => this.placeOf(at).progress,
       changed: (search) => this.#set({ search }),
+    });
+    this.panels = new ReaderPanels(host, {
+      state: () => this.#state,
+      set: (patch) => this.#set(patch),
+      search: this.#search,
+      reference: this.reference,
+      ready: (what) => (what === 'search' ? this.#source !== null : this.#ready),
+      stopMotion: () => this.#stopMotion(),
     });
     const bridge = createLocatorBridge(0);
     this.notes = new ReaderNotes(book.id, host, {
@@ -321,11 +309,9 @@ export class ReaderSession {
       effectivePages: 1,
       auto: { state: 'off', speed: useSettings.getState().settings.autoscroll.speed, visible: false },
       sizeLabel: { px: null, stamp: 0 },
-      sidebar: { open: false, animate: false, tab: 'contents', focus: 0, field: 0 },
+      ...CLOSED,
       search: null,
-      appearance: { open: false, byKey: false },
       pinned: false,
-      goto: false,
       end: null,
       fatal: null,
     };
@@ -372,8 +358,7 @@ export class ReaderSession {
     this.#disposed = true;
     running.delete(this);
     this.#queue.close();
-    overlays.close(SIDEBAR);
-    overlays.close(APPEARANCE);
+    this.panels.dispose();
     this.#memory.dispose();
     this.#auto?.stop();
     clearTimeout(this.#pillTimer);
@@ -461,8 +446,7 @@ export class ReaderSession {
     await loadSettings();
     if (this.#disposed) return;
     const settings = useSettings.getState().settings;
-    // A panel that would float over the text is never opened by itself.
-    if (settings.ui.tocOpen && !this.#sidebarFloats('contents')) this.#openSidebar('contents', true);
+    this.panels.restore();
     this.#persistence = new PositionPersistence(this.book.id, undefined, this.#notify);
     this.#memory.start();
     this.#stops.push(this.#memory.subscribe(() => this.#set({ readKeys: this.#memory.getSnapshot() })));
@@ -920,13 +904,13 @@ export class ReaderSession {
   /** Contents and bookmark rows: a panel that floats over the text has done its job once used. */
   navigateHref = (href: string): void => {
     this.navigate({ href });
-    this.#closeFloatingSidebar();
+    this.panels.closeFloating();
   };
   openBookmark = (id: string): void => {
     const row = this.#state.bookmarks.find((b) => b.id === id);
     if (!row) return;
     this.navigate(row.locator);
-    this.#closeFloatingSidebar();
+    this.panels.closeFloating();
   };
 
   #hitOnPage = (hit: SearchHit): boolean => !!this.#renderer?.getLocatorRect(hit.locator);
@@ -953,7 +937,7 @@ export class ReaderSession {
   /** A row of the results: a panel that lies over the text makes way for the match. */
   openHit = (hit: SearchHit): void => {
     this.#state.search?.open(hit);
-    this.#closeFloatingSidebar();
+    this.panels.closeFloating();
   };
 
   #goToPlace(locator: Locator): void {
@@ -964,7 +948,7 @@ export class ReaderSession {
   goToPassage = (target: GoToTarget): void => {
     if ('href' in target) this.navigate(target);
     else this.#goToPlace(target);
-    this.focusText();
+    this.panels.focusText();
   };
   /**
    * A row of the Notes tab. A TXT that was just divided anew is looked through first: the place that
@@ -975,7 +959,7 @@ export class ReaderSession {
     const visit = ++this.#noteVisit;
     const go = (at: Locator | null) => {
       this.#goToNote(id, at);
-      if (at) this.#closeFloatingSidebar();
+      if (at) this.panels.closeFloating();
     };
     const at = this.notes.locatorOf(id);
     if (at) go(at);
@@ -1049,15 +1033,6 @@ export class ReaderSession {
     const now = this.#state.history;
     if (next.back !== now.back || next.forward !== now.forward || next.offer !== now.offer) this.#set({ history: next });
   }
-
-  setGoto = (open: boolean, byKey = false): void => {
-    if (open && !this.#ready) return;
-    this.#stopMotion();
-    if (open) this.#gotoFrom = byKey ? focused() : null;
-    this.#set({ goto: open });
-  };
-  /** Where the focus goes when "Go to" closes. `left`: a place was chosen. */
-  gotoHome = (left: boolean): HTMLElement => backTo(this.#gotoFrom, left) ?? this.#host;
 
   // ───────────── the end of the book ─────────────
 
@@ -1208,142 +1183,13 @@ export class ReaderSession {
     });
   };
 
-  // ───────────── panels (overlay store, #13) ─────────────
-
-  /** In a narrow window the sidebar floats over the text; from there on it pushes the text aside. */
-  #sidebarFloats = (tab: SidebarTab = this.#state.sidebar.tab): boolean =>
-    sidebarModeFor(window.innerWidth, tab === 'search' && !this.#state.appearance.open) === 'overlay';
-  /** Only a panel beside the text is remembered: one that floats is opened for a single use. */
-  #rememberSidebar(open: boolean): void {
-    if (this.#sidebarFloats('contents') || useSettings.getState().settings.ui.tocOpen === open) return;
-    useSettings.getState().patch({ ui: { tocOpen: open } });
-  }
-  #closeFloatingSidebar(): boolean {
-    if (!this.#state.sidebar.open || !this.#sidebarFloats()) return false;
-    this.closeSidebar(false);
-    return true;
-  }
-
-  /** The focus goes into the sidebar: Escape leads back to where a key took it from. */
-  #enterSidebar(byKey: boolean): void {
-    const from = focused();
-    if (from?.id === GOTO_FIELD) this.#sidebarFrom = this.#gotoFrom;
-    else if (!inSidebar(from)) this.#sidebarFrom = byKey ? from : null;
-  }
-
-  /** The one place where the sidebar changes: what is remembered and marked goes with it. */
-  #setSidebar(patch: Partial<ReaderState['sidebar']>): void {
-    const before = this.#state.sidebar;
-    const sidebar = { ...before, ...patch };
-    if (sidebar.open) this.reference.setOpen(false); // one thing at a time over the text
-    this.#set({ sidebar });
-    // A search is for a single use too: it never opens by itself with the next book.
-    if (!sidebar.open || sidebar.tab !== 'search') this.#rememberSidebar(sidebar.open);
-    const searched = before.open && before.tab === 'search';
-    if (sidebar.open && sidebar.tab === 'search') this.#search.show(true);
-    // The other tabs leave the match alone that F3 marked while the search was closed.
-    else if (searched && !sidebar.open && this.#sidebarFloats('search')) this.#search.keepCurrent();
-    else if (searched) this.#search.show(false);
-  }
-
-  #openSidebar(tab: SidebarTab, byKey: boolean): void {
-    this.#setSidebar({ open: true, animate: !byKey, tab });
-    overlays.open({ id: SIDEBAR, kind: 'panel', close: () => this.closeSidebar(true) });
-  }
-
-  /** `toggle`: asked for again, the tab that is shown closes. */
-  showSidebar = (tab: SidebarTab, byKey: boolean, toggle = false): void => {
-    const { open, tab: shown } = this.#state.sidebar;
-    if (toggle && open && shown === tab) return this.closeSidebar(byKey);
-    if (byKey) this.#enterSidebar(true);
-    if (open) this.#setSidebar({ tab });
-    else this.#openSidebar(tab, byKey);
-    if (byKey) this.#setSidebar({ focus: this.#state.sidebar.focus + 1 });
-  };
-
-  /** The sidebar button of the title bar: closes it whatever it shows. */
-  toggleSidebar = (): void => {
-    if (this.#state.sidebar.open) this.closeSidebar(false);
-    else this.showSidebar('contents', false);
-  };
-
-  /**
-   * Ctrl+F, the toolbar, or `text` from the context menu: the cursor goes to the search field.
-   * `before`: only what comes before that place is searched (earlier mentions).
-   */
-  openSearch = (byKey: boolean, text?: string, before?: TextPoint): void => {
-    if (!this.#source) return;
-    if (text !== undefined && before) this.#search.searchEarlier(text, before);
-    else if (text !== undefined) this.#search.searchBook(text);
-    this.showSidebar('search', false);
-    this.#enterSidebar(byKey);
-    this.#setSidebar({ animate: !byKey, field: ++this.#fieldStamp });
-  };
-  setSearchScope = (scope: SearchScope): void => this.#search.setScope(scope);
-  /** The toolbar button. */
-  toggleSearch = (): void => {
-    const { open, tab } = this.#state.sidebar;
-    if (open && tab === 'search') this.closeSidebar(false);
-    else this.openSearch(false);
-  };
-
-  /** Escape in the search field. */
-  closeSearch = (): void => this.closeSidebar(true);
-
-  /** `byKey`: moving along the tabs with the arrows keeps the focus there. */
-  setSidebarTab = (tab: SidebarTab, byKey = false): void =>
-    this.#setSidebar({ tab, field: tab === 'search' && !byKey ? ++this.#fieldStamp : 0 });
-
-  closeSidebar = (byKey: boolean): void => {
-    overlays.close(SIDEBAR);
-    if (!this.#state.sidebar.open) return;
-    const at = focused(); // before it closes: what is inert loses the focus
-    const to = backTo(inSidebar(at) ? this.#sidebarFrom : at?.closest('[data-note-card]') ? at : null, !byKey);
-    this.#sidebarFrom = null;
-    this.#setSidebar({ open: false, animate: !byKey, field: 0 });
-    to?.focus({ preventScroll: true });
-    if (!to || focused() !== to) this.focusText(); // the chrome's idle rule can hide the bar again
-  };
-
-  /** Hands the keyboard back to the text. */
-  focusText = (): void => this.#host.focus({ preventScroll: true });
-
   /** The text is there: the keyboard belongs to it, unless a control, a panel or a dialog has it. */
   #focusIfNobodyHas(): void {
     const focused = document.activeElement;
-    if ((!focused || focused === document.body) && !this.#suspended && !overlays.covering()) this.focusText();
+    if ((!focused || focused === document.body) && !this.#suspended && !overlays.covering()) this.panels.focusText();
   }
 
-  toggleAppearance = (byKey: boolean): void => {
-    if (this.#state.appearance.open) return this.closeAppearance(byKey);
-    this.reference.setOpen(false);
-    this.#set({ appearance: { open: true, byKey } });
-    overlays.open({ id: APPEARANCE, kind: 'panel', close: () => this.closeAppearance(true) });
-  };
-
-  closeAppearance = (byKey = false): void => {
-    overlays.close(APPEARANCE);
-    if (!this.#state.appearance.open) return;
-    this.#set({ appearance: { open: false, byKey } });
-    this.focusText();
-  };
-
-  /** A press on the text closes what lies over it; true = the press is consumed. */
-  closePanelsOnPress = (): boolean => {
-    const reference = this.reference.getState().open;
-    this.reference.setOpen(false);
-    const closed = this.#closeFloatingSidebar() || reference;
-    if (!this.#state.appearance.open) return closed;
-    this.closeAppearance(false);
-    return true;
-  };
-
-  /** The passage kept beside the page, where it has to lie over the text. */
-  openReference = (byKey = false): void => {
-    this.closePanelsOnPress();
-    this.reference.setOpen(true, byKey);
-  };
-
+  setSearchScope = (scope: SearchScope): void => this.#search.setScope(scope);
   setPinned = (pinned: boolean): void => this.#set({ pinned });
 
   // ───────────── layout, font, window ─────────────
@@ -1380,81 +1226,92 @@ export class ReaderSession {
   }
 
   /**
-   * Key scopes, one rule (G0, #13): Settings or a menu/dialog/popover owns the keyboard (no reader
-   * keys). Otherwise the focused element decides: a control that uses the reading keys itself (text
-   * field, slider, select, list, menu, tabs, the TOC tree) leaves only the chrome shortcuts; a plain
-   * button or link takes only Space/Enter; anywhere else the reading keys work, whether or not a
-   * non-modal panel (Contents, Appearance) is open.
+   * Key scopes, one rule (G0, #13): Settings, a menu or a dialog owns the keyboard (no reader keys),
+   * and an open popover leaves the chrome shortcuts: the key of another part takes its place. Otherwise
+   * the focused element decides: a control that uses the reading keys itself (text field, slider,
+   * select, list, menu, tabs, the TOC tree) leaves only those too; a plain button or link takes only
+   * Space/Enter; anywhere else the reading keys work, whether or not a panel is open.
    */
   #scopes = (e: KeyboardEvent): Scope[] => {
-    if (this.#suspended || overlays.covering()) return [];
+    if (this.#suspended || overlays.has('modal') || overlays.has('screen')) return [];
     const owner = keyOwner(e.target);
-    if (owner === 'entry' || owner === 'navigation' || (owner === 'activator' && isActivationKey(e)))
+    if (overlays.has('popover') || owner === 'entry' || owner === 'navigation' || (owner === 'activator' && isActivationKey(e)))
       return ['panel'];
     return this.#auto && this.#auto.state !== 'off' ? ['reader.autoscroll', 'reader'] : ['reader'];
   };
 
   /**
-   * G0: a pointer click on a chrome button, link, tab or TOC entry hands keyboard focus back to the
-   * text, so the reading keys work without another click. Keyboard activation (click detail 0)
-   * keeps focus where the user put it; a value control (field, slider, select) keeps it too; a
-   * menu, popover or dialog that opened takes focus itself (it is then covering).
+   * G0: a pointer click on a chrome button, link, tab or TOC entry, or on nothing in particular, hands
+   * keyboard focus back to the text, so the reading keys work without another click. Keyboard
+   * activation (click detail 0) keeps focus where the user put it; a value control (field, slider,
+   * select) keeps it too; a menu, popover or dialog that opened takes focus itself (it is then covering).
    */
   #pointerFocus = (e: MouseEvent): void => {
     if (e.detail === 0 || this.#suspended || overlays.covering()) return;
-    const target = e.target as Element | null;
-    const owner = keyOwner(target);
-    if (owner !== 'navigation' && owner !== 'activator') return;
-    if (!target || this.#host.contains(target)) return;
-    // The click opened a field that has the cursor by now (the Search tab, Clear search).
+    const path = e.composedPath(); // the click may have taken its own target out of the page
+    if (path.includes(this.#host)) return;
+    const control = path.find(keyOwner) as Element | undefined;
+    const owner = control && keyOwner(control);
     const focused = document.activeElement;
-    if (keyOwner(focused) === 'entry' && !target.contains(focused)) return;
-    this.focusText();
+    const used = e.button === 0 && (owner === 'navigation' || owner === 'activator');
+    if (!used && focused !== document.body) return;
+    // The click opened a field that has the cursor by now (the Search tab, Clear search).
+    if (keyOwner(focused) === 'entry' && !path.includes(focused!)) return;
+    this.panels.focusText();
   };
 
   /**
-   * Escape: the sidebar if the focus is in it, whatever was opened after it (a note that is being
-   * written has its own Escape), else the top panel first, then the match a search left marked, then from a control of the bar
-   * or footer back to the text, else leave fullscreen. It never leaves the book.
+   * Escape does the first of these that there is something to do for, one with each press. It never
+   * leaves the book. (A note with the focus in it, and a dialog, answer it themselves.)
    */
-  #dismiss(): void {
-    if (this.#state.sidebar.open && inSidebar(focused())) return this.closeSidebar(true);
-    if (overlays.dismissTop() || this.#search.dismissMark(this.#hitOnPage)) return;
-    if (keyOwner(document.activeElement) && !this.#host.contains(document.activeElement)) this.focusText();
-    else if (windowState.get()?.fullscreen) this.#setFullscreen(false);
-  }
+  readonly #escapes: readonly (() => boolean | void)[] = [
+    // The sidebar that has the focus, whatever was opened after it.
+    () => this.panels.focusInside && !overlays.covering() && (this.panels.close(true), true),
+    () => overlays.dismissTop(true),
+    () => this.notes.hasSelection && (this.notes.deselect(), true),
+    () => overlays.dismissTop(),
+    () => this.#search.dismissMark(this.#hitOnPage),
+    () => !!this.#auto && this.#auto.state !== 'off' && (this.#auto.stop(), true),
+    // From a control of the bar or footer back to the text.
+    () => {
+      const at = document.activeElement;
+      return keyOwner(at) !== null && !this.#host.contains(at) && (this.panels.focusText(), true);
+    },
+    () => !!windowState.get()?.fullscreen && (this.#setFullscreen(false), true),
+  ];
 
   handle = (action: ActionId, phase: 'down' | 'up'): boolean => {
     if (this.#suspended) return false;
     switch (action) {
       case 'search.open':
-        if (phase === 'down') this.openSearch(true);
+        if (phase === 'down') this.panels.openSearch(true);
         return true;
       case 'history.back':
       case 'history.forward':
+        overlays.makeWay();
         if (phase === 'down') this.stepHistory(action === 'history.back' ? 'back' : 'forward');
         return true;
       case 'position.goto':
-        if (phase === 'down') this.setGoto(!this.#state.goto, true);
+        if (phase === 'down') this.panels.setGoto(!this.#state.goto, true);
         return true;
       // Chrome actions (also while opening and with a panel open).
       case 'book.close':
         if (phase === 'down') this.back();
         return true;
       case 'dismiss':
-        if (phase === 'down') this.#dismiss();
+        if (phase === 'down') this.#escapes.some((step) => step());
         return true;
       case 'toc.toggle':
-        if (phase === 'down') this.showSidebar('contents', true, true);
+        if (phase === 'down') this.panels.show('contents', true, true);
         return true;
       case 'bookmarks.show':
-        if (phase === 'down') this.showSidebar('bookmarks', true);
+        if (phase === 'down') this.panels.show('bookmarks', true, true);
         return true;
       case 'notes.show':
-        if (phase === 'down') this.showSidebar('notes', true);
+        if (phase === 'down') this.panels.show('notes', true, true);
         return true;
       case 'appearance.toggle':
-        if (phase === 'down') this.toggleAppearance(true);
+        if (phase === 'down') this.panels.toggleAppearance(true);
         return true;
       case 'chrome.toggle':
         if (phase === 'down') this.setPinned(!this.#state.pinned);
@@ -1659,6 +1516,9 @@ export class ReaderSession {
       if (!inPanel(e)) this.#takeOver();
     };
     on(host, 'reader-manual-input', manual);
+    on(host, 'reader-manual-input', (({ detail: e }: CustomEvent<Event | null>) => {
+      if (e?.type === 'wheel' && !(e as WheelEvent).ctrlKey) overlays.bookMoved();
+    }) as EventListener);
     on(host, 'pointerdown', manual);
     on(host, 'touchstart', manual);
     // F3 has no action of its own: in the field and here it only repeats Enter. What the reader has
@@ -1676,16 +1536,17 @@ export class ReaderSession {
     }) as EventListener);
     // Anything opening on top (menu, dialog, panel) pauses auto-scroll (AS-04.1); the stats clock
     // stops only while something covers the text.
-    let open = overlays.snapshot().length;
+    let open = overlays.snapshot();
     this.#stops.push(
       overlays.subscribe(() => {
-        const now = overlays.snapshot().length;
-        if (now > open) this.#auto?.pause();
+        const now = overlays.snapshot();
+        if (now.some(({ id }) => !open.some((o) => o.id === id))) this.#auto?.pause();
         open = now;
         this.#visibility();
       }),
     );
-    on(window, 'click', this.#pointerFocus as EventListener);
+    on(window, 'resize', this.panels.resized);
+    for (const type of ['click', 'auxclick']) on(window, type, this.#pointerFocus as EventListener);
     on(host, 'scroll', this.#scheduleMarks, true);
     this.#listenToPointer(on);
     on(
@@ -1693,11 +1554,16 @@ export class ReaderSession {
       'wheel',
       ((e: WheelEvent) => {
         if (this.#suspended) return;
-        this.#stopMotion();
+        const onText = liesOnText(e);
+        if (onText) this.#auto?.pause(); // a glide that is under way goes on from where it is
+        else this.#stopMotion();
         if (!inPanel(e)) this.#takeOver();
         if (e.ctrlKey && e.deltaY) {
           e.preventDefault();
           this.#changeFont(useSettings.getState().effectiveStyle.font.size + (e.deltaY < 0 ? 1 : -1));
+        } else if (!e.ctrlKey) {
+          if (onText) this.#scroller?.wheel(e);
+          if (onText || e.composedPath().includes(host)) overlays.bookMoved();
         }
       }) as EventListener,
       { passive: false },

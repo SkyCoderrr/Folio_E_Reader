@@ -202,7 +202,6 @@ describe('attachBookInteractions', () => {
     expect(menu('web')).toBe(false);
     expect(on.onContext).toHaveBeenLastCalledWith(
       expect.objectContaining({ link: 'https://example.com/', selection: '', sectionIndex: 0 }),
-      expect.anything(),
     );
     doc
       .getSelection()!
@@ -220,7 +219,6 @@ describe('attachBookInteractions', () => {
         charOffset: 5,
         image: { src: 'blob:null/1', alt: 'Fig' },
       }),
-      expect.anything(),
     );
     doc.body.insertAdjacentHTML('beforeend', '<input id="field">');
     expect(menu('field')).toBe(true);

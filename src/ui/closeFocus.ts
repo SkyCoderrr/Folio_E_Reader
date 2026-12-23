@@ -1,3 +1,5 @@
+import { byKeyboard } from './lastInput';
+
 /** Whether an open/close was done from the keyboard (a key, or a click a key produced: detail 0). */
 export function fromKeyboard(e: Event | undefined): boolean {
   if (!e) return false;
@@ -6,8 +8,6 @@ export function fromKeyboard(e: Event | undefined): boolean {
 }
 
 export interface CloseFocusInput {
-  /** Base UI's close interaction type ('keyboard', 'mouse', 'touch', 'pen', ''). */
-  closeType: string;
   popup: HTMLElement | null;
   trigger: HTMLElement | null;
   openedByKeyboard: boolean;
@@ -52,8 +52,8 @@ export function focusHomeOnClose(
  *    trigger, so the reading keys work at once and the chrome can hide again (#21).
  * No timers and no close-complete callback (#21, G-PM5).
  */
-export function closeFocus({ closeType, popup, trigger, openedByKeyboard, home }: CloseFocusInput): boolean {
+export function closeFocus({ popup, trigger, openedByKeyboard, home }: CloseFocusInput): boolean {
   if (!isLeft(popup, trigger)) return false;
-  if (openedByKeyboard && closeType === 'keyboard') return true;
+  if (openedByKeyboard && byKeyboard()) return true;
   return focusHomeOnClose(popup, home, trigger);
 }

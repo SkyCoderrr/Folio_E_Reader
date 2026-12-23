@@ -6,13 +6,12 @@ import { focusHomeOnClose } from '../../ui/closeFocus';
 import type { MenuEntry } from '../../ui/Menu';
 import { useScrollEdges } from '../../ui/scrollEdges';
 import kit from '../../ui/kit.module.css';
-import { useBookPress } from '../../ui/bookPress';
 import { EDGE_PX, OFFSET_PX, tooHigh } from './menuRoom';
 import { useLast } from './useLast';
 import styles from './parts.module.css';
 
 export interface ReaderContextMenuProps {
-  /** Position in the app window; null = closed. Close it when the page moves (useBookMove). */
+  /** Position in the app window; null = closed. */
   at: { x: number; y: number } | null;
   items: MenuEntry[];
   onClose: () => void;
@@ -20,7 +19,7 @@ export interface ReaderContextMenuProps {
   focusHome?: () => HTMLElement | null;
 }
 
-/** Menu at a point: arrows, type-ahead, Escape; a press on the page closes it. */
+/** Menu at a point: arrows, type-ahead, Escape. */
 export function ReaderContextMenu({
   at: current,
   items,
@@ -29,8 +28,7 @@ export function ReaderContextMenu({
 }: ReaderContextMenuProps) {
   const open = current !== null;
   const at = useLast(current);
-  useOverlay(useId(), 'modal', open);
-  useBookPress(open, onClose);
+  useOverlay(useId(), 'modal', open, onClose);
   // As in ui/Menu: the command runs in the update that closes the menu, and only once.
   const selected = useRef<(() => void) | null>(null);
   const popup = useRef<HTMLDivElement>(null);

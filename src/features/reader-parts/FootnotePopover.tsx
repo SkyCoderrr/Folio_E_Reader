@@ -4,7 +4,6 @@ import { X } from 'lucide-react';
 import { useOverlay } from '../../state/overlayStore';
 import { Button } from '../../ui/Button';
 import { focusHomeOnClose } from '../../ui/closeFocus';
-import { useBookPress } from '../../ui/bookPress';
 import type { Footnote } from './footnotes';
 import { NoteContent } from './NoteContent';
 import { noteFontSize } from './noteType';
@@ -60,8 +59,7 @@ export function FootnotePopover({
   const open = current !== null && anchor !== null;
   const note = useLast(current);
   const box = useLast(anchor);
-  useOverlay(useId(), 'modal', open);
-  useBookPress(open, onClose);
+  useOverlay(useId(), 'popover', open, onClose);
   const popup = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const title = useId();

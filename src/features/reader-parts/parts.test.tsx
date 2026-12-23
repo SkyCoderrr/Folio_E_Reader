@@ -3,6 +3,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { overlays } from '../../state/overlayStore';
+import { FocusHomeContext } from '../../ui/focusHome';
 import { ExternalLinkDialog } from './ExternalLinkDialog';
 import { outsideUrl, parseExternalUrl } from './externalUrl';
 import { FootnotePopover } from './FootnotePopover';
@@ -61,10 +62,11 @@ const button = (name: string) =>
   [...document.querySelectorAll<HTMLElement>('button, [role=menuitem]')].find((b) =>
     (b.getAttribute('aria-label') ?? b.textContent)?.startsWith(name),
   )!;
+/** A press on the text, as ReaderChrome reports it: whether anything was closed. */
 const bookPress = () => {
-  const e = new CustomEvent('reader-pointer-down', { bubbles: true, detail: { consumed: false } });
-  act(() => void home.dispatchEvent(e));
-  return e.detail.consumed;
+  let used: unknown;
+  act(() => void (used = overlays.press({ button: 0, shiftKey: false, touch: false, x: 0, y: 0, consumed: false })));
+  return used !== false;
 };
 
 describe('parseExternalUrl', () => {
@@ -170,7 +172,7 @@ describe('FootnotePopover', () => {
     expect(dialog().textContent).toContain('Note 3');
     expect(dialog().textContent).toContain('Text with a link');
     expect(dialog().querySelector('a, [href]')).toBeNull();
-    expect(overlays.has('modal')).toBe(true);
+    expect(overlays.has('popover')).toBe(true);
     await act(async () => dialog().querySelector<HTMLElement>('[role=link]')!.click());
     expect(on.onLink).toHaveBeenCalledWith('javascript:alert(1)', note);
     await act(async () => button('Go to note').click());
@@ -308,7 +310,11 @@ describe.each(['link', 'menu', 'picture'])('closing the %s', (what) => {
     const ui = (on: boolean) => {
       const common = { onClose: vi.fn(), focusHome: () => home };
       if (what === 'link')
-        return <ExternalLinkDialog url={on ? 'https://a.b/' : null} onOpen={vi.fn()} {...common} />;
+        return (
+          <FocusHomeContext value={common.focusHome}>
+            <ExternalLinkDialog url={on ? 'https://a.b/' : null} onOpen={vi.fn()} onClose={common.onClose} />
+          </FocusHomeContext>
+        );
       if (what === 'picture')
         return <ImageViewer image={on ? { src: 'data:,', alt: '' } : null} {...common} />;
       const at = { x: 5, y: 5, sectionIndex: 0, charOffset: 0, selection: '', searchText: '', image: null, link: null };

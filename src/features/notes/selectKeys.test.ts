@@ -126,11 +126,10 @@ describe('selecting with the keyboard', () => {
     press('ArrowRight'); // its middle is past the edge
     expect(selected()).toEqual(['was']);
   });
-  it('drops it with Escape, and then Escape and the arrows are the reader’s again', () => {
+  it('leaves Escape to the reader; once it is dropped, the arrows are the reader’s again', () => {
     press('ArrowRight', { shiftKey: true });
-    expect(press('Escape')).toBe(true);
-    expect(selected()).toEqual([]);
     expect(press('Escape')).toBe(false);
+    for (const { doc } of sections) doc.getSelection()!.removeAllRanges();
     expect(press('ArrowDown')).toBe(false);
   });
   it('leaves the arrows alone where the mouse selected, and keys that have another job', () => {

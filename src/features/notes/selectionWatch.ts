@@ -5,7 +5,7 @@
  */
 export interface SelectionHooks {
   onSettled(): void;
-  /** Nothing is selected any more, or something else is about to be. */
+  /** Nothing is selected any more. (What a press closes: overlayStore.) */
   onGone(): void;
 }
 
@@ -53,7 +53,6 @@ export function watchSelection(
       window.clearTimeout(timer);
       down = e.button === 0 && e.pointerType !== 'touch'; // a finger scrolls; it selects by holding
       crossed = null;
-      on.onGone();
     },
     true,
   );
@@ -77,13 +76,12 @@ export function watchSelection(
     () => {
       window.clearTimeout(timer);
       down = false;
-      on.onGone();
     },
     true,
   );
   doc.addEventListener('selectionchange', () => {
     if (down) {
-      was = false; // told at the press
+      was = false; // the press has closed the bar
       return;
     }
     const now = selected();

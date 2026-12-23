@@ -121,6 +121,7 @@ export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
             className={styles.tab}
             onClick={() => p.onTabChange(t)}
             onKeyDown={(e) => {
+              if (e.altKey || e.ctrlKey || e.metaKey) return; // Alt and an arrow go back and forward in the book
               if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
                 e.preventDefault();
                 const other = tabs[(i + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length]!;

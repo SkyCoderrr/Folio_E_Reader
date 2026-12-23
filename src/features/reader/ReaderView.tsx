@@ -9,6 +9,7 @@ import { BookmarkMark } from '../toc/BookmarkMark';
 import { AppearancePanel } from '../appearance/AppearancePanel';
 import { TocSidebar } from '../toc/TocSidebar';
 import { bookPercent } from '../toc/bookPercent';
+import type { SurfacePress } from '../../engine/input/pressArbiter';
 import { chooseRenderer } from '../../engine/renderers/createRenderer';
 import { sidebarModeFor } from '../toc/sidebarMode';
 import { panelModeFor } from '../appearance/panelMode';
@@ -205,13 +206,13 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
                 ]
               : []),
             { label: 'Settings', shortcut: sc('settings.open'), onSelect: () => onSettings?.() },
-            { label: 'Appearance', shortcut: sc('appearance.toggle'), onSelect: () => session.toggleAppearance(false) },
-            { label: 'Contents', shortcut: sc('toc.toggle'), onSelect: () => session.showSidebar('contents', false, true) },
-            { label: 'Bookmarks', shortcut: sc('bookmarks.show'), onSelect: () => session.showSidebar('bookmarks', false) },
-            { label: 'Highlights and notes', shortcut: sc('notes.show'), onSelect: () => session.showSidebar('notes', false) },
-            { label: 'Search in book', shortcut: sc('search.open'), onSelect: () => session.openSearch(false) },
+            { label: 'Appearance', shortcut: sc('appearance.toggle'), onSelect: () => session.panels.toggleAppearance(false) },
+            { label: 'Contents', shortcut: sc('toc.toggle'), onSelect: () => session.panels.show('contents', false, true) },
+            { label: 'Bookmarks', shortcut: sc('bookmarks.show'), onSelect: () => session.panels.show('bookmarks', false, true) },
+            { label: 'Highlights and notes', shortcut: sc('notes.show'), onSelect: () => session.panels.show('notes', false, true) },
+            { label: 'Search in book', shortcut: sc('search.open'), onSelect: () => session.panels.openSearch(false) },
             { label: bookmarked ? 'Remove bookmark' : 'Add bookmark', shortcut: sc('bookmark.toggle'), onSelect: session.toggleBookmark },
-            { label: 'Go to…', shortcut: sc('position.goto'), onSelect: () => session.setGoto(true) },
+            { label: 'Go to…', shortcut: sc('position.goto'), onSelect: () => session.panels.setGoto(true) },
             ...(canGoBack !== null
               ? [{ label: `Back to ${bookPercent(canGoBack)}`, shortcut: sc('history.back'), onSelect: () => session.stepHistory('back') }]
               : []),
@@ -271,8 +272,8 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
   const notesTab = useMemo(() => (session ? <NotesTab session={session} /> : null), [session]);
   const appearanceOpen = state?.appearance.open ?? false;
   const sidebarToggle = useMemo(
-    () => (session ? { open: sidebarOpen, onToggle: session.toggleSidebar } : undefined),
-    [session, sidebarOpen],
+    () => (session ? { open: sidebarOpen, other: sidebarTab !== 'contents', onToggle: session.panels.toggle } : undefined),
+    [session, sidebarOpen, sidebarTab],
   );
   const bookTitle = state?.title ?? book.title;
   const chapter = state?.chapter ?? undefined;
@@ -287,7 +288,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
           disabled={!ready}
           aria-pressed={searchOpen}
           data-in-more=""
-          onClick={() => session?.toggleSearch()}
+          onClick={() => session?.panels.toggleSearch()}
         >
           <Search size={20} strokeWidth={1.5} aria-hidden />
         </IconButton>
@@ -310,7 +311,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
           action="appearance.toggle"
           data-in-use={editing ? '' : undefined}
           data-in-more=""
-          onClick={() => session?.toggleAppearance(false)}
+          onClick={() => session?.panels.toggleAppearance(false)}
         >
           <ALargeSmall size={20} strokeWidth={1.5} aria-hidden />
         </IconButton>
@@ -329,7 +330,13 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
 
   const position = state?.position ?? null;
   // Stable chrome callbacks and footer, so a position or stats update does not rebuild the bar (#1).
-  const onSurfacePress = useCallback(() => session?.closePanelsOnPress() ?? false, [session]);
+  // The press that closes something clears what was selected, too: a finger may still be holding it.
+  const onPressUsed = useCallback(
+    ({ button, touch, consumed }: SurfacePress) => {
+      if (button === 0 && !(touch && consumed === 'click')) session?.notes.deselect();
+    },
+    [session],
+  );
   const estimates = state?.estimates;
   const progress = position?.progress;
   const ticks = useMemo(() => (spans ? chapterTicks(spans, TICK_ROOM_PX / winW) : NO_TICKS), [spans, winW]);
@@ -345,7 +352,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
           timeLeft={estimates ?? NO_TIME_LEFT}
           chapterAt={session.chapterAtProgress}
           onSeek={session.goToProgress}
-          goto={{ open: gotoOpen, onOpenChange: session.setGoto, places, focusHome: session.gotoHome }}
+          goto={{ open: gotoOpen, onOpenChange: session.panels.setGoto, places, focusHome: session.panels.gotoHome }}
           focusHome={focusHome}
           onEnd={session.showEnd}
         />
@@ -378,7 +385,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
       theme={theme}
       pinned={pinned}
       focusHome={focusHome}
-      onSurfacePress={onSurfacePress}
+      onPressUsed={onPressUsed}
       menuOpen={appearanceOpen || sidebarOpen || txtMode !== null || gotoOpen || opening || !!failed || parts.covers}
       sidebar={sidebarToggle}
       actions={actions}
@@ -405,7 +412,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
         </div>}
       {state?.cue && !suspended && <ArrivalTick cue={state.cue} shift={mountShift} />}
       {session && state && ready && (
-        <div className={chromeStyles.dock} style={mountShift}>
+        <div className={chromeStyles.dock} style={mountShift} data-over-text="">
           {!turning && jumpPill}
           {state.auto.visible && (
             <AutoScrollPill
@@ -418,7 +425,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
           )}
         </div>
       )}
-      {ready && turning && jumpPill && <div className={chromeStyles.marginDock}>{jumpPill}</div>}
+      {ready && turning && jumpPill && <div className={chromeStyles.marginDock} data-over-text="">{jumpPill}</div>}
       {session && state && (
         <TocSidebar
           open={sidebarOpen}
@@ -426,7 +433,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
           animate={state.sidebar.animate}
           focusStamp={state.sidebar.focus}
           tab={state.sidebar.tab}
-          onTabChange={session.setSidebarTab}
+          onTabChange={session.panels.setTab}
           search={searchTab}
           notes={notesTab}
           toc={state.toc}
@@ -454,7 +461,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
       <AppearancePanel
         open={appearanceOpen}
         instant={state?.appearance.byKey ?? false}
-        onClose={() => session?.closeAppearance()}
+        onClose={() => session?.panels.closeAppearance()}
       />
       {session && ready && !failed && (
         <NotesLayer session={session} host={host} openMenu={parts.openMenu} focusHome={focusHome} />

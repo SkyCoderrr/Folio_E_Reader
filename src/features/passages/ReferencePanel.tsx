@@ -83,7 +83,7 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
   const { setOpen, setInBar } = session.reference;
   const fold = () => {
     setOpen(false);
-    session.focusText();
+    session.panels.focusText();
   };
   useOverlay(useId(), 'panel', floating, fold);
   // There is room now: the card is there without being opened, and stays closed when it goes again.
@@ -97,7 +97,7 @@ export function ReferencePanel({ session, host, pages, position, focusHome }: Pr
   if (!item || !surface.width) return null;
   if (!beside && !open)
     return room.for === 'tab' ? (
-      <Tab right={surface.right} focusHome={focusHome} onOpen={session.openReference} />
+      <Tab right={surface.right} focusHome={focusHome} onOpen={session.panels.openReference} />
     ) : null;
   const over = {
     right: surface.right + CARD_EDGE_PX,
@@ -220,7 +220,7 @@ function Card({
       e.preventDefault();
       e.stopPropagation();
       if (floating) onFold();
-      else session.focusText();
+      else session.panels.focusText();
       return;
     }
     const el = body.current;
@@ -315,7 +315,7 @@ function Card({
         title="Close reference"
         onClick={() => {
           session.reference.close();
-          session.focusText();
+          session.panels.focusText();
         }}
       >
         <X size={16} strokeWidth={1.5} aria-hidden />

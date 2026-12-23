@@ -12,6 +12,8 @@ import './tokens.css';
 
 export interface SidebarToggle {
   open: boolean;
+  /** It shows something else than Contents: the button closes that, the shortcut would not. */
+  other?: boolean;
   onToggle: () => void;
   /** Tooltip shortcut. Default "T". */
   shortcut?: string;
@@ -103,8 +105,8 @@ export function TitleBar({
       {sidebar ? (
         <div className={styles.sidebar}>
           <IconButton
-            label="Contents"
-            action="toc.toggle"
+            label={sidebar.open && sidebar.other ? 'Close sidebar' : 'Contents'}
+            action={sidebar.open && sidebar.other ? undefined : 'toc.toggle'}
             shortcut={sidebar.shortcut}
             align="start"
             aria-pressed={sidebar.open}

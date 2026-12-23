@@ -26,7 +26,7 @@ export function NotesLayer({
     const marked = notes.current();
     if (!marked) return;
     const selected = strip?.id ? null : marked.doc.getSelection()?.toString().trim();
-    const text = selected ?? passageContext(marked, { x: 0, y: 0 }).context.selection;
+    const text = selected ?? passageContext(marked, { x: 0, y: 0 }).selection;
     notes.closeStrip();
     if (!(await copyText(text))) copyFailed();
   };
@@ -48,6 +48,8 @@ export function NotesLayer({
             if (marked) openMenu(passageContext(marked, at));
           }}
           onClose={notes.closeStrip}
+          onEscape={row ? notes.closeStrip : notes.deselect}
+          passes={notes.passes}
         />
       )}
       <NoteCard

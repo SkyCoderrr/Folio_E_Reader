@@ -3,6 +3,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { BUILTIN_PRESETS } from '../../engine/style/readingStyle';
+import { useFocusHome } from '../../ui/focusHome';
 import { ReaderChrome } from './ReaderChrome';
 import { themeTokens } from '../../ui/themeTokens';
 
@@ -11,14 +12,14 @@ vi.mock('../../ui/Popover', () => ({
   Popover: ({
     children,
     onOpenChange,
-    focusHome,
     trigger,
   }: {
     children: ReactNode;
     onOpenChange?: (o: boolean) => void;
-    focusHome?: () => HTMLElement | null;
     trigger: ReactNode;
-  }) => (
+  }) => {
+    const focusHome = useFocusHome();
+    return (
     <div>
       <button type="button" data-testid="open" onClick={() => onOpenChange?.(true)} />
       <button
@@ -32,7 +33,8 @@ vi.mock('../../ui/Popover', () => ({
       {trigger}
       {children}
     </div>
-  ),
+    );
+  },
 }));
 
 const themed = (id: string) => {

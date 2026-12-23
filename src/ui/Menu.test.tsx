@@ -102,8 +102,10 @@ it('G0: closeFocus - pointer involved: home; opened and closed by keyboard: trig
   const settings = document.createElement('input');
   document.body.append(popup, trigger, home, settings);
   let keyboardOpen = false;
-  const rule = (closeType: string) =>
-    closeFocus({ closeType, popup, trigger, openedByKeyboard: keyboardOpen, home: () => home });
+  const rule = (by: string) => {
+    window.dispatchEvent(new Event(by === 'keyboard' ? 'keydown' : 'pointerdown'));
+    return closeFocus({ popup, trigger, openedByKeyboard: keyboardOpen, home: () => home });
+  };
   /** The text itself, never a control in it (Base UI would take the first one). */
   const goesHome = async (from: HTMLElement, closeType: string) => {
     from.focus();
@@ -131,7 +133,7 @@ it('G0: closeFocus - pointer involved: home; opened and closed by keyboard: trig
   rule('mouse'); // Base UI also asks when a popup changes while it stays open
   await Promise.resolve();
   expect(document.activeElement).toBe(inside);
-  expect(closeFocus({ closeType: 'mouse', popup, trigger, openedByKeyboard: true })).toBe(true); // no home
+  expect(closeFocus({ popup, trigger, openedByKeyboard: true })).toBe(true); // no home
 });
 
 it('fromKeyboard: keys and key-made clicks (detail 0) are keyboard; pointer presses are not', () => {
