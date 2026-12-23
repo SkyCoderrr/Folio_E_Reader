@@ -86,4 +86,12 @@ describe('reader frame bottom edge (fb3: no strip below the text)', () => {
       ".chrome[data-visible='true'] .top, .chrome[data-visible='true'] .footer",
     ]);
   });
+
+  it('a bookmark mark stands where neither bar comes up over it', () => {
+    expect(rule('.top').top).toBe('0');
+    expect(rule('.footer').height).toBe('var(--reader-footer-h)');
+    expect(rule('.marks > *').top).toMatch(
+      /^clamp\( var\(--titlebar-h\) \+ .*, var\(--line\), 100% - var\(--reader-footer-h\) - var\(--space-5\) \)$/,
+    );
+  });
 });

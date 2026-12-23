@@ -117,8 +117,15 @@
   overflow: clip;
   pointer-events: none;
 }
+/* Beside its line, but never where the bars come up: the pointer that goes to a mark there brings
+   the bar over it, and the click is lost. */
 .marks > * {
   position: absolute;
+  top: clamp(
+    var(--titlebar-h) + var(--space-1),
+    var(--line),
+    100% - var(--reader-footer-h) - var(--space-5)
+  );
   pointer-events: auto;
 }
 

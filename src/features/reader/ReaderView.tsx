@@ -379,7 +379,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
         {state && !suspended && (
           <div className={chromeStyles.marks} data-bookmark-marks="" style={{ ...mountShift, '--accent': 'var(--page-accent)' } as CSSProperties}>
             {state.marks.map((mark) => (
-              <div key={mark.id} style={{ left: mark.left, top: mark.top }}>
+              <div key={mark.id} style={{ left: mark.left, '--line': `${mark.top}px` } as CSSProperties}>
                 <BookmarkMark onClick={() => session?.deleteBookmark(mark.id)} />
               </div>
             ))}
