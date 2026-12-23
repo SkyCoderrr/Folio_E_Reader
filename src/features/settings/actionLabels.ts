@@ -41,7 +41,7 @@ export const ACTION_LABELS: Record<ActionId, string> = {
   'library.open': 'Open book',
   'library.remove': 'Remove books',
   'library.selectAll': 'Select all',
-  'settings.open': 'Open settings',
+  'settings.open': 'Open or close settings',
   'app.quit': 'Quit',
 };
 
