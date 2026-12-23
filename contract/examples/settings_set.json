@@ -8,7 +8,7 @@
       "reader": { "flow": "scroll", "pagesPerView": 1 },
       "layout": { "minSpreadWidthPx": 1000 },
       "epub": { "styleOverride": "balanced" },
-      "chrome": { "autoHideDelayMs": 2000, "footerProgress": "off" },
+      "chrome": { "autoHideDelayMs": 2000, "footerProgress": "off", "pinned": false },
       "cursor": { "autoHideDelayMs": 1500 },
       "scroll": {
         "arrowSpeed": 900,
@@ -43,7 +43,7 @@
     "reader": { "flow": "scroll", "pagesPerView": 1 },
     "layout": { "minSpreadWidthPx": 1000 },
     "epub": { "styleOverride": "balanced" },
-    "chrome": { "autoHideDelayMs": 2000, "footerProgress": "off" },
+    "chrome": { "autoHideDelayMs": 2000, "footerProgress": "off", "pinned": false },
     "cursor": { "autoHideDelayMs": 1500 },
     "scroll": {
       "arrowSpeed": 900,

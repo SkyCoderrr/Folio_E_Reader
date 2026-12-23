@@ -1,4 +1,4 @@
-# Settings (contract v0.11.0)
+# Settings (contract v0.12.0)
 
 Source: PRD §8 (the closed list of v1 settings) and §9.2. Files:
 
@@ -43,6 +43,8 @@ Use one native validator during settings load and `library_set_folder`: require 
 `chrome.footerProgress` belongs to chrome because it controls reader presentation, independently of reading-style presets (scope G). `off` hides the readout; `percent` shows book percentage; `chapter` shows current/total chapters (for example 6/24); `both` shows both. The readout lives in the existing in-page footer and remains visible while chrome is hidden; it creates no extra bar. Changes apply live through the existing settings commands/events.
 
 Contract 0.11.0 keeps settings schema version 1: existing files missing `chrome.footerProgress` load as `off` through the defaults merge, preserve other values/unknown keys, and persist the new key on the next settings change. Invalid on-disk values repair to `off`; invalid IPC writes return `SETTINGS_INVALID`. A null patch resets it to `off`.
+
+`chrome.pinned` (contract 0.12.0) keeps the reader's bars on screen: `H` and "Keep toolbar visible" in the reader's menu set it for every book, until it is turned off. It is filled in the same way: missing or invalid on disk loads as `false`.
 
 ## 3. Load (startup, lenient)
 
@@ -135,6 +137,7 @@ Built-ins are `Preset` objects with `builtIn: true` and `updatedAt: 0`.
 | `epub.styleOverride` | enum | `"balanced"` | `minimal`, `balanced`, `full` |
 | `chrome.footerProgress` | enum | `"off"` | `off`, `percent`, `chapter`, `both`; global (G) |
 | `chrome.autoHideDelayMs` | int ms | `2000` | 500–10000 |
+| `chrome.pinned` | bool | `false` | the bars stay on screen (`H`); every book (G) |
 | `cursor.autoHideDelayMs` | int ms | `1500` | 0 (never) or 500–10000 |
 | `scroll.arrowSpeed` | px/s | `720` | 60–4000 |
 | `scroll.startRampMs` | int ms | `80` | 0–400 |

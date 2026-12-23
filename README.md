@@ -34,6 +34,7 @@ A lean, keyboard-first e-book reader for Windows, built for long reading session
 | N | Highlights and notes of this book |
 | Alt+← / Alt+→ | Back to the previous place / forward again |
 | T / Ctrl+B | Contents / bookmarks |
+| H | Keep the toolbar visible, or let it hide again |
 | Ctrl+D | Add or remove a bookmark |
 | A | Appearance: text, spacing, themes |
 | M / D | Switch scroll and paged / one and two pages |

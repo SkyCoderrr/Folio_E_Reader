@@ -142,6 +142,7 @@ it('audits every contract default key against a reachable UI control or document
     'epub.styleOverride': ['reading', 'Publisher styles in EPUB'],
     'chrome.autoHideDelayMs': ['reading', 'Hide toolbar after'],
     'chrome.footerProgress': ['reading', 'Reading progress'],
+    'chrome.pinned': ['reader', 'Keep toolbar visible'],
     'cursor.autoHideDelayMs': ['reading', 'Hide cursor after'],
     'scroll.arrowSpeed': ['scrolling', 'Speed'],
     'scroll.startRampMs': ['scrolling', 'Start ramp'],

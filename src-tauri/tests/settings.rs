@@ -57,6 +57,39 @@ fn footer_progress_existing_file_defaults_and_persists_on_next_change() {
 }
 
 #[test]
+fn toolbar_kept_visible_is_off_in_older_files_and_survives_a_restart() {
+    let (_temp, profile, settings) = fixture();
+    assert!(!settings.effective.chrome.pinned);
+    let mut old = serde_json::to_value(settings.effective).unwrap();
+    old["chrome"].as_object_mut().unwrap().remove("pinned");
+    old["chrome"]["footerProgress"] = json!("both");
+    fs::write(&profile.settings, serde_json::to_vec(&old).unwrap()).unwrap();
+    let load = || settings::load(&profile, || panic!("Documents")).unwrap();
+    let mut loaded = load();
+    assert!(!loaded.effective.chrome.pinned);
+    for pinned in [true, false] {
+        let patch = json!({"chrome":{"pinned":pinned}});
+        let result = loaded.change(&profile.settings, patch, true, true).unwrap();
+        assert_eq!(result.chrome.pinned, pinned);
+        let again = load().effective;
+        assert_eq!(again.chrome.pinned, pinned);
+        assert_eq!(
+            serde_json::to_value(again).unwrap()["chrome"]["footerProgress"],
+            "both"
+        );
+    }
+    let bytes = fs::read(&profile.settings).unwrap();
+    let error = loaded.change(
+        &profile.settings,
+        json!({"chrome":{"pinned":"yes"}}),
+        true,
+        true,
+    );
+    assert_eq!(error.unwrap_err().code, ErrorCode::SettingsInvalid);
+    assert_eq!(fs::read(&profile.settings).unwrap(), bytes);
+}
+
+#[test]
 fn footer_progress_all_modes_patch_set_and_reload() {
     let (_temp, profile, mut loaded) = fixture();
     for mode in ["percent", "chapter", "both", "off"] {
@@ -208,7 +241,7 @@ fn footer_progress_invalid_disk_values_repair_only_the_new_key() {
         let loaded = settings::load(&profile, || panic!("Documents")).unwrap();
         assert_eq!(
             serde_json::to_value(loaded.effective).unwrap()["chrome"],
-            json!({"autoHideDelayMs":3456,"footerProgress":"off"})
+            json!({"autoHideDelayMs":3456,"footerProgress":"off","pinned":false})
         );
     }
 }

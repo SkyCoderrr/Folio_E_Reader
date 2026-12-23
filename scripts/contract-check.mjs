@@ -175,7 +175,7 @@ const tsConst = (name) => [...new RegExp(`export const ${name} = \\[(.*?)\\] as 
 const tsActions = tsConst('ACTION_IDS');
 const rs = read(path.join(c, 'rust-types.md'));
 const version = /export const CONTRACT_VERSION = '([^']+)'/.exec(ts)[1];
-check(version === '0.11.0', 'CONTRACT_VERSION expected 0.11.0');
+check(version === '0.12.0', 'CONTRACT_VERSION expected 0.12.0');
 for (const f of ['README.md', 'commands.md', 'events.md', 'errors.md', 'settings.md', 'db-schema.md', 'db-schema.sql', 'file-layout.md', 'rust-types.md', 'settings.schema.json']) check(read(path.join(c, f)).split('\n').slice(0, 5).join('\n').includes(version), `${f} heading is not ${version}`);
 check(rs.includes(`pub const CONTRACT_VERSION: &str = "${version}";`), 'Rust contract version != TS');
 check(examples.app_info.result.contractVersion === version, 'app_info contract version != TS');

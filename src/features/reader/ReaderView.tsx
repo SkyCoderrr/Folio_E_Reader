@@ -188,7 +188,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
         : undefined,
     [session, pagesSetting, flowSetting, effectivePages],
   );
-  const pinned = state?.pinned ?? false;
+  const pinned = useSettings((s) => s.settings.chrome.pinned);
   const autoActive = !!state && state.auto.state !== 'off';
   const ready = state?.ready ?? false;
   const bookmarked = state?.bookmarked ?? false;

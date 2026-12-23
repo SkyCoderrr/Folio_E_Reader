@@ -1,4 +1,4 @@
-# Rust types (contract v0.11.0)
+# Rust types (contract v0.12.0)
 
 These are the Rust definitions that match [`types.ts`](types.ts) one-to-one. Every TS type has a Rust type of the **same name**, and every field matches. Codex pastes these into `src-tauri/src/contract/` (for example `contract/mod.rs`, split into files if needed) and does not change names, field types or serde attributes. A change here is a contract change (README › Change process).
 
@@ -38,7 +38,7 @@ Other rules:
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const CONTRACT_VERSION: &str = "0.11.0";
+pub const CONTRACT_VERSION: &str = "0.12.0";
 
 // ───────────── Primitives ─────────────
 // All integer IPC values must be safe integers (unsigned <= 9007199254740991;
@@ -424,7 +424,7 @@ pub enum FooterProgress { Off, Percent, Chapter, Both }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ChromeSettings { pub auto_hide_delay_ms: u32, pub footer_progress: FooterProgress }
+pub struct ChromeSettings { pub auto_hide_delay_ms: u32, pub footer_progress: FooterProgress, pub pinned: bool }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -122,7 +122,6 @@ export interface ReaderState {
   /** The search in this book; null until it is first opened. It lives on while the sidebar is closed. */
   search: BookSearch | null;
   appearance: { open: boolean; byKey: boolean };
-  pinned: boolean;
   /** The Go to popover (Ctrl+G, or a click on the percentage). */
   goto: boolean;
   /** The end-of-book panel, with the time spent in this book (null: not tracked). */
@@ -324,7 +323,6 @@ export class ReaderSession {
       sidebar: { open: false, animate: false, tab: 'contents', focus: 0, field: 0 },
       search: null,
       appearance: { open: false, byKey: false },
-      pinned: false,
       goto: false,
       end: null,
       fatal: null,
@@ -1344,7 +1342,11 @@ export class ReaderSession {
     this.reference.setOpen(true, byKey);
   };
 
-  setPinned = (pinned: boolean): void => this.#set({ pinned });
+  /** H, "Keep toolbar visible": for every book, until it is turned off. */
+  #togglePinned(): void {
+    const { settings, patch } = useSettings.getState();
+    patch({ chrome: { pinned: !settings.chrome.pinned } });
+  }
 
   // ───────────── layout, font, window ─────────────
 
@@ -1457,7 +1459,7 @@ export class ReaderSession {
         if (phase === 'down') this.toggleAppearance(true);
         return true;
       case 'chrome.toggle':
-        if (phase === 'down') this.setPinned(!this.#state.pinned);
+        if (phase === 'down') this.#togglePinned();
         return true;
       case 'fullscreen.toggle':
         if (phase === 'down') this.toggleFullscreen();

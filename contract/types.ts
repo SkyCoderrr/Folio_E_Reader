@@ -1,7 +1,7 @@
 /**
  * E_Reader IPC contract: TypeScript types.
  *
- * Contract version 0.11.0 (see contract/README.md). Owner: Dany_PM.
+ * Contract version 0.12.0 (see contract/README.md). Owner: Dany_PM.
  * Agents never edit this file; propose changes in .agent-logs/conversation.md.
  *
  * Rules (full text in README.md and rust-types.md):
@@ -17,7 +17,7 @@
  * The matching Rust definitions are in contract/rust-types.md (one-to-one, same names).
  */
 
-export const CONTRACT_VERSION = '0.11.0' as const;
+export const CONTRACT_VERSION = '0.12.0' as const;
 
 // ───────────────────────────── Primitives ─────────────────────────────
 
@@ -384,6 +384,8 @@ export interface ChromeSettings {
   footerProgress: FooterProgress;
   /** ms, integer 500..10000 */
   autoHideDelayMs: number;
+  /** The reader's bars stay on screen (H, "Keep toolbar visible"), in every book. Default false. */
+  pinned: boolean;
 }
 export interface CursorSettings {
   /** ms, integer: 0 (never hide) or 500..10000 */

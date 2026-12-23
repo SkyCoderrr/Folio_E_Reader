@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:e-reader:contract:settings.schema.json:0.11.0",
+  "$id": "urn:e-reader:contract:settings.schema.json:0.12.0",
   "title": "E_Reader Settings v1 (effective object)",
-  "description": "Contract v0.11.0. Validates the COMPLETE effective settings object returned by settings_get and accepted by settings_set. settings.json on disk may omit keys and may contain unknown keys (see settings.md). Defaults are those of contract/settings.defaults.json; ReadingStyle defaults are the builtin.dark preset. x-* keywords are annotations (x-scope: P = preset field, G = global; x-step: UI slider step; x-unit; x-managed: only changeable through the named command).",
+  "description": "Contract v0.12.0. Validates the COMPLETE effective settings object returned by settings_get and accepted by settings_set. settings.json on disk may omit keys and may contain unknown keys (see settings.md). Defaults are those of contract/settings.defaults.json; ReadingStyle defaults are the builtin.dark preset. x-* keywords are annotations (x-scope: P = preset field, G = global; x-step: UI slider step; x-unit; x-managed: only changeable through the named command).",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -63,10 +63,11 @@
     "chrome": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["autoHideDelayMs", "footerProgress"],
+      "required": ["autoHideDelayMs", "footerProgress", "pinned"],
       "properties": {
         "footerProgress": { "description": "Optional in-page reader footer readout, visible even while chrome is hidden. off = hidden; percent = book percentage; chapter = current/total chapters; both = both readouts. Creates no extra bar.", "enum": ["off", "percent", "chapter", "both"], "default": "off", "x-scope": "G" },
-        "autoHideDelayMs": { "type": "integer", "minimum": 500, "maximum": 10000, "default": 2000, "x-unit": "ms", "x-scope": "G" }
+        "autoHideDelayMs": { "type": "integer", "minimum": 500, "maximum": 10000, "default": 2000, "x-unit": "ms", "x-scope": "G" },
+        "pinned": { "description": "The reader's bars stay on screen (H, Keep toolbar visible), in every book.", "type": "boolean", "default": false, "x-scope": "G" }
       }
     },
     "cursor": {
