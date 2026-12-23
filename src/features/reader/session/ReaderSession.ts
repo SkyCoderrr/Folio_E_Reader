@@ -1253,7 +1253,8 @@ export class ReaderSession {
     const control = path.find(keyOwner) as Element | undefined;
     const owner = control && keyOwner(control);
     const focused = document.activeElement;
-    if (owner !== 'navigation' && owner !== 'activator' && focused !== document.body) return;
+    const used = e.button === 0 && (owner === 'navigation' || owner === 'activator');
+    if (!used && focused !== document.body) return;
     // The click opened a field that has the cursor by now (the Search tab, Clear search).
     if (keyOwner(focused) === 'entry' && !path.includes(focused!)) return;
     this.panels.focusText();
@@ -1545,7 +1546,7 @@ export class ReaderSession {
       }),
     );
     on(window, 'resize', this.panels.resized);
-    on(window, 'click', this.#pointerFocus as EventListener);
+    for (const type of ['click', 'auxclick']) on(window, type, this.#pointerFocus as EventListener);
     on(host, 'scroll', this.#scheduleMarks, true);
     this.#listenToPointer(on);
     on(

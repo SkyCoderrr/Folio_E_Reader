@@ -170,13 +170,24 @@ it('closing the note while it loads is final', async () => {
   expect(open()).toEqual([]);
 });
 
-it.each(['note', 'menu'])('the %s closes when the page moves under it', async (kind) => {
+it('the note closes when its marker moves', async () => {
   read();
-  if (kind === 'note') await mouse('note');
-  else await mouse('web', 'contextmenu', { button: 2, clientX: 100, clientY: 300 });
+  await mouse('note');
   await wait(60);
   expect(open()).toHaveLength(1);
   moved = 120;
+  await wait(200);
+  expect(open()).toEqual([]);
+  expect(parts.open).toBe(false);
+});
+
+it('the menu stays when the text only runs differently, as after a panel beside it has closed; the wheel closes it', async () => {
+  await mouse('web', 'contextmenu', { button: 2, clientX: 100, clientY: 300 });
+  await wait(60);
+  moved = 120;
+  await wait(200);
+  expect(open()).toHaveLength(1);
+  await act(async () => overlays.bookMoved());
   await wait(200);
   expect(open()).toEqual([]);
   expect(parts.open).toBe(false);

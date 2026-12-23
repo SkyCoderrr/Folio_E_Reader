@@ -47,8 +47,7 @@ export interface BookInteractionHandlers {
   onImage(image: ViewerImage): void;
   /** A click on anything else in the text; true when something there answered it (a highlight). */
   onText?(sectionIndex: number, x: number, y: number): boolean;
-  /** `place`: what the menu belongs to; close it when that moves. */
-  onContext(context: ReaderContext, place: Place): void;
+  onContext(context: ReaderContext): void;
 }
 
 const FIELDS = 'input, textarea, select, [contenteditable]:not([contenteditable="false"])';
@@ -176,10 +175,9 @@ export function attachBookInteractions(
     take(e);
     release();
     const surface = surfaceOf(iframe);
-    const asked =
-      (fromKeyboard(e) && surface && pageContext(surface, { target })) ||
-      readerContext(e, iframe, index);
-    on.onContext(asked.context, asked.place);
+    on.onContext(
+      (fromKeyboard(e) && surface && pageContext(surface, { target })) || readerContext(e, iframe, index),
+    );
   });
 
   const style = doc.createElementNS('http://www.w3.org/1999/xhtml', 'style');
@@ -201,7 +199,7 @@ export function attachSurfaceMenu(
     const asked = pageContext(surface, {
       at: fromKeyboard(e) ? undefined : { x: e.clientX, y: e.clientY },
     });
-    if (asked) onContext(asked.context, asked.place);
+    if (asked) onContext(asked);
   };
   surface.addEventListener('contextmenu', menu);
   return () => surface.removeEventListener('contextmenu', menu);

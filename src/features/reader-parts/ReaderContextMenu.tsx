@@ -11,7 +11,7 @@ import { useLast } from './useLast';
 import styles from './parts.module.css';
 
 export interface ReaderContextMenuProps {
-  /** Position in the app window; null = closed. Close it when the page moves (useBookMove). */
+  /** Position in the app window; null = closed. */
   at: { x: number; y: number } | null;
   items: MenuEntry[];
   onClose: () => void;
