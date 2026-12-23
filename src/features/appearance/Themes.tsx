@@ -47,6 +47,7 @@ export function ThemeNameDialog({
     <Dialog
       open
       onOpenChange={(v) => !v && onClose()}
+      dirty={name !== initial}
       title={title}
       description={description}
       actions={

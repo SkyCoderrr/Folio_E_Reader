@@ -61,11 +61,16 @@ export function ChapterDetectionDialog({
   const pattern = useRef<HTMLTextAreaElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const firstField = useFirstField(body, 'textarea', !!value);
-  const draft: ChapterDetectionDefaults = edited ?? {
+  const own: ChapterDetectionDefaults = {
     chapterRegex: value?.chapterRegex ?? defaults.chapterRegex,
     headingMaxChars: value?.headingMaxChars ?? defaults.headingMaxChars,
     paragraphMode: value?.paragraphMode ?? defaults.paragraphMode,
   };
+  const draft = edited ?? own;
+  const same = (other: ChapterDetectionDefaults) =>
+    draft.chapterRegex === other.chapterRegex &&
+    draft.headingMaxChars === other.headingMaxChars &&
+    draft.paragraphMode === other.paragraphMode;
   // null = "use the global setting", so values equal to the default collapse to null.
   const build = (d: ChapterDetectionDefaults): ChapterDetectionValue => ({
     chapterRegex: d.chapterRegex === defaults.chapterRegex ? null : d.chapterRegex,
@@ -83,10 +88,6 @@ export function ChapterDetectionDialog({
   // Not while the preview runs: committing a field on the way to Apply starts one, and a button that
   // goes grey under the pointer swallows the click. Applying checks the pattern again anyway.
   const canApply = !!value && draft.chapterRegex.trim() !== '';
-  const atDefaults =
-    draft.chapterRegex === defaults.chapterRegex &&
-    draft.headingMaxChars === defaults.headingMaxChars &&
-    draft.paragraphMode === defaults.paragraphMode;
 
   return (
     <Dialog
@@ -94,6 +95,7 @@ export function ChapterDetectionDialog({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
+      dirty={!same(own) && 'ask'}
       initialFocus={firstField}
       title="Chapter detection"
       description="A chapter starts at every line that matches the pattern and is short enough."
@@ -102,7 +104,7 @@ export function ChapterDetectionDialog({
           <Button
             variant="ghost"
             className={styles.reset}
-            disabled={!value || busy || atDefaults}
+            disabled={!value || busy || same(defaults)}
             onClick={() => {
               edit(defaults);
               pattern.current?.focus(); // the button goes grey, and would drop the focus
