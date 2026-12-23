@@ -69,7 +69,7 @@ import { watchFrames } from './frameWatch';
 import { watchPointer } from './idleCursor';
 import { closedHistories, type JumpHistoryView } from './jumpHistory';
 import { Navigator, readsOn } from './navigator';
-import { placeOnNewPages } from './newPages';
+import { placeOnNewPages, targetOnNewPages } from './newPages';
 import { CLOSED, keepsBars, ReaderPanels, type PanelsState } from './panels';
 import { openFailureCopy } from './openFailure';
 import { chapterAt, locatorAt, positionAt, progressOf } from './places';
@@ -637,6 +637,7 @@ export class ReaderSession {
     this.#scheduleMarks();
     this.#focusIfNobodyHas();
     this.panels.textReady();
+    this.#navigator.mounted();
     // Settings that changed while mounting are applied by the queued transitions they scheduled.
   }
 
@@ -715,6 +716,8 @@ export class ReaderSession {
       this.#late = null;
     }
     this.#teardownRenderer();
+    const old = { source: this.#source!, manifest: this.#manifest! };
+    this.#navigator.carryOver((target) => targetOnNewPages(target, old, manifest));
     this.#useSource(txtSource(manifest, { title: this.book.title }), manifest);
     this.#setBookmarks(rows ?? [...this.#state.bookmarks]);
     await this.#mount(at);
@@ -961,7 +964,7 @@ export class ReaderSession {
   closeEnd = (): void => this.#set({ end: null });
   readAgain = (): void => {
     this.closeEnd();
-    this.#navigator.toEdge(0, 'start');
+    this.#navigator.toEdge('start');
   };
 
   // ───────────── bookmarks (N8: the locator the footer shows) ─────────────
@@ -1222,6 +1225,17 @@ export class ReaderSession {
         overlays.makeWay();
         if (phase === 'down') this.stepHistory(action === 'history.back' ? 'back' : 'forward');
         return true;
+      case 'chapter.start':
+      case 'chapter.end':
+      case 'book.start':
+      case 'book.end':
+        if (phase === 'down') {
+          this.#auto?.pause();
+          const edge = action.endsWith('start') ? 'start' : 'end';
+          if (action.startsWith('chapter')) this.#navigator.toChapterEdge(edge);
+          else this.#navigator.toEdge(edge);
+        }
+        return true;
       case 'position.goto':
         if (phase === 'down') this.panels.onceReady(() => this.panels.setGoto(!this.#state.goto, true));
         return true;
@@ -1309,16 +1323,6 @@ export class ReaderSession {
         break;
       case 'annotation.note':
         void this.notes.write();
-        break;
-      case 'chapter.start':
-      case 'chapter.end':
-        this.#navigator.toChapterEdge(action === 'chapter.start' ? 'start' : 'end');
-        break;
-      case 'book.start':
-        this.#navigator.toEdge(0, 'start');
-        break;
-      case 'book.end':
-        this.#navigator.toEdge(renderer.sectionCount - 1, 'end');
         break;
       default:
         return false;

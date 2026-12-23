@@ -5,6 +5,8 @@ import { createTxtLocatorBridge } from '../../../engine/book/txtSource';
 import { beforeEnd, bookProgress } from '../../../engine/renderers/flow/flowMath';
 import { buildSectionText, sectionString } from '../../../engine/renderers/flow/sectionText';
 import { findNearestSnippet } from '../../../engine/renderers/flow/textOffsets';
+import type { GoToTarget } from '../../../engine/renderers/Renderer';
+import { locatorAt, progressOf } from './places';
 
 /**
  * Where a place of the earlier pages of a TXT is on its new ones, for what the backend did not move
@@ -39,4 +41,26 @@ export async function placeOnNewPages(
     if (found >= 0) return place(index, found, text.total);
   }
   return sameText ? place(near.sectionIndex, near.charOffset, manifest.sections[near.sectionIndex]!.chars) : null;
+}
+
+/**
+ * A place somebody was still on the way to when the pages of a TXT were replaced, for the renderer
+ * to find on the new ones: by the offset in the whole text (and the words there, if it has any). A
+ * place given as a fraction of the book, and any place in another decoding, is as far into the book.
+ */
+export function targetOnNewPages(
+  target: GoToTarget,
+  old: { source: BookSource; manifest: TxtManifest },
+  manifest: TxtManifest,
+): GoToTarget {
+  const index = 'href' in target ? old.source.resolveHref(target.href)?.index : target.sectionIndex;
+  if (index === undefined) return target;
+  const at: Locator = 'href' in target
+    ? { sectionIndex: index, charOffset: 0, globalCharOffset: old.manifest.sections[index]!.startChar, cfi: null, snippet: '',
+        progress: progressOf(old.manifest.sections.map((s) => s.chars), { sectionIndex: index, charOffset: 0, progress: 0 }) }
+    : target;
+  const inText = at.globalCharOffset !== null || at.charOffset > 0 || at.snippet !== '';
+  if (!inText || manifest.encoding !== old.manifest.encoding) return locatorAt(manifest.sections.map((s) => s.chars), at.progress);
+  const globalCharOffset = at.globalCharOffset ?? createTxtLocatorBridge(old.manifest).globalCharOffset!(index, at.charOffset);
+  return { ...at, globalCharOffset };
 }

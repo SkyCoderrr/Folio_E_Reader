@@ -4,6 +4,9 @@
  * one calls it off, and so does the reader who goes on by themselves (takeOver); whatever still
  * waits for it (a section that is loading, the scan of a search, the place of a note) looks at its
  * signal. Once the renderer reports the arrival it goes into the way back (JumpHistory).
+ *
+ * The pages can be made anew at any moment (another layout, a TXT divided or decoded anew). What was
+ * under way in the old ones, and what is asked for until the new ones are up, is done on those.
  */
 import type { Locator } from '@contract/types';
 import type { ScrollRenderer } from '../../../engine/renderers/createRenderer';
@@ -18,12 +21,22 @@ import { JumpHistory, type JumpHistoryView, type JumpSnapshot } from './jumpHist
 /** 'match': of a search. 'again': the same place once more, after its chapter could not be shown. */
 export type NavigationReason = 'jump' | 'match' | 'back' | 'forward' | 'again';
 
+/** What the reader asked for, to be done on the pages that are up. */
+interface Request<T extends GoToTarget | null = GoToTarget | null> {
+  reason: NavigationReason;
+  /** The place, when it is one of its own and not told from where the reader is. */
+  target: T;
+  count: number;
+  go(renderer: ScrollRenderer, target: T): void;
+}
+
 export class Navigation {
   readonly reason: NavigationReason;
   readonly #abort = new AbortController();
   readonly signal = this.#abort.signal;
   /** The renderer has been sent there. Before that, the place itself is still being looked for. */
   sent = false;
+  request: Request | null = null;
   /** The page the way back leads to; null when there is nothing (more) to add to the history. */
   origin: Locator | null = null;
   /** Back or forward: how many entries of the history. */
@@ -104,31 +117,34 @@ export class Navigator {
 
   /** Contents, bookmarks, links, Go to, the progress bar. */
   to(target: GoToTarget): void {
-    if (!this.#hooks.renderer()) return;
     this.#hooks.stopMotion();
     this.#hooks.leaveSearch();
-    const toEdge = 'progress' in target && isBookEnd(target);
-    this.#go('jump', (r, signal) => r.goTo(target, signal), { toEdge, quiet: toEdge });
+    this.#ask('jump', target, (_, target) => {
+      const toEdge = 'progress' in target && isBookEnd(target);
+      this.#go('jump', (r, signal) => r.goTo(target, signal), { toEdge, quiet: toEdge });
+    });
   }
 
-  /** Start or end of a section (Ctrl+Home, Ctrl+End). */
-  toEdge(index: number, at: 'start' | 'end'): void {
-    if (!this.#hooks.renderer()) return;
+  /** Start or end of the book (Ctrl+Home, Ctrl+End). */
+  toEdge(edge: 'start' | 'end'): void {
     this.#hooks.stopMotion(true);
     this.#hooks.leaveSearch();
-    this.#go('jump', (r, signal) => r.goToSectionEdge(index, at, signal), { toEdge: true, quiet: true });
+    this.#ask('jump', null, ({ sectionCount }) => this.#toSectionEdge(edge === 'start' ? 0 : sectionCount - 1, edge));
   }
 
   /** Home and End: the chapter of the contents the reader is in, not the file (chapterBounds). */
   toChapterEdge(edge: 'start' | 'end'): void {
-    const renderer = this.#hooks.renderer();
-    if (!renderer) return;
-    const { start, end } = chapterBounds(this.#hooks.spans(), renderer.getLocator(), renderer.sectionCount);
-    if (edge === 'start' && !start.href) return this.toEdge(start.index, 'start');
     this.#hooks.stopMotion(true);
     this.#hooks.leaveSearch();
-    if (edge === 'end') this.#go('jump', (r, signal) => r.goToChapterEnd(start, end, signal), { toEdge: true, quiet: true });
-    else this.#go('jump', (r, signal) => r.goTo({ href: start.href! }, signal), { quiet: true });
+    this.#ask('jump', null, (renderer) => {
+      const { start, end } = chapterBounds(this.#hooks.spans(), renderer.getLocator(), renderer.sectionCount);
+      if (edge === 'end') this.#go('jump', (r, signal) => r.goToChapterEnd(start, end, signal), { toEdge: true, quiet: true });
+      else if (start.href) this.#go('jump', (r, signal) => r.goTo({ href: start.href! }, signal), { quiet: true });
+      else this.#toSectionEdge(start.index, 'start');
+    });
+  }
+  #toSectionEdge(index: number, at: 'start' | 'end'): void {
+    this.#go('jump', (r, signal) => r.goToSectionEdge(index, at, signal), { toEdge: true, quiet: true });
   }
 
   /** A passage: a highlight, or what is kept beside the page. */
@@ -140,27 +156,27 @@ export class Navigator {
     this.#toText('match', locator);
   }
   #toText(reason: 'jump' | 'match', locator: Locator): void {
-    const renderer = this.#hooks.renderer();
-    if (!renderer) return;
     this.#hooks.stopMotion();
     const { host } = this.#hooks;
-    // In sight there is nowhere to go, but this is what the reader wants to see now.
-    if (hitInView(renderer, { locator }, host)) return this.#now?.callOff();
-    // A match is marked itself; a passage gets the tick, wherever in the view it lands.
-    this.#go(reason, (r, signal) => showHit(r, { locator }, host, signal), { quiet: reason === 'match', line: locator });
+    this.#ask(reason, locator, (renderer, locator) => {
+      // In sight there is nowhere to go, but this is what the reader wants to see now.
+      if (hitInView(renderer, { locator }, host)) return this.#now?.callOff();
+      // A match is marked itself; a passage gets the tick, wherever in the view it lands.
+      this.#go(reason, (r, signal) => showHit(r, { locator }, host, signal), { quiet: reason === 'match', line: locator });
+    });
   }
 
   /** The Back pill, Alt+Left / Alt+Right, the side buttons of the mouse. */
   step(direction: 'back' | 'forward'): void {
-    if (!this.#hooks.renderer()) return;
     this.#hooks.stopMotion();
     this.#hooks.leaveSearch();
     const under = this.#underWay;
     // Pressed again before the first step has arrived, it goes one further.
     const entry = this.#history.entry(direction, under?.reason === direction ? under.count + 1 : 1);
     if (!entry) return;
-    const toEdge = isBookEnd(entry.at);
-    this.#go(direction, (r, signal) => r.goTo(entry.at, signal), { toEdge, quiet: toEdge, count: entry.count });
+    const { at, count } = entry;
+    const toEdge = isBookEnd(at);
+    this.#ask(direction, at, (_, at) => this.#go(direction, (r, signal) => r.goTo(at, signal), { toEdge, quiet: toEdge, count }), count);
   }
 
   /** "Try again" on the chapter shown: no jump, the reader stays where they are. */
@@ -180,11 +196,12 @@ export class Navigator {
 
   /**
    * The reader moves by themselves: that is reading on, whatever was still under way. Pages that are
-   * loading the next place do not turn, so there the reader has not moved.
+   * loading the next place do not turn, and without pages nothing moves: the reader is where they were.
    */
   takeOver(): void {
     const renderer = this.#hooks.renderer();
-    if (renderer?.kind === 'paged') {
+    if (!renderer) return; // nothing to read on in
+    if (renderer.kind === 'paged') {
       if (renderer.loading) return;
       this.cue.clear(); // the page slides away under it
     }
@@ -193,6 +210,20 @@ export class Navigator {
 
   get #underWay(): Navigation | null {
     return this.#now?.signal.aborted ? null : this.#now;
+  }
+
+  #ask<T extends GoToTarget | null>(reason: NavigationReason, target: T, go: Request<T>['go'], count = 1): void {
+    this.#carryOut({ reason, target, count, go });
+  }
+  /** At once, or as soon as the pages are up (mounted). */
+  #carryOut(request: Request): void {
+    const renderer = this.#hooks.renderer();
+    if (!renderer) return this.#wait(request, null);
+    request.go(renderer, request.target);
+    if (this.#underWay) this.#underWay.request = request;
+  }
+  #wait(request: Request, origin: Locator | null): void {
+    Object.assign(this.begin(request.reason), { request, origin, count: request.count });
   }
 
   #go(reason: NavigationReason, move: Move, details: Details): void {
@@ -266,11 +297,25 @@ export class Navigator {
     else this.#history.arrived(origin, at);
   }
 
-  /** The pages go (another layout, a TXT divided anew), and what was loading in them. What is still looked for goes on. */
+  /** The pages go. What is still under way in them has to wait for the next ones. */
   unmounted(): void {
-    if (!this.#now?.sent) return;
-    this.#now.callOff();
+    const nav = this.#now;
+    if (!nav?.sent) return;
+    const { request, origin } = nav;
+    const arrived = !origin; // or no jump at all
+    if (request && !arrived && !nav.signal.aborted) return this.#wait(request, origin);
+    nav.callOff();
     this.#now = null;
+  }
+  /** The next pages are another division of the text: where a place of the old ones is on them. */
+  carryOver(place: (target: GoToTarget) => GoToTarget): void {
+    const nav = this.#now;
+    if (nav?.request?.target) nav.request = { ...nav.request, target: place(nav.request.target) };
+  }
+  /** The new pages are up. */
+  mounted(): void {
+    const nav = this.#underWay;
+    if (nav?.request && !nav.sent) this.#carryOut(nav.request);
   }
 
   // ───────────── the way back ─────────────

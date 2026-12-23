@@ -694,6 +694,42 @@ it('one transition queue: a layout swap waits for a running TXT re-split, then r
   expect(mocks.destroy).toHaveBeenCalledTimes(1);
 });
 
+/** A TXT in the reader, cut anew: `sections` are the starts of its chapters from the second time on. */
+const recutTxt = async (starts: number[]) => {
+  const original = mocks.invoke.getMockImplementation()!;
+  const { sections: [first] } = txtExample.result;
+  const cut = (at: number[]) => ({ ...txtExample.result, totalChars: 9000, sections: at.map((startChar, index) =>
+    ({ ...first, index, title: `Chapter ${startChar}`, startChar, chars: (at[index + 1] ?? 9000) - startChar })) });
+  let prepared = 0;
+  mocks.invoke.mockImplementation(async (command: string, args: never) =>
+    command === 'txt_prepare' ? cut(prepared++ ? starts : [0, 4000]) : original(command, args));
+  mocks.current = { ...mocks.current, sectionIndex: 0, charOffset: 100, globalCharOffset: 100 };
+  await act(async () => root.render(createElement(ReaderView, {
+    book: { ...openExample.result.book, format: 'txt' } as BookRecord, onBack: back, onQuit: quit, saveRef,
+  })));
+};
+it('a chapter that was still loading when a TXT was cut anew is gone to on the new pages', async () => {
+  await recutTxt([0, 1000, 4000]);
+  mocks.goTo.mockImplementationOnce(() => new Promise(() => undefined));
+  await key('KeyT');
+  await act(async () => container.querySelectorAll<HTMLElement>('[role="treeitem"]')[1]!.click());
+  expect(mocks.goTo).toHaveBeenLastCalledWith({ href: 's1.html' });
+  await act(async () => useSettings.getState().patch({ txt: { headingMaxChars: 20 } }));
+  expect(mocks.mount).toHaveBeenCalledTimes(2);
+  expect(mocks.goTo).toHaveBeenCalledTimes(2);
+  expect(mocks.goTo).toHaveBeenLastCalledWith(expect.objectContaining({ globalCharOffset: 4000 }));
+});
+it('Ctrl+Home while the pages of another layout are being made goes there once they are up', async () => {
+  await open();
+  let up!: () => void;
+  mocks.mount.mockImplementationOnce(() => new Promise<void>((resolve) => (up = resolve)));
+  await key('KeyD');
+  await key('Home', { ctrlKey: true });
+  expect(mocks.edge).not.toHaveBeenCalled();
+  await act(async () => up());
+  expect(mocks.edge).toHaveBeenCalledExactlyOnceWith(0, 'start');
+});
+
 it('shows the fatal panel when a layout remount fails after teardown', async () => {
   await open();
   mocks.mount.mockRejectedValueOnce({ code: 'IO_ERROR', message: 'private mount detail' });
