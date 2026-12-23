@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useId, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { useOverlay } from '../state/overlayStore';
 import { focusHomeOnClose } from './closeFocus';
@@ -19,6 +19,7 @@ export interface DialogProps {
    * itself then, not a button that happens to be there already.
    */
   initialFocus?: () => HTMLElement | null;
+  onKeyDown?: (event: KeyboardEvent) => void;
   /** Where focus goes on close (the reader's text); default what had it before. */
   focusHome?: () => HTMLElement | null;
 }
@@ -32,6 +33,7 @@ export function Dialog({
   description,
   actions,
   initialFocus,
+  onKeyDown,
   focusHome,
 }: DialogProps) {
   const [inner, setInner] = useState(false);
@@ -53,6 +55,7 @@ export function Dialog({
         <BaseDialog.Popup
           ref={popup}
           className={styles.dialog}
+          onKeyDown={onKeyDown}
           initialFocus={initialFocus && (() => initialFocus() ?? popup.current)}
           onFocus={(e) => {
             // Base UI chooses the element a frame before it focuses it: the content may be there by now.

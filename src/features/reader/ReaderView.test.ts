@@ -2175,6 +2175,24 @@ it('a book that cannot be opened says why, and can be retried or left', async ()
   expect(container.querySelector('[role="alert"]')?.textContent).toContain('This book could not be opened');
   expect(document.activeElement?.textContent).toBe('Back to library');
   await act(async () => button('Try again').click());
+it.each([['PageUp', {}], ['Space', { shiftKey: true }], ['ArrowLeft', {}], ['ArrowUp', {}]])(
+  '%s closes the end panel and turns no page', async (code, extra) => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    await open();
+    await relocate({ charOffset: 9000, progress: 1 });
+    now = 1000;
+    await act(async () => emit('pastEnd', null));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    const panel = () => document.querySelector('[role="dialog"]');
+    const press = (more: KeyboardEventInit) => act(async () => void panel()!.querySelector('button')!.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...more })));
+    await press({ code: 'PageDown' });
+    expect(panel()).not.toBeNull();
+    await press({ code, ...extra });
+    expect(panel()).toBeNull();
+    expect(mocks.page).not.toHaveBeenCalled();
+  });
   expect(container.querySelector('[role="alert"]')).toBeNull();
   expect(mocks.mount).toHaveBeenCalledOnce();
 });

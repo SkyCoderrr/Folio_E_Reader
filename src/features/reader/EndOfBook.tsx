@@ -1,5 +1,8 @@
 import { convertFileSrc } from '@tauri-apps/api/core';
-import type { BookRecord } from '@contract/types';
+import type { KeyboardEvent } from 'react';
+import type { ActionId, BookRecord } from '@contract/types';
+import { effectiveKeymap, eventChord } from '../../engine/input/keymap';
+import { useSettings } from '../../state/settingsStore';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
 import { formatMinutes } from '../stats/format';
@@ -15,12 +18,22 @@ interface Props {
   onLibrary: () => void;
 }
 
+const BACK: readonly ActionId[] = ['page.prev', 'scroll.up'];
+
 /** Shown when the reader asks for a page after the last one. Closing it stays on the last page. */
 export function EndOfBook({ book, title, readMs, onClose, onReadAgain, onLibrary }: Props) {
+  // A page key led here, so the keys for going back lead out. They turn no page of their own.
+  const onKeyDown = (e: KeyboardEvent) => {
+    const keys = effectiveKeymap(useSettings.getState().settings.keybindings);
+    if (!BACK.some((action) => keys[action]?.includes(eventChord(e.nativeEvent)))) return;
+    e.preventDefault();
+    onClose();
+  };
   return (
     <Dialog
       open
       title="The end"
+      onKeyDown={onKeyDown}
       onOpenChange={(open) => !open && onClose()}
       actions={
         <div className={styles.actions}>
