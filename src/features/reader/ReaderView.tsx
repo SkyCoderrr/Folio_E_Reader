@@ -36,6 +36,7 @@ import { useBookParts } from './useBookParts';
 import { useGoToPlaces } from './goto/useGoToPlaces';
 import { useSlow } from './useSlow';
 import chromeStyles from './ReaderChrome.module.css';
+import { hideIdleCursor } from './session/idleCursor';
 import { chapterTicks } from './session/places';
 import { NO_TIME_LEFT } from './session/timeLeft';
 import { ReaderSession, type ReaderSessionCallbacks, type ReaderState } from './session/ReaderSession';
@@ -135,41 +136,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
     return () => window.removeEventListener('resize', onResize);
   }, []);
   useEffect(() => {
-    const mount = host.current;
-    if (!mount) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const cursor = (hidden: boolean) => {
-      mount.style.cursor = hidden ? 'none' : '';
-      mount.querySelectorAll('iframe').forEach((frame) => {
-        const doc = frame.contentDocument;
-        if (!doc?.head) return;
-        doc.getElementById('er-idle-cursor')?.remove();
-        if (hidden) {
-          const style = doc.createElement('style');
-          style.id = 'er-idle-cursor';
-          style.textContent = '* { cursor: none !important; }';
-          doc.head.append(style);
-        }
-      });
-    };
-    const reveal = () => {
-      clearTimeout(timer);
-      cursor(false);
-      if (cursorDelay && !suspended) timer = setTimeout(() => cursor(true), cursorDelay);
-    };
-    mount.addEventListener('reader-pointer-activity', reveal);
-    mount.addEventListener('load', reveal, true);
-    window.addEventListener('pointermove', reveal);
-    window.addEventListener('keydown', reveal);
-    reveal();
-    return () => {
-      clearTimeout(timer);
-      cursor(false);
-      mount.removeEventListener('reader-pointer-activity', reveal);
-      mount.removeEventListener('load', reveal, true);
-      window.removeEventListener('pointermove', reveal);
-      window.removeEventListener('keydown', reveal);
-    };
+    if (host.current && cursorDelay && !suspended) return hideIdleCursor(host.current, cursorDelay);
   }, [cursorDelay, suspended]);
 
   // Chrome props are memoised so a position or stats update does not rebuild the bar (#1).

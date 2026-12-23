@@ -65,6 +65,7 @@ import { ArrivalCue, sameCue, type Cue } from './arrivalCue';
 import { bookmarksInView, samePlace } from './bookmarksInView';
 import { EndOfBook } from './endOfBook';
 import { watchFrames } from './frameWatch';
+import { watchPointer } from './idleCursor';
 import { closedHistories, JumpHistory, type JumpHistoryView } from './jumpHistory';
 import { placeOnNewPages } from './newPages';
 import { openFailureCopy } from './openFailure';
@@ -1761,23 +1762,14 @@ export class ReaderSession {
       e.preventDefault();
       if (e.type === 'mouseup' && !this.#suspended && !overlays.covering()) this.stepHistory(e.button === 3 ? 'back' : 'forward');
     };
-    let at = '';
-    const moved = (e: PointerEvent) => {
-      const now = `${e.screenX},${e.screenY}`;
-      if (now !== at) this.#showAutoPill(); // text moving under a resting pointer is not a movement
-      at = now;
-    };
     for (const type of ['mousedown', 'mouseup']) on(window, type, side as EventListener);
-    on(window, 'pointermove', moved as EventListener);
     this.#stops.push(
       watchFrames(this.#host, (doc) => {
         doc.addEventListener('mousedown', side);
         doc.addEventListener('mouseup', side);
-        doc.addEventListener('pointermove', moved);
         return () => {
           doc.removeEventListener('mousedown', side);
           doc.removeEventListener('mouseup', side);
-          doc.removeEventListener('pointermove', moved);
         };
       }),
     );
@@ -1788,6 +1780,7 @@ export class ReaderSession {
     previous: ReturnType<typeof useSettings.getState>,
   ): void {
     if (this.#disposed) return;
+      watchPointer(this.#host, () => this.#showAutoPill()),
     const s = next.settings;
     if (this.book.format === 'txt' && JSON.stringify(s.txt) !== JSON.stringify(previous.settings.txt)) {
       this.#txtRevision++;
