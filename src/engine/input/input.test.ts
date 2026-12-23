@@ -335,6 +335,18 @@ describe('scroll feel with a fake frame clock', () => {
     expect(r.frames.size).toBe(0);
   });
 
+  it('the wheel over something that lies on the text goes as far as over the text, notch after notch', () => {
+    const r = rig();
+    const wheel = (deltaY: number, deltaMode = 0) => r.scroller.wheel({ deltaY, deltaMode } as WheelEvent);
+    wheel(100);
+    r.advance(40); // the first notch is still under way
+    wheel(100);
+    r.advance(1000);
+    expect(r.top()).toBeCloseTo(10200);
+    wheel(-3, 1); // lines
+    r.advance(1000);
+    expect(r.top()).toBeCloseTo(10152);
+  });
   it('reverses a glide without overshoot and cancels its old completion', () => {
     const r = rig(240);
     const animation = new ScrollAnimation(r.target, r.clock);

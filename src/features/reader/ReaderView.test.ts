@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   saved: null as Locator | null,
   pages: null as unknown,
   stop: vi.fn(),
+  wheel: vi.fn(),
   unsubscribe: vi.fn(),
   getLocator: vi.fn(),
   /** Under way until a test reports the arrival (relocate 'goto'), like a section that is loading. */
@@ -134,6 +135,7 @@ vi.mock('../../engine/input/smoothScroller', () => ({
       mocks.scrollerSettings(value);
     }
     stop = mocks.stop;
+    wheel = mocks.wheel;
     setReducedMotion = vi.fn();
   },
 }));
@@ -1548,6 +1550,63 @@ it('G0: an open menu, popover or dialog turns the reading keys off', async () =>
   await key('PageDown');
   expect(mocks.page).toHaveBeenCalledWith(1);
 });
+it('Escape stops auto-scroll, running or paused, after an open panel and before full screen', async () => {
+  controlledFrames();
+  await open();
+  await key('F11');
+  for (const paused of [false, true]) {
+    await key('KeyS');
+    await key('KeyA');
+    if (paused) await key('Space');
+    await key('Escape');
+    expect(overlays.has('panel')).toBe(false);
+    expect(container.querySelector('[aria-label="Auto-scroll controls"]')).not.toBeNull();
+    await key('Escape');
+    expect(container.querySelector('[aria-label="Auto-scroll controls"]')).toBeNull();
+    expect(mocks.window?.fullscreen).toBe(true);
+  }
+  await key('Escape');
+  expect(mocks.window?.fullscreen).toBe(false);
+});
+
+it('while a popover is open the keys of the other parts take its place, and the reading keys are off', async () => {
+  await open();
+  await relocate({}, 'mount');
+  const close = vi.fn();
+  const popover = () => act(async () => overlays.open({ id: 'x', kind: 'popover', close }));
+  await popover();
+  await key('PageDown');
+  await key('Space');
+  expect(mocks.page).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  for (const [code, init] of [['KeyT', {}], ['KeyA', {}], ['KeyG', { ctrlKey: true }], ['ArrowLeft', { altKey: true }]] as const) {
+    close.mockClear();
+    await popover();
+    await key(code, init);
+    expect(close, code).toHaveBeenCalledOnce();
+  }
+});
+
+it('the wheel over a bar that lies on the text moves the book, and closes what was opened at a place', async () => {
+  await open();
+  const wheel = (target: Element, init: WheelEventInit = {}) =>
+    act(async () => void target.dispatchEvent(new WheelEvent('wheel', { deltaY: 90, bubbles: true, cancelable: true, ...init })));
+  const bar = container.appendChild(document.createElement('div'));
+  bar.dataset.overText = '';
+  bar.innerHTML = '<button>One</button><p style="overflow-y: auto">long</p>';
+  const close = vi.fn();
+  await act(async () => overlays.open({ id: 'x', kind: 'popover', close }));
+  await wheel(bar.querySelector('button')!);
+  expect(mocks.wheel).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledWith('move');
+  // What scrolls itself keeps the wheel, and Ctrl makes the text larger.
+  Object.defineProperty(bar.querySelector('p')!, 'scrollHeight', { value: 500 });
+  await wheel(bar.querySelector('p')!);
+  await wheel(bar, { ctrlKey: true });
+  await wheel(sidebar());
+  expect(mocks.wheel).toHaveBeenCalledOnce();
+});
+
 it('G0: a pointer click on a chrome button or a TOC entry gives the text the keyboard; keyboard activation keeps focus', async () => {
   await open();
   const mount = container.querySelector('.reader-mount') as HTMLElement;
