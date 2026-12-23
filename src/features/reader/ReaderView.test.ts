@@ -37,7 +37,6 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   listeners: new Map<string, () => void>(),
   saved: null as Locator | null,
-  pages: null as unknown,
   stop: vi.fn(),
   wheel: vi.fn(),
   unsubscribe: vi.fn(),
@@ -144,10 +143,6 @@ vi.mock('../../engine/input/smoothScroller', () => ({
     setReducedMotion = vi.fn();
   },
 }));
-vi.mock('../../engine/locator', async (original) => ({
-  ...(await original<typeof import('../../engine/locator')>()),
-  positionKey: async () => 'pos:fixture',
-}));
 vi.mock('@tauri-apps/api/core', () => ({ convertFileSrc: (path: string) => `asset:${path}` }));
 vi.mock('../../ipc/commands', async (original) => ({
   ...(await original<typeof import('../../ipc/commands')>()),
@@ -242,7 +237,6 @@ beforeEach(() => {
   mocks.window = null;
   mocks.rect.mockReturnValue(null);
   mocks.anchorCfi.mockReturnValue(null);
-  mocks.pages = null;
   mocks.getLocator.mockImplementation(() => mocks.current);
   mocks.listeners.clear();
   mocks.events.clear();
@@ -255,7 +249,7 @@ beforeEach(() => {
   mocks.invoke.mockImplementation(
     async (
       command: string,
-      args: { key?: string; value?: unknown; locator?: Locator; patch?: SettingsPatch },
+      args: { locator?: Locator; patch?: SettingsPatch },
     ) => {
       if (command === 'settings_get') return structuredClone(disk);
       if (command === 'book_open') return openExample.result;
@@ -274,13 +268,6 @@ beforeEach(() => {
       }
       if (command === 'position_save') {
         mocks.saved = args.locator!;
-        return null;
-      }
-      if (command === 'kv_get')
-        return args.key === 'reader.pagesPerView' ? mocks.pages : mocks.saved;
-      if (command === 'kv_set') {
-        if (args.key === 'reader.pagesPerView') mocks.pages = args.value;
-        else mocks.saved = args.value as Locator;
         return null;
       }
       return null;
@@ -497,8 +484,7 @@ it('defaults to one page and toggles twice with the locator and source preserved
   expect(order(vi.mocked(createRenderer), 1)).toBeLessThan(order(mocks.mount, 1));
   expect(order(mocks.mount, 1)).toBeLessThan(order(mocks.scroller, 1));
 });
-it('restores only a valid saved page preference across reader openings', async () => {
-  mocks.pages = '2';
+it('keeps the number of pages across reader openings', async () => {
   await open();
   expect(createRenderer).toHaveBeenLastCalledWith(
     { flow: 'scroll', pagesPerView: 1 },

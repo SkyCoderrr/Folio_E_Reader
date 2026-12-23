@@ -301,12 +301,9 @@ fn batch_remove_cascades_all_tables() {
     .unwrap();
 }
 #[test]
-fn position_raw_required_keys_bounds_and_no_kv_migration() {
+fn position_raw_required_keys_and_bounds() {
     let (_temp, db) = database();
     book(&db);
-    let kv = e_reader_lib::kv::KvStore::open(db.profile.kv.clone()).unwrap();
-    kv.set(&format!("position:{ID}"), locator(0.9)).unwrap();
-    assert!(db.position_get(ID).unwrap().is_none());
     for key in [
         "sectionIndex",
         "cfi",
@@ -338,7 +335,6 @@ fn position_raw_required_keys_bounds_and_no_kv_migration() {
     }
     assert_eq!(db.get(ID).unwrap().progress, 0.0);
     assert!(db.position_get(ID).unwrap().is_none());
-    assert_eq!(kv.get(&format!("position:{ID}")).unwrap(), locator(0.9));
 }
 #[test]
 fn invalid_persisted_paths_prevent_entire_removal_batch() {

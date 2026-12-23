@@ -1,7 +1,7 @@
 /**
  * E_Reader IPC contract: TypeScript types.
  *
- * Contract version 0.12.0 (see contract/README.md). Owner: Dany_PM.
+ * Contract version 0.13.0 (see contract/README.md). Owner: Dany_PM.
  * Agents never edit this file; propose changes in .agent-logs/conversation.md.
  *
  * Rules (full text in README.md and rust-types.md):
@@ -17,7 +17,7 @@
  * The matching Rust definitions are in contract/rust-types.md (one-to-one, same names).
  */
 
-export const CONTRACT_VERSION = '0.12.0' as const;
+export const CONTRACT_VERSION = '0.13.0' as const;
 
 // ───────────────────────────── Primitives ─────────────────────────────
 
@@ -195,18 +195,6 @@ export interface WindowSetFullscreenArgs {
 export interface CaptionStatePayload {
   hovered: CaptionButton | null;
   pressed: CaptionButton | null;
-}
-
-// ───────────────────────────── KV, temporary (M1.5a) ─────────────────────────────
-
-export interface KvGetArgs {
-  /** Pattern ^[A-Za-z0-9._:-]{1,128}$ */
-  key: string;
-}
-export interface KvSetArgs {
-  key: string;
-  /** Any JSON value, ≤ 64 KiB serialized. null deletes the key. */
-  value: JsonValue;
 }
 
 // ───────────────────────────── Settings (settings.md, settings.schema.json) ─────────────────────────────
@@ -983,8 +971,6 @@ export interface Commands {
   app_take_open_files: { args: EmptyArgs; result: AbsPath[] };
   // M1
   window_set_fullscreen: { args: WindowSetFullscreenArgs; result: null };
-  kv_get: { args: KvGetArgs; result: JsonValue };
-  kv_set: { args: KvSetArgs; result: null };
   // M2
   settings_get: { args: EmptyArgs; result: Settings };
   settings_patch: { args: SettingsPatchArgs; result: Settings };

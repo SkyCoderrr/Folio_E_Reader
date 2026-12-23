@@ -1,4 +1,4 @@
-use e_reader_lib::{contract::*, kv::KvStore, profile::Profile, settings};
+use e_reader_lib::{contract::*, profile::Profile, settings};
 use serde_json::{Value, json};
 use std::{fs, path::PathBuf};
 fn profile() -> (tempfile::TempDir, Profile) {
@@ -18,7 +18,6 @@ fn every_path_is_under_override() {
     for path in [
         &p.settings,
         &p.database,
-        &p.kv,
         &p.logs,
         &p.webview,
         &p.cache,
@@ -100,63 +99,6 @@ fn library_guard_resolves_existing_ancestors() {
             .is_err()
     );
     assert!(p.validate_library(&p.root.join("cache/../library")).is_ok());
-}
-#[test]
-fn kv_roundtrip_replace_delete_and_reopen() {
-    let (_temp, p) = profile();
-    let store = KvStore::open(p.kv.clone()).unwrap();
-    assert_eq!(store.get("position:test").unwrap(), Value::Null);
-    store
-        .set("position:test", json!({"progress":0.2,"snippet":"中文"}))
-        .unwrap();
-    store.set("other", json!([true, 3])).unwrap();
-    let reopened = KvStore::open(p.kv.clone()).unwrap();
-    assert_eq!(
-        reopened.get("position:test").unwrap(),
-        json!({"progress":0.2,"snippet":"中文"})
-    );
-    store.set("position:test", Value::Null).unwrap();
-    assert_eq!(
-        KvStore::open(p.kv).unwrap().get("position:test").unwrap(),
-        Value::Null
-    );
-}
-#[test]
-fn kv_rejects_invalid_args_without_mutation() {
-    let (_temp, p) = profile();
-    let store = KvStore::open(p.kv.clone()).unwrap();
-    for key in ["", "bad key", "../x", "中文"] {
-        assert_eq!(
-            store.set(key, json!(1)).unwrap_err().code,
-            ErrorCode::InvalidArgument
-        );
-    }
-    assert!(store.set("large", json!("a".repeat(65537))).is_err());
-    assert!(!p.kv.exists());
-}
-#[test]
-fn kv_corruption_is_quarantined() {
-    let (_temp, p) = profile();
-    fs::write(&p.kv, b"not json").unwrap();
-    let store = KvStore::open(p.kv.clone()).unwrap();
-    assert_eq!(store.get("key").unwrap(), Value::Null);
-    assert!(!p.kv.exists());
-    assert!(fs::read_dir(&p.root).unwrap().any(|v| {
-        v.unwrap()
-            .file_name()
-            .to_string_lossy()
-            .starts_with("kv.json.corrupt-")
-    }));
-}
-#[test]
-fn kv_failed_write_leaves_memory_unchanged() {
-    let (_temp, p) = profile();
-    let store = KvStore::open(p.kv.clone()).unwrap();
-    store.set("key", json!(1)).unwrap();
-    fs::create_dir(p.root.join("kv.json.tmp")).unwrap();
-    assert!(store.set("key", json!(2)).is_err());
-    assert_eq!(store.get("key").unwrap(), json!(1));
-    assert_eq!(KvStore::open(p.kv).unwrap().get("key").unwrap(), json!(1));
 }
 #[test]
 fn app_error_shape() {

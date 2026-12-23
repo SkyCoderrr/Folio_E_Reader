@@ -177,14 +177,6 @@ pub(super) async fn state_worker<T: Send + 'static>(
         .map_err(crate::storage::io_error)?
 }
 #[tauri::command]
-pub async fn kv_get(app: AppHandle, key: String) -> Result<JsonValue, AppError> {
-    state_worker(app, move |state| state.kv.get(&key)).await
-}
-#[tauri::command]
-pub async fn kv_set(app: AppHandle, key: String, value: JsonValue) -> Result<(), AppError> {
-    state_worker(app, move |state| state.kv.set(&key, value)).await
-}
-#[tauri::command]
 pub async fn settings_get(app: AppHandle) -> Result<Settings, AppError> {
     state_worker(app, |state| Ok(state.settings.snapshot()?.effective)).await
 }
@@ -268,13 +260,11 @@ mod batch2_tests {
         .unwrap();
         let settings = crate::settings::load(&profile, || panic!()).unwrap();
         let db = crate::db::Database::open(profile.clone(), settings.library_dir.clone());
-        let kv = crate::kv::KvStore::open(profile.kv.clone()).unwrap();
         (
             temp,
             AppState {
                 profile,
                 settings: crate::storage::SnapshotStore::new(settings),
-                kv,
                 applied_title_bar: TitleBarMode::Custom,
                 library: Arc::new(crate::import::Library::start(db, |_| {})),
             },

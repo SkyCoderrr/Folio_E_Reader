@@ -1,4 +1,4 @@
-# Database (contract v0.12.0)
+# Database (contract v0.13.0)
 
 Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v5, from PRD §9.3, with CHECK constraints added).
 
@@ -42,7 +42,6 @@ Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v5, from PRD §9.3, with
 - `user_version` > latest (a DB from a newer build) → never open it for writing and never downgrade. Every DB-backed command rejects with `DB_VERSION_UNSUPPORTED`.
 - Migrations are **forward-only and additive where possible**. Dropping or repurposing a column needs a new table plus a copy, inside the migration.
 - Any schema change is a contract change: update `db-schema.sql` (as the full latest schema), add the migration step to this file, and add a README changelog entry.
-- Positions saved through the temporary `kv_*` store (M1) are **not** migrated into `positions` (M3.5a).
 
 ## Migration log
 

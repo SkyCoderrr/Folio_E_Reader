@@ -1,4 +1,4 @@
-# Settings (contract v0.12.0)
+# Settings (contract v0.13.0)
 
 Source: PRD §8 (the closed list of v1 settings) and §9.2. Files:
 

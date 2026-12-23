@@ -1,8 +1,8 @@
-# Commands, UI → backend (contract v0.12.0)
+# Commands, UI → backend (contract v0.13.0)
 
 Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (Rust). Errors are in [`errors.md`](errors.md), events in [`events.md`](events.md). Every M0–M8 command has an example file `examples/<command>.json` (`{ "args": …, "result": … }`) that the UI's IPC mock harness and Codex's contract tests both use. The inline examples below are identical to those files.
 
-**Status:** **stable** = implement as written. **provisional** = fully specified but may change after spike M0.6 / ADR-003. **temporary** = will be removed (with a version bump) after the milestone noted. **draft** = signature and intent only; finalized (minor version bump) before its milestone starts. Do not build against a draft.
+**Status:** **stable** = implement as written. **provisional** = fully specified but may change after spike M0.6 / ADR-003. **draft** = signature and intent only; finalized (minor version bump) before its milestone starts. Do not build against a draft.
 
 ## Index
 
@@ -23,8 +23,6 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `open_external_url` | M0 | stable | 0.10.0 | Links in books |
 | `app_take_open_files` | M0 | stable | 0.10.0 | Open from Explorer |
 | `window_set_fullscreen` | M1 | stable | M1.6 | KB-06 |
-| `kv_get` | M1 | temporary (until M3.5b) | M1.5a | NAV-01 |
-| `kv_set` | M1 | temporary (until M3.5b) | M1.5a | NAV-01 |
 | `settings_get` | M2 | stable | M2.1a | RS-*, UI-04 |
 | `settings_patch` | M2 | stable | M2.1a | RS-10 |
 | `settings_set` | M2 | stable | M2.1a | — |
@@ -62,7 +60,7 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | `stats_query` | M8 | stable | M8.1a | ST-03…05 |
 | `book_set_total_chars` | M8 | stable | M8.1b | ST-01, ST-05 |
 
-Count: M0 13 · M1 3 · M2 4 · M3 9 · M4 3 · M5 12 · M7 5 · M8 4 = **53**.
+Count: M0 13 · M1 1 · M2 4 · M3 9 · M4 3 · M5 12 · M7 5 · M8 4 = **51**.
 
 ## General rules
 
@@ -114,7 +112,7 @@ Example (`examples/app_info.json`):
   "args": {},
   "result": {
     "appVersion": "0.1.0",
-    "contractVersion": "0.12.0",
+    "contractVersion": "0.13.0",
     "profileDir": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01",
     "libraryDir": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library",
     "libraryOffline": false,
@@ -268,7 +266,7 @@ Example (`examples/app_take_open_files.json`):
 }
 ```
 
-## M1: fullscreen and temporary persistence
+## M1: fullscreen
 
 ### `window_set_fullscreen` · M1 · stable
 - **Args:** `{ fullscreen: boolean }`. **Returns:** `null`. **Errors:** `WINDOW_OP_FAILED`.
@@ -278,51 +276,6 @@ Example (`examples/app_take_open_files.json`):
 Example (`examples/window_set_fullscreen.json`):
 ```json
 { "args": { "fullscreen": true }, "result": null }
-```
-
-### `kv_get` · M1 · temporary (removed after M3.5b)
-- **Args:** `{ key: string }`, where `key` matches `^[A-Za-z0-9._:-]{1,128}$`.
-- **Returns:** the stored JSON value, or `null` if the key is absent.
-- **Errors:** `INVALID_ARGUMENT` (bad key), `IO_ERROR`.
-- **Side effects:** none. The store is `<profile>\kv.json` (one JSON object). If that file is unparseable, it is renamed to `kv.json.corrupt-<unixMs>` and treated as empty.
-- **Purpose:** M1.5b stores locators before the DB exists. After M3.5b the UI uses `position_*`, and `kv_*` are removed from the contract with a minor version bump. KV data is not migrated.
-
-Example (`examples/kv_get.json`):
-```json
-{
-  "args": { "key": "position:dev:a-tale-of-two-cities.epub:812340" },
-  "result": {
-    "sectionIndex": 5,
-    "cfi": "epubcfi(/6/12!/4/2/14/1:118)",
-    "charOffset": 2140,
-    "globalCharOffset": null,
-    "progress": 0.1834,
-    "snippet": "It was the best of times, it was"
-  }
-}
-```
-
-### `kv_set` · M1 · temporary (removed after M3.5b)
-- **Args:** `{ key: string, value: JsonValue }`. `value` ≤ 64 KiB when serialized. `null` deletes the key.
-- **Returns:** `null`. **Errors:** `INVALID_ARGUMENT` (bad key, value too large), `IO_ERROR`.
-- **Side effects:** atomic rewrite of `<profile>\kv.json` (`kv.json.tmp` → rename).
-
-Example (`examples/kv_set.json`):
-```json
-{
-  "args": {
-    "key": "position:dev:a-tale-of-two-cities.epub:812340",
-    "value": {
-      "sectionIndex": 5,
-      "cfi": "epubcfi(/6/12!/4/2/14/1:118)",
-      "charOffset": 2140,
-      "globalCharOffset": null,
-      "progress": 0.1834,
-      "snippet": "It was the best of times, it was"
-    }
-  },
-  "result": null
-}
 ```
 
 ## M2: settings and fonts

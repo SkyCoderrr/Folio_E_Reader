@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const CONTRACT_VERSION: &str = "0.12.0";
+pub const CONTRACT_VERSION: &str = "0.13.0";
 
 // ───────────── Primitives ─────────────
 // All integer IPC values must be safe integers (unsigned <= 9007199254740991;
@@ -156,15 +156,6 @@ pub struct OpenExternalUrlArgs { pub url: String }
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CaptionStatePayload { pub hovered: Option<CaptionButton>, pub pressed: Option<CaptionButton> }
-
-// ───────────── KV (temporary, M1.5a) ─────────────
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct KvGetArgs { pub key: String }
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct KvSetArgs { pub key: String, pub value: JsonValue }
 
 // ───────────── Settings ─────────────
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

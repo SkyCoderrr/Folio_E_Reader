@@ -11,7 +11,6 @@ pub struct Profile {
     pub is_test: bool,
     pub settings: PathBuf,
     pub database: PathBuf,
-    pub kv: PathBuf,
     pub logs: PathBuf,
     pub webview: PathBuf,
     pub cache: PathBuf,
@@ -65,7 +64,6 @@ impl Profile {
         let profile = Self {
             settings: root.join("settings.json"),
             database: root.join("library.db"),
-            kv: root.join("kv.json"),
             logs: root.join("logs"),
             webview: root.join("webview"),
             cache: root.join("cache"),
@@ -78,7 +76,6 @@ impl Profile {
         for item in [
             &profile.settings,
             &profile.database,
-            &profile.kv,
             &profile.logs,
             &profile.webview,
             &profile.cache,

@@ -18,9 +18,6 @@ const eventExamples = modules['../../../contract/examples/_events.json'] as Reco
   JsonValue[]
 >;
 export function installMocks() {
-  const kv = new Map<string, JsonValue>();
-  const initialKv = examples.kv_get;
-  if (initialKv) kv.set(String(initialKv.args.key), structuredClone(initialKv.result));
   let settings = structuredClone(examples.settings_get!.result);
   const bookmarks = structuredClone(
     examples.bookmarks_list!.result,
@@ -72,11 +69,6 @@ export function installMocks() {
     if (command === 'plugin:event|unlisten') {
       handlers.get(String(args.event))?.delete(args.eventId as number);
       return;
-    }
-    if (command === 'kv_set') {
-      if (args.value === null) kv.delete(String(args.key));
-      else kv.set(String(args.key), structuredClone(args.value) as JsonValue);
-      return null;
     }
     if (command === 'boss_get_status') return structuredClone(boss);
     if (command === 'boss_set_enabled' || command === 'boss_set_shortcut') {
@@ -175,7 +167,6 @@ export function installMocks() {
     }
     if (command === 'txt_prepare')
       return { ...structuredClone(examples.txt_prepare!.result as object), bookId: args.bookId };
-    if (command === 'kv_get') return structuredClone(kv.get(String(args.key)) ?? null);
     const example = examples[command as CommandName];
     if (!example) throw { code: 'NOT_IMPLEMENTED', message: 'No contract example for ' + command };
     return structuredClone(example.result);
@@ -198,7 +189,6 @@ export function installMocks() {
     dispose() {
       clearMocks();
       handlers.clear();
-      kv.clear();
     },
   };
 }

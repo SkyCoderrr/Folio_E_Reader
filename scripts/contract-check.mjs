@@ -175,7 +175,7 @@ const tsConst = (name) => [...new RegExp(`export const ${name} = \\[(.*?)\\] as 
 const tsActions = tsConst('ACTION_IDS');
 const rs = read(path.join(c, 'rust-types.md'));
 const version = /export const CONTRACT_VERSION = '([^']+)'/.exec(ts)[1];
-check(version === '0.12.0', 'CONTRACT_VERSION expected 0.12.0');
+check(version === '0.13.0', 'CONTRACT_VERSION expected 0.13.0');
 for (const f of ['README.md', 'commands.md', 'events.md', 'errors.md', 'settings.md', 'db-schema.md', 'db-schema.sql', 'file-layout.md', 'rust-types.md', 'settings.schema.json']) check(read(path.join(c, f)).split('\n').slice(0, 5).join('\n').includes(version), `${f} heading is not ${version}`);
 check(rs.includes(`pub const CONTRACT_VERSION: &str = "${version}";`), 'Rust contract version != TS');
 check(examples.app_info.result.contractVersion === version, 'app_info contract version != TS');
@@ -210,7 +210,7 @@ const idx = [...cmdMd.matchAll(/^\| `(\w+)` \| (M\d) \| ([^|]+) \|/gm)].map((m) 
 check(eq(idx.map((x) => x[0]), tsCmds.map((x) => x[0])), 'commands.md index != TS Commands');
 const early = idx.filter(([, m]) => ['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M7', 'M8'].includes(m)).map(([n]) => n);
 check(eq([...early].sort(), Object.keys(examples).sort()), `examples != M0-M8: ${early.filter((n) => !examples[n])} | ${Object.keys(examples).filter((n) => !early.includes(n))}`);
-check(tsCmds.length === 53 && early.length === 53, `counts ${tsCmds.length} ${early.length}`);
+check(tsCmds.length === 51 && early.length === 51, `counts ${tsCmds.length} ${early.length}`);
 for (const [n] of tsCmds) {
   check(cmdMd.includes('### `' + n + '`'), `no section ${n}`);
   check(readme.includes('`' + n + '`'), `README map misses ${n}`);
@@ -248,7 +248,7 @@ check(JSON.stringify(Object.keys(examples.window_get_state.result)) === JSON.str
 check(JSON.stringify(Object.keys(examples.book_open.result)) === JSON.stringify(tsFields('BookOpenResult')), 'BookOpenResult keys');
 check(JSON.stringify(Object.keys(examples.library_remove.result)) === JSON.stringify(tsFields('LibraryRemoveResult')), 'LibraryRemoveResult keys');
 const locFields = tsFields('Locator');
-for (const l of [examples.kv_get.result, examples.kv_set.args.value, examples.position_get.result, examples.position_save.args.locator, examples.book_open.result.locator]) check(JSON.stringify(Object.keys(l)) === JSON.stringify(locFields), 'Locator keys');
+for (const l of [examples.position_get.result, examples.position_save.args.locator, examples.book_open.result.locator]) check(JSON.stringify(Object.keys(l)) === JSON.stringify(locFields), 'Locator keys');
 for (const a of [examples.annotation_add.result, examples.annotation_update.result, ...examples.annotations_replace.result, ...examples.annotations_list.result.annotations]) {
   check(JSON.stringify(Object.keys(a)) === JSON.stringify(tsFields('Annotation')), 'Annotation keys');
   check(JSON.stringify(Object.keys(a.anchor)) === JSON.stringify(tsFields('AnnotationAnchor')), 'AnnotationAnchor keys');
@@ -265,7 +265,6 @@ for (const [name, ex] of Object.entries(examples)) {
   const visit = (v) => { if (!v || typeof v !== 'object') return; for (const [k, x] of Object.entries(v)) { if (k === 'bookId' && !(x === null && name === 'annotations_list')) check(/^[0-9a-f]{32}$/.test(x), 'bad bookId ' + name); if (k === 'bookmarkId' || (k === 'id' && ('locator' in v || name.startsWith('annotation')))) check(/^[1-9][0-9]*$/.test(x), 'bad row id ' + name); else if (k === 'id' && !String(x).startsWith('custom.')) check(/^[0-9a-f]{32}$/.test(x), 'bad book id ' + name); visit(x); } }; visit(ex);
 }
 const jobRx = /^[A-Za-z0-9_-]{1,64}$/; check(jobRx.test(examples.library_import.args.jobId), 'jobId pattern');
-check(/^[A-Za-z0-9._:-]{1,128}$/.test(examples.kv_get.args.key), 'kv key pattern');
 // settings_patch example result == settings_get result with the patch applied (RFC 7396 + prune empty overrides)
 function mergePatch(t, p) { if (p === null || typeof p !== 'object' || Array.isArray(p)) return p; const o = (t && typeof t === 'object' && !Array.isArray(t)) ? clone(t) : {}; for (const [k, v] of Object.entries(p)) { if (v === null) delete o[k]; else o[k] = mergePatch(o[k], v); } return o; }
 const patched = mergePatch(examples.settings_get.result, examples.settings_patch.args.patch);

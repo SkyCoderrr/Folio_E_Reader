@@ -1,4 +1,4 @@
-# File layout (contract v0.12.0)
+# File layout (contract v0.13.0)
 
 Source: PRD §9.1, §10.2, §12.1, §12.5. Windows 11 only.
 
@@ -20,7 +20,6 @@ profileDir = E_READER_PROFILE_DIR   if the variable is present and valid (isTest
   settings.json.bak-v<N>           backup before a settings migration or downgrade load
   settings.json.corrupt-<unixMs>   unparseable settings moved aside
   window-state.json                window size, position, maximized state, monitor (window-state plugin, path pinned here)
-  kv.json                          TEMPORARY M1–M3 key/value store (kv_get/kv_set); ignored once kv_* are removed
   import-journal.json              app-created staging/publish ownership for crash recovery
   folder-move.json                 an unfinished move of the books to another library folder (§2); atomic via folder-move.json.tmp
   library.db                       SQLite (WAL) + library.db-wal, library.db-shm (db-schema.md)
