@@ -6,7 +6,7 @@ import { useSettings } from '../../state/settingsStore';
 import { epubSource } from '../../engine/book/epubSource';
 import { overlays } from '../../state/overlayStore';
 import { mocks } from './readerViewMocks';
-import { container, open, key, button, sidebar, relocate, bodies, bookWithText, field, typeQuery, inField, loadSection } from './readerViewHarness';
+import { container, open, key, button, sidebar, relocate, bodies, bookWithText, field, typeQuery, firstMatch, searchEnded, inField, loadSection } from './readerViewHarness';
 
 vi.mock('../../engine/book/epubSource', async () => (await import('./readerViewMocks')).epubSourceModule());
 vi.mock('../../engine/renderers/createRenderer', async (original) => (await import('./readerViewMocks')).createRendererModule(original));
@@ -39,12 +39,13 @@ it.each([
   await open();
   await relocate({ sectionIndex: 0, charOffset: 0, progress: 0 });
   await key('KeyF', { ctrlKey: true });
-  await typeQuery('fox');
+  await typeQuery('fox', firstMatch);
   await act(async () =>
     void field()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', shiftKey: true, bubbles: true, cancelable: true })));
   await go();
   mocks.goTo.mockClear();
-  await act(async () => (resolve(), void (await new Promise((r) => setTimeout(r, 200)))));
+  resolve();
+  await searchEnded();
   expect(container.querySelectorAll('[data-row]')).toHaveLength(3);
   expect(mocks.goTo).toHaveBeenCalledTimes(opened);
 });

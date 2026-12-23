@@ -1,7 +1,7 @@
 /** What the ReaderView test files share: a fresh app around the reader for every test, and helpers. */
 import { act, createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, vi } from 'vitest';
+import { afterEach, beforeEach, expect, vi } from 'vitest';
 import openExample from '../../../contract/examples/book_open.json';
 import type { Bookmark, BookRecord } from '@contract/types';
 import type { RendererEventMap } from '../../engine/renderers/Renderer';
@@ -186,12 +186,17 @@ export const bookWithText = () =>
     destroy: mocks.sourceDestroy,
   } as never);
 export const field = () => container.querySelector<HTMLInputElement>('[role="searchbox"]');
-export const typeQuery = async (query: string) => {
+/** Waits for what the search shows, however long that takes on a busy computer. */
+const untilSearch = (shown: () => void) => vi.waitFor(() => act(async () => shown()), { timeout: 4000 });
+export const searchEnded = () =>
+  untilSearch(() => expect(sidebar().querySelector('[aria-busy]')?.getAttribute('aria-busy')).toBe('false'));
+export const firstMatch = () => untilSearch(() => expect(sidebar().querySelector('[data-row]')).not.toBeNull());
+export const typeQuery = async (query: string, until = searchEnded) => {
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(), query);
     field()!.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  await act(async () => void (await new Promise((r) => setTimeout(r, 400))));
+  await until();
 };
 export const inField = (key: string) =>
   act(async () => void field()!.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, bubbles: true, cancelable: true })));
