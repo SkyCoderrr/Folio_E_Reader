@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { create } from 'zustand';
-import { installKeyRouter } from '../engine/input/keyRouter';
+import { commitDraft, installKeyRouter } from '../engine/input/keyRouter';
 import { pauseReading } from '../engine/input/pauseBus';
 import type { NoteFilter } from '../features/notes/noteText';
 import type { BookOrder } from '../features/stats/booksOrder';
@@ -66,8 +66,12 @@ type Place = Screen['kind'] | 'book' | 'settings';
 const under = (): Place => (useLibrary.getState().opened ? 'book' : useNavigation.getState().screen.kind);
 export const here = (): Place => (useNavigation.getState().settings ? 'settings' : under());
 
-/** The one way from place to place: a book that is still being opened is not wanted any more. */
+/**
+ * The one way from place to place. What is typed in a field counts, whatever the reader leaves it
+ * with, and a book that is still being opened is not wanted any more.
+ */
 const go = (to: Partial<{ screen: Screen; settings: boolean }>) => {
+  commitDraft(document.activeElement);
   useLibrary.getState().cancelOpen();
   useNavigation.setState(to);
 };
@@ -89,6 +93,7 @@ export async function openBook(bookId: string, noteId: string | null = null): Pr
     if (now.some((id) => !known.includes(id))) useLibrary.getState().cancelOpen();
     known = now;
   });
+  commitDraft(document.activeElement); // it may be in the book that this one takes the place of
   return useLibrary.getState().open(bookId, noteId).finally(stop);
 }
 /** The same, with how the screen is now: Back brings it like that. */
@@ -97,7 +102,10 @@ export function openBookFrom(screen: Screen, bookId: string, noteId?: string): v
   void openBook(bookId, noteId);
 }
 /** The book has saved what it has to save. */
-export const closeBook = (): void => useLibrary.getState().close();
+export function closeBook(): void {
+  go({});
+  useLibrary.getState().close();
+}
 
 /** One step back. False in the library, where there is none, and in a book: it leaves by itself. */
 export function back(): boolean {

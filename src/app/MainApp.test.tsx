@@ -342,6 +342,51 @@ it('every way back does the same on every screen, and nothing in the library', a
   expect(here()).toBe('library');
 });
 
+it('a book that takes the place of the open one takes over what is typed there', async () => {
+  await start();
+  await act(async () => void useLibrary.getState().open(books[2]!.id));
+  const field = document.querySelector('[data-reading-surface]')!.appendChild(document.createElement('input'));
+  const seen: string[] = [];
+  field.addEventListener('blur', () => seen.push(field.value), { once: true });
+  field.focus();
+  field.value = '27';
+  openFiles = ['C:\\x\\a.epub'];
+  await act(async () => ipc.listeners.get('app://open-files')!(null));
+  await imported(books[3]!);
+  expect(useLibrary.getState().opened?.id).toBe(books[3]!.id);
+  expect(seen).toEqual(['27']);
+});
+
+it('every way out of Settings takes over what is typed there, from the library and over a book', async () => {
+  await start();
+  for (const book of [null, books[1]!.id])
+    for (const go of [
+      () => press('KeyW', { ctrlKey: true }),
+      () => press('Comma', { ctrlKey: true }),
+      () => press('ArrowLeft', { altKey: true }),
+      () => side(3),
+      () => act(async () => ipc.listeners.get('tray://open-library')!(null)),
+      async () => {
+        openFiles = ['C:\\x\\a.epub'];
+        await act(async () => ipc.listeners.get('app://open-files')!(null));
+        await imported(books[3]!);
+      },
+    ]) {
+      if (book) await act(async () => void useLibrary.getState().open(book));
+      await act(async () => ipc.listeners.get('tray://open-settings')!(null));
+      const field = document.querySelector('[data-settings-screen]')!.appendChild(document.createElement('input'));
+      const seen: string[] = [];
+      field.addEventListener('blur', () => seen.push(field.value), { once: true });
+      field.focus();
+      field.value = '850';
+      await go();
+      await settle();
+      expect(here()).not.toBe('settings');
+      expect(seen, `${book} ${go}`).toEqual(['850']);
+      await act(async () => closeBook());
+    }
+});
+
 it('Ctrl+, opens Settings and closes it, back to where it was opened', async () => {
   await start();
   await act(async () => button('Notes').click());
