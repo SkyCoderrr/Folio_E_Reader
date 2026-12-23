@@ -280,6 +280,9 @@
 .empty .keys {
   margin-block-start: var(--space-3);
 }
+.empty > button {
+  margin-block-start: var(--space-4);
+}
 .note {
   display: grid;
   justify-items: start;

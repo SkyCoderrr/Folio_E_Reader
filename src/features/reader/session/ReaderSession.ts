@@ -137,7 +137,8 @@ export interface ReaderSessionCallbacks {
   onSection?(event: LoadEvent, source: BookSource): void;
 }
 
-const NONE: TocReading = { currentKey: null, currentHref: null, currentChapterKey: null, percent: null };
+/** The place in the book is not known yet. */
+const NONE: TocReading = { currentKey: null, currentHref: null, currentChapterKey: null, percent: null, unsure: true };
 /** Every input that counts as reading activity (#3: added and removed from one list). */
 const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touchstart'] as const;
 const SIDEBAR = 'reader.sidebar';

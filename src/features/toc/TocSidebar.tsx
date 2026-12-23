@@ -12,6 +12,8 @@ import {
 import { flushSync } from 'react-dom';
 import { ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
 import type { TocItem } from '../../engine/book/BookSource';
+import { moveInRows, rowFor, rowInView } from '../../ui/listKeys';
+import { ListPlaces, useListPlace } from '../../ui/listPlaces';
 import { useShortcut } from '../../ui/useShortcut';
 import { useVirtualRows } from '../../ui/useVirtualRows';
 import { bookPercent } from './bookPercent';
@@ -84,16 +86,14 @@ const exactDate = (iso: string): string | undefined => {
 export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
   const { open, tab, focusStamp = 0 } = p;
   const root = useRef<HTMLElement>(null);
-  const body = useRef<HTMLDivElement>(null);
+  const [places] = useState(() => new Map());
   const tabs = (Object.keys(TAB_LABELS) as SidebarTabId[]).filter((t) => (t !== 'search' && t !== 'notes') || p[t] !== undefined);
   useEffect(() => {
     if (!focusStamp) return;
-    const el = root.current;
+    const panel = root.current?.querySelector('[role="tabpanel"]');
+    const rows = panel?.querySelectorAll<HTMLElement>('[role="treeitem"][tabindex="0"], li > button:first-child');
     (
-      el?.querySelector<HTMLElement>('[data-note-row][aria-current="true"]') ??
-      el?.querySelector<HTMLElement>('[data-note-row]') ??
-      el?.querySelector<HTMLElement>('[role="tabpanel"] [tabindex="0"], [role="tabpanel"] li button') ??
-      el?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+      rowInView([...(rows ?? [])]) ?? root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
     )?.focus();
   }, [focusStamp]);
   return (
@@ -134,19 +134,20 @@ export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
         ))}
       </div>
       <div
-        ref={body}
-        className={tab === 'search' || tab === 'notes' ? styles.searchBody : styles.body}
+        className={styles.panel}
         role="tabpanel"
         id={`toc-panel-${tab}`}
         aria-labelledby={`toc-tab-${tab}`}
       >
-        {!open ? null : tab === 'contents' ? (
-          <Contents {...p} scroller={body} />
-        ) : tab === 'bookmarks' ? (
-          <Bookmarks {...p} />
-        ) : (
-          p[tab]
-        )}
+        <ListPlaces.Provider value={places}>
+          {!open ? null : tab === 'contents' ? (
+            <Contents {...p} />
+          ) : tab === 'bookmarks' ? (
+            <Bookmarks {...p} />
+          ) : (
+            p[tab]
+          )}
+        </ListPlaces.Provider>
       </div>
     </aside>
   );
@@ -155,6 +156,10 @@ export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
 function reveal(key: string | null, base: Set<string>): Set<string> {
   const anc = ancestorsOf(key);
   return anc.every((k) => base.has(k)) ? base : new Set([...base, ...anc]);
+}
+
+function showCurrent(tree: HTMLElement | null, block: 'center' | 'nearest'): void {
+  tree?.querySelector<HTMLElement>('[aria-current="true"]')?.scrollIntoView?.({ block });
 }
 
 const NO_KEYS: ReadonlySet<string> = new Set();
@@ -193,43 +198,45 @@ function Contents({
   reading,
   readKeys = NO_KEYS,
   onNavigate,
-  open,
-  scroller,
-}: TocSidebarProps & { scroller: RefObject<HTMLElement | null> }) {
+}: TocSidebarProps) {
   const chapterKeys = useMemo(() => new Map(spans.map((sp) => [sp.key, sp.chapterKey])), [spans]);
   // By its key, not its address: a part often leads to the same place as its first chapter.
   const reached = reading.currentKey;
-  const [exp, setExp] = useState(() => ({ toc, reached, set: reveal(reached, defaultExpanded(toc)) }));
+  // The list is opened at the current chapter, as soon as that is known; the parts around it are
+  // unfolded then. From there on it is the reader's: nothing in it opens or moves by itself.
+  const openList = (set: Set<string>) => ({ toc, at: reading.unsure ? undefined : reached, set: reveal(reached, set) });
+  const [exp, setExp] = useState(() => openList(defaultExpanded(toc)));
   const [active, setActive] = useState<string | null>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const treeRef = useRef<HTMLDivElement>(null);
 
-  // Reset expansion when the book changes; reveal the current chapter's ancestors (derived during render).
-  let expanded = exp.set;
-  if (exp.toc !== toc || exp.reached !== reached) {
-    expanded = reveal(reached, exp.toc === toc ? exp.set : defaultExpanded(toc));
-    setExp({ toc, reached, set: expanded });
-  }
+  let list = exp;
+  if (exp.toc !== toc) list = openList(defaultExpanded(toc));
+  else if (exp.at === undefined && !reading.unsure) list = openList(exp.set);
+  if (list !== exp) setExp(list);
+  const { at: openedAt, set: expanded } = list;
   const setExpanded = (fn: (s: Set<string>) => Set<string>) =>
     setExp((e) => ({ ...e, set: fn(e.set) }));
 
   const rows = useMemo(() => flattenToc(toc, expanded), [toc, expanded]);
   // t32u: while the entries of the reader's section cannot be told apart yet (fragment offsets still
   // being measured) no row is current: the section-level href would name the wrong chapter.
+  // In a part that is folded up, the row that stands for it is.
   const currentKey =
-    reading.currentKey && rows.some((r) => r.key === reading.currentKey) ? reading.currentKey : null;
+    reached && ([...ancestorsOf(reached), reached].findLast((key) => rows.some((r) => r.key === key)) ?? null);
   const focusKey =
     active && rows.some((r) => r.key === active) ? active : (currentKey ?? rows[0]?.key ?? null);
 
   const { long, drawn } = useTocRows(rows, scroller, treeRef, [currentKey, focusKey]);
 
-  // Centre the current row whenever the sidebar opens or the chapter changes. Before the view is
-  // measured for a long list, so that its first picture is already the right part of it.
+  // Before the view is measured for a long list, so that its first picture is already the right part.
   useLayoutEffect(() => {
-    if (!open || !currentKey) return;
-    treeRef.current
-      ?.querySelector<HTMLElement>('[aria-current="true"]')
-      ?.scrollIntoView?.({ block: 'center' });
-  }, [open, currentKey]);
+    if (openedAt) showCurrent(treeRef.current, 'center');
+  }, [toc, openedAt]);
+  // Afterwards the rows stay under the pointer; only a current one that is out of sight is fetched.
+  useLayoutEffect(() => {
+    showCurrent(treeRef.current, 'nearest');
+  }, [currentKey]);
 
   if (!toc.length) {
     return (
@@ -262,21 +269,15 @@ function Contents({
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const i = rows.findIndex((r) => r.key === focusKey);
     const row = rows[i];
-    if (!row) return;
+    if (!row || e.ctrlKey || e.altKey || e.metaKey) return;
+    const to = rowFor(e, i, rows.length);
+    if (to !== null) {
+      e.preventDefault();
+      if (rows[to]) focusRow(rows[to].key);
+      return;
+    }
     const isOpen = expanded.has(row.key);
     switch (e.key) {
-      case 'ArrowDown':
-        if (rows[i + 1]) focusRow(rows[i + 1].key);
-        break;
-      case 'ArrowUp':
-        if (rows[i - 1]) focusRow(rows[i - 1].key);
-        break;
-      case 'Home':
-        focusRow(rows[0].key);
-        break;
-      case 'End':
-        focusRow(rows[rows.length - 1].key);
-        break;
       case 'ArrowRight':
         if (row.hasChildren && !isOpen) toggle(row.key, true);
         else if (row.hasChildren && rows[i + 1]) focusRow(rows[i + 1].key);
@@ -296,85 +297,91 @@ function Contents({
   };
 
   return (
-    <div
-      ref={treeRef}
-      className={styles.tree}
-      role="tree"
-      aria-label="Table of contents"
-      onKeyDown={onKey}
-      data-long={long || undefined}
-      style={long ? { height: rows.length * ROW_STRIDE_PX } : undefined}
-    >
-      {drawn.map(({ row: r, index }) => {
-        const isOpen = expanded.has(r.key);
-        const isCur = r.key === currentKey;
-        // t29u: every visited chapter except the last-read one is muted; the % belongs to the last-read one only
-        const ck = chapterKeys.get(r.key);
-        const isRead = !isCur && !!ck && readKeys.has(ck);
-        const dead = leadsNowhere(r.key);
-        return (
-          <div
-            key={r.key}
-            data-key={r.key}
-            role="treeitem"
-            aria-level={r.level}
-            aria-posinset={r.position}
-            aria-setsize={r.siblings}
-            aria-expanded={r.hasChildren ? isOpen : undefined}
-            aria-current={isCur ? 'true' : undefined}
-            aria-selected={isCur}
-            aria-disabled={(dead && !r.hasChildren) || undefined}
-            tabIndex={r.key === focusKey ? 0 : -1}
-            className={styles.item}
-            data-current={isCur}
-            data-read={isRead}
-            style={{
-              paddingInlineStart: `calc(var(--space-2) + ${(r.level - 1) * 16}px)`,
-              ...(long && { top: index * ROW_STRIDE_PX }),
-            }}
-            onClick={() => {
-              setActive(r.key);
-              choose(r);
-            }}
-            onFocus={() => setActive(r.key)}
-          >
-            {r.hasChildren ? (
-              <span
-                className={styles.chevron}
-                aria-hidden="true"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  toggle(r.key, !isOpen);
-                }}
-              >
-                {isOpen ? (
-                  <ChevronDown size={16} strokeWidth={1.5} />
-                ) : (
-                  <ChevronRight size={16} strokeWidth={1.5} />
-                )}
+    <div ref={scroller} className={styles.scroller}>
+      <div
+        ref={treeRef}
+        className={styles.tree}
+        role="tree"
+        aria-label="Table of contents"
+        onKeyDown={onKey}
+        data-long={long || undefined}
+        style={long ? { height: rows.length * ROW_STRIDE_PX } : undefined}
+      >
+        {drawn.map(({ row: r, index }) => {
+          const isOpen = expanded.has(r.key);
+          const isCur = r.key === currentKey;
+          // t29u: every visited chapter except the last-read one is muted; the % belongs to the last-read one only
+          const ck = chapterKeys.get(r.key);
+          const isRead = !isCur && !!ck && readKeys.has(ck);
+          const dead = leadsNowhere(r.key);
+          return (
+            <div
+              key={r.key}
+              data-key={r.key}
+              role="treeitem"
+              aria-level={r.level}
+              aria-posinset={r.position}
+              aria-setsize={r.siblings}
+              aria-expanded={r.hasChildren ? isOpen : undefined}
+              aria-current={isCur ? 'true' : undefined}
+              aria-selected={isCur}
+              aria-disabled={(dead && !r.hasChildren) || undefined}
+              tabIndex={r.key === focusKey ? 0 : -1}
+              className={styles.item}
+              data-current={isCur}
+              data-read={isRead}
+              style={{
+                paddingInlineStart: `calc(var(--space-2) + ${(r.level - 1) * 16}px)`,
+                ...(long && { top: index * ROW_STRIDE_PX }),
+              }}
+              onClick={() => {
+                setActive(r.key);
+                choose(r);
+              }}
+              onFocus={() => setActive(r.key)}
+            >
+              {r.hasChildren ? (
+                <span
+                  className={styles.chevron}
+                  aria-hidden="true"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggle(r.key, !isOpen);
+                  }}
+                >
+                  {isOpen ? (
+                    <ChevronDown size={16} strokeWidth={1.5} />
+                  ) : (
+                    <ChevronRight size={16} strokeWidth={1.5} />
+                  )}
+                </span>
+              ) : (
+                <span className={styles.chevronGap} aria-hidden="true" />
+              )}
+              {isCur && <span className={styles.dot} aria-hidden="true" />}
+              <span className={styles.label} title={dead ? `${r.label}\nLeads nowhere in the text` : r.label}>
+                {r.label}
               </span>
-            ) : (
-              <span className={styles.chevronGap} aria-hidden="true" />
-            )}
-            {isCur && <span className={styles.dot} aria-hidden="true" />}
-            <span className={styles.label} title={dead ? `${r.label}\nLeads nowhere in the text` : r.label}>
-              {r.label}
-            </span>
-            {isCur && reading.currentKey === r.key && reading.percent !== null && (
-              <span className={styles.pct} title="Progress in this chapter">
-                {reading.percent}%
-              </span>
-            )}
-          </div>
-        );
-      })}
+              {isCur && reading.currentKey === r.key && reading.percent !== null && (
+                <span className={styles.pct} title="Progress in this chapter">
+                  {reading.percent}%
+                </span>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
+const bookmarksIn = (list: HTMLElement | null) => [
+  ...(list?.querySelectorAll<HTMLElement>('li > button:first-child') ?? []),
+];
+
 function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarProps) {
   const addKey = useShortcut('bookmark.toggle');
-  const list = useRef<HTMLUListElement>(null);
+  const list = useListPlace<HTMLUListElement>({ name: 'bookmarks', of: bookmarks.length ? 'some' : 'none' });
   // A deleted row takes the focus with it: it goes to the row that took its place, else the last
   // one, else the tab, so deleting several in a row needs no way back from the top of the page.
   const deleted = useRef<number | null>(null);
@@ -384,9 +391,9 @@ function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarPr
     deleted.current = null;
     const active = document.activeElement;
     if (active && active !== document.body) return; // focus is somewhere on purpose
-    const rows = list.current?.querySelectorAll<HTMLElement>('li > button:first-child');
-    (rows?.[Math.min(index, rows.length - 1)] ?? document.getElementById('toc-tab-bookmarks'))?.focus();
-  }, [bookmarks]);
+    const rows = bookmarksIn(list.current);
+    (rows[Math.min(index, rows.length - 1)] ?? document.getElementById('toc-tab-bookmarks'))?.focus();
+  }, [list, bookmarks]);
   const remove = (id: string, index: number, keyboard: boolean) => {
     if (keyboard) deleted.current = index;
     onBookmarkDelete(id);
@@ -400,7 +407,12 @@ function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarPr
     );
   }
   return (
-    <ul ref={list} className={styles.bmList} aria-label="Bookmarks">
+    <ul
+      ref={list}
+      className={`${styles.scroller} ${styles.bmList}`}
+      aria-label="Bookmarks"
+      onKeyDown={(e) => void moveInRows(e, bookmarksIn(list.current))}
+    >
       {bookmarks.map((b, i) => (
         <li key={b.id} className={styles.bmRow}>
           <button

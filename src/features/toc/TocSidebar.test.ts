@@ -276,3 +276,82 @@ it('goes into the notes with the keyboard: to the current one, else the first', 
   render({ tab: 'notes', notes: list(true), focusStamp: 2 });
   expect(document.activeElement!.textContent).toBe('Two');
 });
+
+/** What the list was asked to scroll to, in order. */
+function watchScrolling(run: (blocks: () => unknown[]) => void) {
+  const into = vi.fn();
+  Element.prototype.scrollIntoView = into;
+  try {
+    run(() => into.mock.calls.splice(0).map(([to]) => (to as ScrollIntoViewOptions).block));
+  } finally {
+    delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+  }
+}
+
+it('centres the current chapter when it opens, and after that only fetches one that is out of sight', () =>
+  watchScrolling((blocks) => {
+    render({ currentHref: 'a' });
+    expect(blocks()[0]).toBe('center');
+    render({ currentHref: 'b' });
+    expect(blocks()).toEqual(['nearest']);
+    render({ currentHref: 'a', open: false });
+    render({ currentHref: 'a' });
+    expect(blocks()[0]).toBe('center');
+  }));
+
+it('opened before the first chapter, the list does not jump when the reader chooses one', () =>
+  watchScrolling((blocks) => {
+    const at = { sectionIndex: -1, progress: 0 };
+    render({ position: at });
+    render({ currentHref: 'b' });
+    expect(blocks()).toEqual(['nearest']);
+    // Not known yet is another matter: the list is still to be opened at the chapter.
+    render({ open: false });
+    const reading = { currentKey: null, currentHref: null, currentChapterKey: null, percent: null, unsure: true };
+    render({ reading });
+    render({ currentHref: 'b' });
+    expect(blocks()[0]).toBe('center');
+  }));
+
+it('a part that is folded up stands for the chapter in it, and stays folded', () => {
+  const row = (label: string) => [...host.querySelectorAll<HTMLElement>('[role="treeitem"]')].find((e) => e.textContent!.startsWith(label))!;
+  render({ currentHref: 'a1x' });
+  expect(row('A1x').getAttribute('aria-current')).toBe('true');
+  act(() => row('A1').querySelector<HTMLElement>('span')!.click());
+  expect(host.querySelector('[aria-current="true"]')).toBe(row('A1'));
+  expect(row('A1').tabIndex).toBe(0);
+  act(() => row('A').querySelector<HTMLElement>('span')!.click());
+  expect(host.querySelector('[aria-current="true"]')).toBe(row('A'));
+  render({ currentHref: 'a1' });
+  expect(labels()).toEqual(['A', 'B']);
+});
+
+const marks = [1, 2, 3].map((n) => ({ id: `${n}`, label: `Ch ${n}`, excerpt: 'text', progress: n / 10, createdAt: new Date().toISOString() }));
+it('the arrows, Home and End go through the bookmarks and are used up there; with Alt they are not', () => {
+  render({ tab: 'bookmarks', bookmarks: marks });
+  const at = () => document.activeElement!.textContent!.slice(0, 4);
+  const send = (key: string, extra = {}) => {
+    const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...extra });
+    act(() => void document.activeElement!.dispatchEvent(e));
+    return e.defaultPrevented;
+  };
+  act(() => host.querySelector<HTMLElement>('li button')!.focus());
+  for (const [key, to] of [['ArrowDown', 'Ch 2'], ['End', 'Ch 3'], ['ArrowDown', 'Ch 3'], ['ArrowUp', 'Ch 2'], ['Home', 'Ch 1'], ['ArrowUp', 'Ch 1']] as const) {
+    expect(send(key)).toBe(true);
+    expect(at()).toBe(to);
+  }
+  expect(send('ArrowDown', { altKey: true })).toBe(false);
+  expect(at()).toBe('Ch 1');
+});
+
+it('the bookmarks are where they were left, after another tab and after the panel was closed', () => {
+  const list = () => host.querySelector<HTMLElement>('ul[aria-label="Bookmarks"]')!;
+  render({ tab: 'bookmarks', bookmarks: marks });
+  list().scrollTop = 120;
+  render({ tab: 'contents' });
+  render({ tab: 'bookmarks', bookmarks: marks });
+  expect(list().scrollTop).toBe(120);
+  render({ tab: 'bookmarks', bookmarks: marks, open: false });
+  render({ tab: 'bookmarks', bookmarks: marks });
+  expect(list().scrollTop).toBe(120);
+});

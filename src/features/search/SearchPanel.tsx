@@ -1,7 +1,9 @@
-import { memo, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { memo, useEffect, useRef, type KeyboardEvent } from 'react';
 import { ArrowDown, ArrowUp, PanelRight, Search, X } from 'lucide-react';
 import type { SearchHit } from '../../engine/search';
 import { Button } from '../../ui/Button';
+import { moveInRows } from '../../ui/listKeys';
+import { useLongList } from '../../ui/listPlaces';
 import { Segmented } from '../../ui/Segmented';
 import { bookPercent } from '../toc/bookPercent';
 import type { SearchGroup, SearchState } from './searchController';
@@ -59,23 +61,21 @@ export function SearchPanel({
   focusStamp = 0,
 }: SearchPanelProps) {
   const field = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLDivElement>(null);
   const { query, status, active, earlier: scoped } = state;
   const activeId = active?.id ?? null;
 
-  // Rows are added as the list is scrolled: a common word has a thousand of them.
   const { listedFrom, listedCount } = state;
-  const [rows, setRows] = useState({ query, listedFrom, max: PAGE_ROWS });
-  const max = Math.max(
-    rows.query === query && rows.listedFrom === listedFrom ? rows.max : PAGE_ROWS,
-    state.activeIndex < listedFrom + listedCount
-      ? state.activeIndex - listedFrom + PAGE_ROWS / 2
-      : 0,
-  );
+  const at = state.activeIndex - listedFrom;
+  const { list, max, more, onScroll } = useLongList({
+    name: 'search',
+    of: [scoped ? 'earlier' : 'book', listedFrom, query].join(),
+    step: PAGE_ROWS,
+    total: listedCount,
+    at: at < listedCount ? at : -1,
+    current: activeId,
+    currentRow: () => row(list.current, activeId),
+  });
   const groups = firstRows(state.groups, max);
-  const more = () => {
-    if (max < listedCount) setRows({ query, listedFrom, max: max + PAGE_ROWS });
-  };
   // Matches before and after the listed ones (a common word has more than the list holds).
   const earlier = listedFrom > 0;
   const later = listedFrom + listedCount < state.count;
@@ -89,9 +89,8 @@ export function SearchPanel({
   useEffect(() => {
     if (!asked.current) return;
     asked.current = false;
-    if (list.current) list.current.scrollTop = 0;
     list.current?.querySelector<HTMLElement>('[data-hit]')?.focus();
-  }, [listedFrom]);
+  }, [list, listedFrom]);
 
   useEffect(() => {
     if (!focusStamp) return;
@@ -99,36 +98,20 @@ export function SearchPanel({
     field.current?.select();
   }, [focusStamp]);
 
-  useEffect(() => {
-    if (activeId) row(list.current, activeId)?.scrollIntoView?.({ block: 'nearest' });
-  }, [activeId]);
-
-  const focusRow = (from: Element | null, to: 'next' | 'prev' | 'first' | 'last') => {
-    const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-hit]') ?? [])];
-    const i = rows.indexOf(from as HTMLElement);
-    const at = to === 'first' ? 0 : to === 'last' ? rows.length - 1 : to === 'next' ? i + 1 : i - 1;
-    if (at < 0) field.current?.focus();
-    else rows[Math.min(at, rows.length - 1)]?.focus();
-    if (at >= rows.length - 1) more();
-  };
-
   const onFieldKey = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return; // Enter and arrows belong to the input method
     if (e.key === 'Enter') onStep(e.shiftKey ? -1 : 1);
     else if (e.key === 'ArrowDown') {
-      const current = activeId && row(list.current, activeId);
-      if (current) current.focus();
-      else focusRow(null, 'first');
+      const first = list.current?.querySelector<HTMLElement>('[data-hit]');
+      (row(list.current, activeId) ?? first)?.focus();
     } else if (e.key === 'Escape' && onClose) onClose();
     else return;
     e.preventDefault();
     e.stopPropagation();
   };
   const onListKey = (e: KeyboardEvent) => {
-    const to = ({ ArrowDown: 'next', ArrowUp: 'prev', Home: 'first', End: 'last' } as const)[e.key];
-    if (!to) return;
-    e.preventDefault();
-    focusRow((e.target as Element).closest('[data-hit]'), to);
+    const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-hit]') ?? [])];
+    moveInRows(e, rows, { onLeaveUp: () => field.current?.focus(), onEnd: more });
   };
 
   const canStep = state.count > 0 && (status === 'searching' || status === 'done');
@@ -228,10 +211,7 @@ export function SearchPanel({
         ref={list}
         className={styles.list}
         onKeyDown={onListKey}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          if (el.scrollTop + el.clientHeight > el.scrollHeight - 800) more();
-        }}
+        onScroll={onScroll}
         aria-busy={status === 'searching'}
       >
         {status === 'idle' && (
@@ -239,7 +219,9 @@ export function SearchPanel({
             <p className={styles.emptyTitle}>Find a word or phrase</p>
             <p>{idleHint(state)}</p>
             {!state.earlier && (
-              <p className={styles.keys}>Enter or F3 goes to the next match, with Shift to the one before.</p>
+              <p className={styles.keys}>
+                Enter or F3 goes to the next match, with Shift to the one before.
+              </p>
             )}
           </div>
         )}
@@ -247,6 +229,16 @@ export function SearchPanel({
           <div className={styles.empty}>
             <p className={styles.emptyTitle}>{empty.title}</p>
             <p>{empty.hint}</p>
+            {scoped && onScopeChange && (
+              <Button
+                onClick={() => {
+                  onScopeChange('book');
+                  field.current?.focus(); // the button goes with the empty list
+                }}
+              >
+                Search the whole book
+              </Button>
+            )}
           </div>
         )}
         {earlier && (
@@ -293,7 +285,7 @@ export function SearchPanel({
   );
 }
 
-const row = (list: HTMLElement | null, id: string) =>
+const row = (list: HTMLElement | null, id: string | null) =>
   list?.querySelector<HTMLElement>(`[data-hit="${id}"]`);
 
 interface GroupProps {
