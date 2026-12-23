@@ -201,8 +201,22 @@ export function selectWithKeys(surface: HTMLElement, on: SelectKeysHooks): () =>
     if (best && onPage(best)) select(best);
   };
 
+  /** Ctrl+A selects the section, as it does after a click in it; in a page the browser does that. */
+  const selectAll = () => {
+    const at = on.start();
+    const section = at && on.sections().find((s) => s.index === at.sectionIndex);
+    if (!section) return;
+    on.onChange();
+    section.doc.defaultView!.focus();
+    section.doc.getSelection()?.selectAllChildren(section.doc.body);
+  };
+
   const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.metaKey) return;
+    if (eventChord(e) === 'Ctrl+A' && !on.taken('Ctrl+A') && !isForwardedEvent(e)) {
+      selectAll();
+      return e.preventDefault();
+    }
     const to = ARROWS[e.key];
     if (!to && e.key !== 'Escape') return;
     const done = () => {

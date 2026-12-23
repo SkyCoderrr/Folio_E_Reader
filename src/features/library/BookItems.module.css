@@ -1,7 +1,6 @@
 .item {
   border-radius: var(--radius-lg);
   cursor: default;
-  user-select: none;
   transition: background-color var(--dur-hover) ease;
 }
 .item[aria-selected='true'] {

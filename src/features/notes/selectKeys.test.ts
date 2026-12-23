@@ -82,6 +82,10 @@ describe('selecting with the keyboard', () => {
     expect(selected()).toEqual(['Alice']);
     expect(onChange).toHaveBeenCalledOnce();
   });
+  it('Ctrl+A selects the chapter, without a click in it first', () => {
+    expect(press('a', { code: 'KeyA', ctrlKey: true })).toBe(true);
+    expect(selected()).toEqual(['cut off aboveAlice was verytired of sitting']);
+  });
   it('goes from word to word and from line to line, also into the next section', () => {
     press('ArrowDown', { shiftKey: true });
     const steps: [string, string][] = [

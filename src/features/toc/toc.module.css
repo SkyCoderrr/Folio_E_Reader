@@ -129,7 +129,6 @@
   color: var(--text-1); /* t28u: never-visited chapters at full emphasis */
   line-height: var(--lh-body);
   cursor: default;
-  user-select: none;
 }
 /* A long list: only the rows near the view exist, each in its place, all of one height. */
 .tree[data-long] {

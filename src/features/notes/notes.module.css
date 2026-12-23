@@ -92,7 +92,6 @@
   background: var(--surface-float);
   color: var(--text-1);
   box-shadow: var(--popover-shadow);
-  user-select: none;
   animation: appear var(--dur-popover-in) var(--ease-out);
 }
 /* Above the passage, the names of the buttons go up too, away from its words. */
@@ -155,6 +154,7 @@
   color: var(--text-2);
   font-size: var(--fs-caption);
   line-height: var(--lh-caption);
+  user-select: text;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
