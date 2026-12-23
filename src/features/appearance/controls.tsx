@@ -1,6 +1,7 @@
 import { Fragment, type ReactNode } from 'react';
 import { Info } from 'lucide-react';
 import { ColorField, ResetDot, Segmented, Slider, Switch } from '../../ui/kit';
+import { Tooltip } from '../../ui/Tooltip';
 import { useSettings } from '../../state/settingsStore';
 import { contrast, parseHex } from '../../engine/style/color';
 import { FontPicker } from './FontPicker';
@@ -74,15 +75,17 @@ export function TextSize({ bare }: { bare?: boolean }) {
   const modified = useOverridden(path);
   const set = (v: number) => setStyle(path, Math.min(max, Math.max(min, v)));
   const step = (by: number, label: string, className?: string) => (
-    <button
-      type="button"
-      className={`${styles.sizeStep} ${className ?? ''}`}
-      aria-label={label}
-      aria-disabled={value + by < min || value + by > max}
-      onClick={() => set(value + by)}
-    >
-      A
-    </button>
+    <Tooltip label={label}>
+      <button
+        type="button"
+        className={`${styles.sizeStep} ${className ?? ''}`}
+        aria-label={label}
+        aria-disabled={value + by < min || value + by > max}
+        onClick={() => set(value + by)}
+      >
+        A
+      </button>
+    </Tooltip>
   );
   return (
     <Slider

@@ -180,6 +180,20 @@ it('defaults to one page and toggles twice with the locator and source preserved
   expect(order(vi.mocked(createRenderer), 1)).toBeLessThan(order(mocks.mount, 1));
   expect(order(mocks.mount, 1)).toBeLessThan(order(mocks.scroller, 1));
 });
+it.each([
+  ['KeyD', { flow: 'scroll', pagesPerView: 1 }],
+  ['KeyM', { flow: 'scroll', pagesPerView: 1 }],
+])('%s pressed again while the pages are being made leads back to where it started', async (code, start) => {
+  await open();
+  let mounted!: () => void;
+  mocks.mount.mockImplementationOnce(() => new Promise((resolve) => (mounted = resolve)));
+  await key(code);
+  expect(createRenderer).toHaveBeenCalledTimes(2);
+  await key(code);
+  await act(async () => mounted());
+  expect(createRenderer).toHaveBeenLastCalledWith(start, expect.any(Object));
+  expect(useSettings.getState().settings.reader).toMatchObject(start);
+});
 it('keeps the number of pages across reader openings', async () => {
   await open();
   expect(createRenderer).toHaveBeenLastCalledWith(
@@ -193,21 +207,6 @@ it('keeps the number of pages across reader openings', async () => {
     { flow: 'scroll', pagesPerView: 2 },
     expect.any(Object),
   );
-});
-it('ignores a second toggle while the replacement renderer is mounting', async () => {
-  await open();
-  let mounted!: () => void;
-  mocks.mount.mockImplementationOnce(
-    () =>
-      new Promise<void>((resolve) => {
-        mounted = resolve;
-      }),
-  );
-  await key('KeyD');
-  await key('KeyD');
-  expect(createRenderer).toHaveBeenCalledTimes(2);
-  await act(async () => mounted());
-  expect(useSettings.getState().settings.reader.pagesPerView).toBe(2);
 });
 
 it('previews store appearance changes without remounting and resets to the active preset', async () => {
@@ -693,6 +692,42 @@ it('one transition queue: a layout swap waits for a running TXT re-split, then r
   expect(mocks.mount).toHaveBeenCalledTimes(2);
   expect(vi.mocked(createRenderer).mock.calls.map(([layout]) => layout.pagesPerView)).toEqual([1, 2]);
   expect(mocks.destroy).toHaveBeenCalledTimes(1);
+});
+
+/** A TXT in the reader, cut anew: `sections` are the starts of its chapters from the second time on. */
+const recutTxt = async (starts: number[]) => {
+  const original = mocks.invoke.getMockImplementation()!;
+  const { sections: [first] } = txtExample.result;
+  const cut = (at: number[]) => ({ ...txtExample.result, totalChars: 9000, sections: at.map((startChar, index) =>
+    ({ ...first, index, title: `Chapter ${startChar}`, startChar, chars: (at[index + 1] ?? 9000) - startChar })) });
+  let prepared = 0;
+  mocks.invoke.mockImplementation(async (command: string, args: never) =>
+    command === 'txt_prepare' ? cut(prepared++ ? starts : [0, 4000]) : original(command, args));
+  mocks.current = { ...mocks.current, sectionIndex: 0, charOffset: 100, globalCharOffset: 100 };
+  await act(async () => root.render(createElement(ReaderView, {
+    book: { ...openExample.result.book, format: 'txt' } as BookRecord, onBack: back, onQuit: quit, saveRef,
+  })));
+};
+it('a chapter that was still loading when a TXT was cut anew is gone to on the new pages', async () => {
+  await recutTxt([0, 1000, 4000]);
+  mocks.goTo.mockImplementationOnce(() => new Promise(() => undefined));
+  await key('KeyT');
+  await act(async () => container.querySelectorAll<HTMLElement>('[role="treeitem"]')[1]!.click());
+  expect(mocks.goTo).toHaveBeenLastCalledWith({ href: 's1.html' });
+  await act(async () => useSettings.getState().patch({ txt: { headingMaxChars: 20 } }));
+  expect(mocks.mount).toHaveBeenCalledTimes(2);
+  expect(mocks.goTo).toHaveBeenCalledTimes(2);
+  expect(mocks.goTo).toHaveBeenLastCalledWith(expect.objectContaining({ globalCharOffset: 4000 }));
+});
+it('Ctrl+Home while the pages of another layout are being made goes there once they are up', async () => {
+  await open();
+  let up!: () => void;
+  mocks.mount.mockImplementationOnce(() => new Promise<void>((resolve) => (up = resolve)));
+  await key('KeyD');
+  await key('Home', { ctrlKey: true });
+  expect(mocks.edge).not.toHaveBeenCalled();
+  await act(async () => up());
+  expect(mocks.edge).toHaveBeenCalledExactlyOnceWith(0, 'start');
 });
 
 it('shows the fatal panel when a layout remount fails after teardown', async () => {

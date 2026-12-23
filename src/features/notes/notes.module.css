@@ -94,11 +94,6 @@
   box-shadow: var(--popover-shadow);
   animation: appear var(--dur-popover-in) var(--ease-out);
 }
-/* Above the passage, the names of the buttons go up too, away from its words. */
-.strip[data-side='above'] [role='tooltip'] {
-  top: auto;
-  bottom: calc(100% + var(--space-2));
-}
 @keyframes appear {
   from {
     opacity: 0;

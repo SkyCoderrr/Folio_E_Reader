@@ -383,7 +383,8 @@ it('the way back names its chapter', async () => {
   await relocate({ sectionIndex: 0, charOffset: 12, progress: 0.12 });
   await followLink({ sectionIndex: 1, charOffset: 9000, progress: 0.9 });
   const pill = container.querySelector('[aria-label="Return to where you were"] button')!;
-  expect(pill.getAttribute('title')).toContain('First chapter (Alt+');
+  await act(async () => void pill.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
+  await vi.waitFor(() => expect(document.querySelector('[role="tooltip"]')?.textContent).toMatch(/^First chapter\s*Alt\+/));
 });
 it('the end panel stays away when the reader goes back before it is up', async () => {
   let now = 0;

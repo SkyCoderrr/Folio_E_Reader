@@ -71,9 +71,14 @@ type Theme = [background: string, text: string, accent: string];
 
 function shortfalls(theme: Theme): string[] {
   const t = themeTokens(...theme)!;
+  const seen = new Map<string, Rgb>();
+  const colour = (layers: string) => {
+    if (!seen.has(layers)) seen.set(layers, composite(t, layers));
+    return seen.get(layers)!;
+  };
   return PAIRS.flatMap(([fg, min, on]) =>
     on.flatMap((layers) => {
-      const got = contrast(composite(t, fg), composite(t, layers));
+      const got = contrast(colour(fg), colour(layers));
       return got >= min ? [] : [`${theme.join(' ')}: ${fg} on ${layers} ${got.toFixed(2)} < ${min}`];
     }),
   );

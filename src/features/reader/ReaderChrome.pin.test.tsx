@@ -15,7 +15,8 @@ it('RS-01.3: pinning shows, un-pinning hides at once (no linger) and edge reveal
   document.body.append(container);
   const root = createRoot(container);
   const chrome = () => container.querySelector('[data-visible]') as HTMLElement;
-  const render = (pinned: boolean) => root.render(<ReaderChrome pinned={pinned}><div>Book</div></ReaderChrome>);
+  const render = (pinned: boolean, menuOpen = false) =>
+    root.render(<ReaderChrome pinned={pinned} menuOpen={menuOpen} autoHideDelayMs={0}><div>Book</div></ReaderChrome>);
   await act(async () => render(false));
   await act(async () => render(true));
   expect(chrome().dataset.visible).toBe('true');
@@ -23,6 +24,15 @@ it('RS-01.3: pinning shows, un-pinning hides at once (no linger) and edge reveal
   expect(chrome().dataset.visible).toBe('false');
   await act(async () => window.dispatchEvent(new PointerEvent('pointermove', { clientY: 5 })));
   expect(chrome().dataset.visible).toBe('true');
+  await act(async () => document.documentElement.dispatchEvent(new PointerEvent('pointerleave')));
+  // H changes what happens afterwards: an open panel holds the bars with or without the pin.
+  await act(async () => render(false, true));
+  await act(async () => render(true, true));
+  await act(async () => render(false, true));
+  expect(chrome().dataset.visible).toBe('true');
+  await act(async () => render(false));
+  await act(async () => new Promise((r) => setTimeout(r, 5)));
+  expect(chrome().dataset.visible).toBe('false');
   root.unmount();
 });
 

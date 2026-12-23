@@ -68,8 +68,8 @@ import { watchFrames } from './frameWatch';
 import { watchPointer } from './idleCursor';
 import { closedHistories, type JumpHistoryView } from './jumpHistory';
 import { Navigator, readsOn } from './navigator';
-import { placeOnNewPages } from './newPages';
-import { CLOSED, ReaderPanels, type PanelsState } from './panels';
+import { placeOnNewPages, targetOnNewPages } from './newPages';
+import { CLOSED, keepsBars, ReaderPanels, type PanelsState } from './panels';
 import { openFailureCopy } from './openFailure';
 import { chapterAt, locatorAt, positionAt, progressOf } from './places';
 import { ReaderNotes } from './readerNotes';
@@ -648,6 +648,7 @@ export class ReaderSession {
     this.#visibility();
     this.#scheduleMarks();
     this.panels.textReady();
+    this.#navigator.mounted();
     // Settings that changed while mounting are applied by the queued transitions they scheduled.
   }
 
@@ -726,6 +727,8 @@ export class ReaderSession {
       this.#late = null;
     }
     this.#teardownRenderer();
+    const old = { source: this.#source!, manifest: this.#manifest! };
+    this.#navigator.carryOver((target) => targetOnNewPages(target, old, manifest));
     this.#useSource(txtSource(manifest, { title: this.book.title }), manifest);
     this.#setBookmarks(rows ?? [...this.#state.bookmarks]);
     await this.#mount(at);
@@ -972,7 +975,7 @@ export class ReaderSession {
   closeEnd = (): void => this.#set({ end: null });
   readAgain = (): void => {
     this.closeEnd();
-    this.#navigator.toEdge(0, 'start');
+    this.#navigator.toEdge('start');
   };
 
   // ───────────── bookmarks (N8: the locator the footer shows) ─────────────
@@ -1124,9 +1127,8 @@ export class ReaderSession {
     const { settings, patch } = useSettings.getState();
     patch({ chrome: { pinned: !settings.chrome.pinned } });
   }
-  /** The bars lie over the text for as long as it is read (ReaderView keeps them up for both panels). */
-  #barsStay = (): boolean =>
-    useSettings.getState().settings.chrome.pinned || this.#state.sidebar.open || this.#state.appearance.open;
+  /** The bars lie over the text for as long as it is read. */
+  #barsStay = (): boolean => useSettings.getState().settings.chrome.pinned || keepsBars(this.#state);
 
   // ───────────── layout, font, window ─────────────
 
@@ -1223,10 +1225,21 @@ export class ReaderSession {
         overlays.makeWay();
         if (phase === 'down') this.stepHistory(action === 'history.back' ? 'back' : 'forward');
         return true;
+      case 'chapter.start':
+      case 'chapter.end':
+      case 'book.start':
+      case 'book.end':
+        if (phase === 'down') {
+          this.#auto?.pause();
+          const edge = action.endsWith('start') ? 'start' : 'end';
+          if (action.startsWith('chapter')) this.#navigator.toChapterEdge(edge);
+          else this.#navigator.toEdge(edge);
+        }
+        return true;
       case 'position.goto':
         if (phase === 'down') this.panels.onceReady(() => this.panels.setGoto(!this.#state.goto));
         return true;
-      // Chrome actions (also while opening and with a panel open).
+      // Chrome actions and settings (also while the pages are being made, and with a panel open).
       case 'bookmark.toggle': // the text goes on: marking a place in passing never pauses auto-scroll
         if (phase === 'down') this.toggleBookmark();
         return true;
@@ -1247,6 +1260,12 @@ export class ReaderSession {
         return true;
       case 'chrome.toggle':
         if (phase === 'down') this.#togglePinned();
+        return true;
+      case 'layout.toggleFlow':
+        if (phase === 'down') this.#toggleFlow();
+        return true;
+      case 'layout.togglePages':
+        if (phase === 'down') this.setPages(layoutOf(useSettings.getState().settings).pagesPerView === 1 ? 2 : 1);
         return true;
       case 'font.increase':
       case 'font.decrease':
@@ -1298,22 +1317,6 @@ export class ReaderSession {
         break;
       case 'annotation.note':
         void this.notes.write();
-        break;
-      case 'layout.toggleFlow':
-        this.#toggleFlow();
-        break;
-      case 'layout.togglePages':
-        this.setPages(this.#layout.pagesPerView === 1 ? 2 : 1);
-        break;
-      case 'chapter.start':
-      case 'chapter.end':
-        this.#navigator.toChapterEdge(action === 'chapter.start' ? 'start' : 'end');
-        break;
-      case 'book.start':
-        this.#navigator.toEdge(0, 'start');
-        break;
-      case 'book.end':
-        this.#navigator.toEdge(renderer.sectionCount - 1, 'end');
         break;
       default:
         return false;

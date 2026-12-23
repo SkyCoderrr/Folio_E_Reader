@@ -75,11 +75,6 @@
 .toolbar button:focus-visible {
   outline-offset: calc(var(--focus-ring) * -1);
 }
-/* The bar sits at the bottom edge: its tooltips open upwards. */
-.toolbar [role='tooltip'] {
-  top: auto;
-  bottom: calc(100% + var(--space-3));
-}
 .percent {
   display: inline-block;
   min-width: 48px;

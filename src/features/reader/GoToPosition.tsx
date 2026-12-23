@@ -22,7 +22,7 @@ export function GoToPosition({ progress, open, onOpenChange, places, onGo, onLea
       label="Go to"
       open={open}
       onOpenChange={onOpenChange}
-      tooltip={{ label: 'Go to a chapter or position', shortcut, align: 'end', above: true }}
+      tooltip={{ label: 'Go to a chapter or position', shortcut }}
       trigger={
         <button
           type="button"

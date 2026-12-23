@@ -47,6 +47,7 @@ export function useGiveBack(open: boolean, screen: RefObject<HTMLElement | null>
   }, [open]);
   // After the change of the page: until then the other screen is inert.
   useEffect(() => {
-    if (open) return () => giveBack(from.current, (el) => !!screen.current?.contains(el));
+    const own = screen.current;
+    if (open) return () => giveBack(from.current, (el) => !!own?.contains(el));
   }, [open, screen]);
 }

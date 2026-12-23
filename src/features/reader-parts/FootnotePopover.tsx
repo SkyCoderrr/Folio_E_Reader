@@ -3,6 +3,7 @@ import { Popover } from '@base-ui/react/popover';
 import { X } from 'lucide-react';
 import { useOverlay } from '../../state/overlayStore';
 import { Button } from '../../ui/Button';
+import { Tooltip } from '../../ui/Tooltip';
 import type { Footnote } from './footnotes';
 import { NoteContent } from './NoteContent';
 import { noteFontSize } from './noteType';
@@ -120,15 +121,16 @@ export function FootnotePopover({
               <>
                 <div className={styles.noteHead}>
                   <span id={title}>{note.marker ? `Note ${note.marker}` : 'Note'}</span>
-                  <button
-                    type="button"
-                    className={styles.noteClose}
-                    aria-label="Close note"
-                    title="Close (Esc)"
-                    onClick={onClose}
-                  >
-                    <X size={16} strokeWidth={1.5} aria-hidden />
-                  </button>
+                  <Tooltip label="Close" shortcut="Esc">
+                    <button
+                      type="button"
+                      className={styles.noteClose}
+                      aria-label="Close note"
+                      onClick={onClose}
+                    >
+                      <X size={16} strokeWidth={1.5} aria-hidden />
+                    </button>
+                  </Tooltip>
                 </div>
                 <div
                   ref={body}

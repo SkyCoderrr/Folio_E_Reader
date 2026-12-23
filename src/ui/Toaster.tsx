@@ -15,6 +15,7 @@ export function Toaster() {
   }, []);
   return (
     <div
+      data-over-text="" // in a book the wheel goes on moving the text under a message
       onMouseDown={(e) => {
         if ((e.target as Element).closest('button')) e.preventDefault();
       }}

@@ -6,12 +6,13 @@ import openExample from '../../../contract/examples/book_open.json';
 import type { BookRecord } from '@contract/types';
 import { useSettings } from '../../state/settingsStore';
 import type { Settings } from '@contract/types';
+import type { SurfacePress } from '../../engine/input/pressArbiter';
 import { here, openSettings } from '../../state/navigation';
 import { overlays } from '../../state/overlayStore';
 import { noteEditor } from '../notes/noteEditor';
 import { noteRow } from '../notes/testRows';
 import { mocks } from './readerViewMocks';
-import { container, saveRef, back, disk, open, key, emit, button, sidebar, controlledFrames, relocate, mark, bookWithText, field, inField, tabNow, loadSection, popup, surface, holding } from './readerViewHarness';
+import { container, saveRef, back, disk, open, key, emit, button, sidebar, controlledFrames, relocate, withBookmarks, mark, bookWithText, field, inField, tabNow, loadSection, popup, surface, holding } from './readerViewHarness';
 
 vi.mock('../../engine/book/epubSource', async () => (await import('./readerViewMocks')).epubSourceModule());
 vi.mock('../../engine/renderers/createRenderer', async (original) => (await import('./readerViewMocks')).createRendererModule(original));
@@ -275,24 +276,34 @@ it('while a popover is open the keys of the other parts take its place, and the 
   }
 });
 
-it('the wheel over a bar that lies on the text moves the book, and closes what was opened at a place', async () => {
+it('the wheel over whatever floats on the text moves the book, and closes what was opened at a place', async () => {
+  withBookmarks([mark('1', 50)]);
+  mocks.rect.mockReturnValue({ left: 260, right: 270, top: 200, bottom: 224, marginLeft: 100 });
   await open();
+  await relocate({}, 'mount');
+  await act(async () => noteEditor.open({ row: noteRow('1', { bookId: openExample.result.book.id }) }));
+  const bookmark = await vi.waitFor(() => container.querySelector('[data-bookmark-marks] button')!);
+  const card = container.querySelector('[data-note-card]')!;
+  const field = card.querySelector('textarea')!;
   const wheel = (target: Element, init: WheelEventInit = {}) =>
     act(async () => void target.dispatchEvent(new WheelEvent('wheel', { deltaY: 90, bubbles: true, cancelable: true, ...init })));
-  const bar = container.appendChild(document.createElement('div'));
-  bar.dataset.overText = '';
-  bar.innerHTML = '<button>One</button><p style="overflow-y: auto">long</p>';
-  const close = vi.fn();
-  await act(async () => overlays.open({ id: 'x', kind: 'popover', close }));
-  await wheel(bar.querySelector('button')!);
-  expect(mocks.wheel).toHaveBeenCalledOnce();
-  expect(close).toHaveBeenCalledWith('move');
+  for (const target of [bookmark, card, card.querySelector('button')!, field]) {
+    const close = vi.fn();
+    mocks.wheel.mockClear();
+    await act(async () => overlays.open({ id: 'x', kind: 'popover', close }));
+    await wheel(target);
+    expect(mocks.wheel).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledWith('move');
+  }
   // What scrolls itself keeps the wheel, and Ctrl makes the text larger.
-  Object.defineProperty(bar.querySelector('p')!, 'scrollHeight', { value: 500 });
-  await wheel(bar.querySelector('p')!);
-  await wheel(bar, { ctrlKey: true });
+  mocks.wheel.mockClear();
+  Object.defineProperty(field, 'scrollHeight', { value: 500 });
+  field.style.overflowY = 'auto';
+  await wheel(field);
+  await wheel(card, { ctrlKey: true });
   await wheel(sidebar());
-  expect(mocks.wheel).toHaveBeenCalledOnce();
+  expect(mocks.wheel).not.toHaveBeenCalled();
+  await act(async () => noteEditor.discard());
 });
 
 it('G0: a pointer click on a chrome button or a TOC entry gives the text the keyboard; keyboard activation keeps focus', async () => {
@@ -540,6 +551,26 @@ it('a kept passage that lies open over the text makes way for the sidebar and Ap
   } finally {
     rects.mockRestore();
   }
+});
+
+it("a finger's tap that closes the bar lets go of the selected text as well; a long press, which never ends in a click, keeps it", async () => {
+  bookWithText();
+  await open();
+  const doc = await loadSection('<p>some text</p>');
+  const { ReaderChrome } = await import('./ReaderChrome');
+  const used = (init: Partial<SurfacePress>): SurfacePress => {
+    doc.getSelection()!.selectAllChildren(doc.querySelector('p')!);
+    const press: SurfacePress = { button: 0, shiftKey: false, touch: true, x: 0, y: 0, consumed: 'click', ...init };
+    vi.mocked(ReaderChrome).mock.calls.at(-1)![0].onPressUsed!(press);
+    return press;
+  };
+  const selected = () => doc.getSelection()!.toString();
+  const tap = used({});
+  expect(selected()).toBe('some text');
+  await act(async () => tap.clicked!());
+  expect(selected()).toBe('');
+  await act(async () => void used({ touch: false }));
+  expect(selected()).toBe('');
 });
 
 it('what the bar leaves out in a narrow window is in the More menu', async () => {

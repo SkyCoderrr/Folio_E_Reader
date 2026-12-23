@@ -9,17 +9,20 @@ export function ColorDots({
   value,
   onPick,
   tabStop = true,
+  above,
 }: {
   label: string;
   value: AnnotationColor | null;
   onPick(color: AnnotationColor): void;
   /** Without it the owner moves the focus along the dots itself. */
   tabStop?: boolean;
+  /** The names over the dots. */
+  above?: boolean;
 }) {
   return (
     <span className={styles.dots} role="group" aria-label={label}>
       {ANNOTATION_COLORS.map((color) => (
-        <Tooltip key={color} label={COLOR_NAMES[color]}>
+        <Tooltip key={color} label={COLOR_NAMES[color]} above={above}>
           <button
             type="button"
             className={styles.dotButton}

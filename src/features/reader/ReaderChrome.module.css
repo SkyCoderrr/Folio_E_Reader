@@ -105,6 +105,11 @@
   transition: opacity var(--dur-chrome-show) ease;
 }
 
+/* Only a name for what is in it: every part has its own place over the text. */
+.overText {
+  display: contents;
+}
+
 /* The bookmark marks lie over the reading surface and move aside with it. */
 .marks {
   position: absolute;
@@ -112,8 +117,15 @@
   overflow: clip;
   pointer-events: none;
 }
+/* Beside its line, but never where the bars come up: the pointer that goes to a mark there brings
+   the bar over it, and the click is lost. */
 .marks > * {
   position: absolute;
+  top: clamp(
+    var(--titlebar-h) + var(--space-1),
+    var(--line),
+    100% - var(--reader-footer-h) - var(--space-5)
+  );
   pointer-events: auto;
 }
 

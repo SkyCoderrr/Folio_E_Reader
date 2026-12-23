@@ -53,7 +53,8 @@ export function ImageViewer({ image: current, onClose }: ImageViewerProps) {
   const popup = useRef<HTMLDivElement>(null);
   const open = current !== null;
   const image = useLast(current);
-  useOverlay(useId(), 'modal', open, undefined, { holds: (el) => !!popup.current?.contains(el) });
+  // What is opened from the title bar takes its place.
+  useOverlay(useId(), 'modal', open, onClose, { holds: (el) => !!popup.current?.contains(el) });
   return (
     <Dialog.Root
       open={open}
@@ -303,7 +304,7 @@ function Viewer({
           )}
         </IconButton>
         <span className={styles.divider} aria-hidden />
-        <IconButton label="Close" shortcut="Esc" align="end" onClick={onClose}>
+        <IconButton label="Close" shortcut="Esc" onClick={onClose}>
           <X size={20} strokeWidth={1.5} aria-hidden />
         </IconButton>
       </div>

@@ -81,7 +81,6 @@ export function LibraryToolbar({
             <IconButton
               label="List"
               action="library.viewList"
-              align="end"
               aria-pressed={view === 'list'}
               onClick={() => onViewChange('list')}
             >

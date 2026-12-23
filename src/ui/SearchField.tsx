@@ -1,6 +1,7 @@
 import type { InputHTMLAttributes, RefObject } from 'react';
 import { Search, X } from 'lucide-react';
 import styles from './SearchField.module.css';
+import { Tooltip } from './Tooltip';
 
 interface Props extends Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value' | 'type'> {
   ref: RefObject<HTMLInputElement | null>;
@@ -32,18 +33,19 @@ export function SearchField({ ref, label, value, onChange, hint, className, ...i
         {...input}
       />
       {value ? (
-        <button
-          type="button"
-          className={styles.clear}
-          aria-label="Clear search"
-          title="Clear"
-          onClick={() => {
-            onChange('');
-            ref.current?.focus();
-          }}
-        >
-          <X size={16} strokeWidth={1.5} aria-hidden />
-        </button>
+        <Tooltip label="Clear">
+          <button
+            type="button"
+            className={styles.clear}
+            aria-label="Clear search"
+            onClick={() => {
+              onChange('');
+              ref.current?.focus();
+            }}
+          >
+            <X size={16} strokeWidth={1.5} aria-hidden />
+          </button>
+        </Tooltip>
       ) : hint ? (
         <span className={styles.hint}>{hint}</span>
       ) : null}

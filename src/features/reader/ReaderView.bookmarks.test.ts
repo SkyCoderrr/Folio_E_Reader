@@ -131,8 +131,9 @@ it('coalesces bookmark positions on scroll/relocate and removes a margin mark wi
   await frame();
   const mark = container.querySelector('button[aria-label="Remove bookmark"]') as HTMLElement;
   expect(mark).not.toBeNull();
-  expect(mark.parentElement?.style.left).toBe('82px');
-  expect(mark.parentElement?.style.top).toBe('200px');
+  const place = mark.closest<HTMLElement>('[data-bookmark-marks] > *')!.style;
+  expect(place.left).toBe('82px');
+  expect(place.getPropertyValue('--line')).toBe('200px');
   mocks.rect.mockClear();
   await act(async () => {
     const host = container.querySelector('.reader-mount')!;

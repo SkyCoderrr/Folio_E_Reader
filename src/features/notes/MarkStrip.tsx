@@ -98,6 +98,7 @@ export function MarkStrip({
     buttons[(to + buttons.length) % buttons.length]!.focus();
   };
   const note = row?.note;
+  const above = spot?.side === 'above'; // over a passage the names go up too, away from its words
   return (
     <div
       ref={ref}
@@ -105,28 +106,28 @@ export function MarkStrip({
       role="toolbar"
       aria-label={row ? 'Highlight' : 'Selected text'}
       data-tab-first=""
-      data-over-text=""
-      data-side={spot?.side}
       style={spot ? { left: spot.left, top: spot.top } : { left: 0, top: 0, visibility: 'hidden' }}
       onKeyDown={onKeyDown}
       // The text keeps the focus, and with it the look of selected text.
       onMouseDown={(e) => e.preventDefault()}
     >
       <div className={styles.stripBar}>
-        <ColorDots label="Highlight colour" value={row?.color ?? null} onPick={onPick} />
+        <ColorDots label="Highlight colour" value={row?.color ?? null} onPick={onPick} above={above} />
         <span className={styles.divider} />
         <IconButton
+          above={above}
           label={note ? 'Edit note' : 'Add note'}
           action="annotation.note"
           onClick={onNote}
         >
           <NotebookPen size={18} strokeWidth={1.5} aria-hidden />
         </IconButton>
-        <IconButton label="Copy" shortcut={row ? undefined : 'Ctrl+C'} onClick={onCopy}>
+        <IconButton above={above} label="Copy" shortcut={row ? undefined : 'Ctrl+C'} onClick={onCopy}>
           <Copy size={18} strokeWidth={1.5} aria-hidden />
         </IconButton>
         {row && (
           <IconButton
+            above={above}
             label={note ? 'Remove highlight and note' : 'Remove highlight'}
             onClick={onRemove}
           >
@@ -134,6 +135,7 @@ export function MarkStrip({
           </IconButton>
         )}
         <IconButton
+          above={above}
           label="More"
           aria-haspopup="menu"
           onClick={(e) => {

@@ -189,12 +189,12 @@ export function NotesScreen({
                 </span>
                 {count > 0 && (
                   <Menu
+                    tooltip={{ label: 'Export and copy' }}
                     trigger={
                       <button
                         type="button"
                         className={list.icon}
                         aria-label="Export and copy"
-                        title="Export and copy"
                       >
                         <Ellipsis size={16} strokeWidth={1.5} aria-hidden />
                       </button>

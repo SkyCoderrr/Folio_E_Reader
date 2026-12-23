@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, sep } from 'node:path';
+import ts from 'typescript';
 
 const SRC = join(process.cwd(), 'src');
 
@@ -89,4 +90,20 @@ it('a double click or Ctrl+A marks nothing of the interface: what may be copied 
     .filter((f) => /user-select:\s*none/.test(readFileSync(f, 'utf8')))
     .map((f) => relative(SRC, f).split(sep).join('/'));
   expect(again).toEqual([]);
+});
+
+it('no control has the native tooltip of the browser: it ignores the theme and the keyboard (ui/Tooltip)', () => {
+  const bad: string[] = [];
+  for (const file of walk(SRC).filter((f) => f.endsWith('.tsx') && !f.endsWith('.test.tsx'))) {
+    const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+    const visit = (node: ts.Node): void => {
+      if ((ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) && /^(a|button|input|label|select|summary|textarea)$/.test(node.tagName.getText()))
+        for (const a of node.attributes.properties)
+          if (ts.isJsxAttribute(a) && a.name.getText() === 'title')
+            bad.push(`${relative(SRC, file)}:${source.getLineAndCharacterOfPosition(a.getStart()).line + 1}`);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  expect(bad).toEqual([]);
 });

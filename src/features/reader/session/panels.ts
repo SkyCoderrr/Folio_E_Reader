@@ -31,6 +31,9 @@ export const CLOSED: PanelsState = {
   goto: false,
 };
 
+/** The bars stay for as long as one of these is open: they lie over the text while it is read. */
+export const keepsBars = ({ sidebar, appearance }: PanelsState): boolean => sidebar.open || appearance.open;
+
 export interface PanelsHooks {
   state(): PanelsState;
   set(patch: Partial<PanelsState>): void;
@@ -102,7 +105,7 @@ export class ReaderPanels {
   }
 
   /** The one place where the sidebar changes: what is remembered, borrowed and marked goes with it. */
-  #setSidebar(patch: Partial<PanelsState['sidebar']>): void {
+  #setSidebar(patch: Partial<PanelsState['sidebar']>, byItself = false): void {
     const { search } = this.#hooks;
     const before = this.#hooks.state().sidebar;
     const sidebar = { ...before, ...patch };
@@ -111,7 +114,7 @@ export class ReaderPanels {
     else if (before.open && !searched && !this.#floats(before.tab)) this.#under = before.tab;
     this.#hooks.set({ sidebar });
     if (sidebar.open)
-      overlays.open({
+      overlays[byItself ? 'restore' : 'open']({
         id: SIDEBAR,
         kind: 'panel',
         kept: () => !this.#floats(),
@@ -132,7 +135,7 @@ export class ReaderPanels {
   restore(): void {
     if (this.#hooks.state().sidebar.open || !useSettings.getState().settings.ui.tocOpen || this.#floats('contents')) return;
     const { tab } = this.#hooks.state().sidebar;
-    this.#setSidebar({ open: true, animate: false, tab: tab === 'search' ? 'contents' : tab });
+    this.#setSidebar({ open: true, animate: false, tab: tab === 'search' ? 'contents' : tab }, true);
   }
   /**
    * The window has another size. A sidebar that loses its own room folds away, unless the reader is

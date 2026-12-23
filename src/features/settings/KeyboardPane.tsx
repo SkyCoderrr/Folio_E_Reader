@@ -5,6 +5,7 @@ import { isAppError } from '../../ipc/commands';
 import { errorCopy } from '../../ipc/errorCopy';
 import { useOverlay } from '../../state/overlayStore';
 import { Button, ResetDot, Switch } from '../../ui/kit';
+import { Tooltip } from '../../ui/Tooltip';
 import {
   MAX_CHORDS_PER_ACTION,
   actionUsing,
@@ -65,14 +66,16 @@ function Chip({ chord, onRemove, label }: { chord: string; onRemove?: () => void
     <span className={styles.chip}>
       {formatChord(chord)}
       {onRemove ? (
-        <button
-          type="button"
-          className={styles.chipX}
-          aria-label={`Remove ${formatChord(chord)} from ${label}`}
-          onClick={onRemove}
-        >
-          <X size={12} strokeWidth={1.5} aria-hidden />
-        </button>
+        <Tooltip label={`Remove ${formatChord(chord)}`}>
+          <button
+            type="button"
+            className={styles.chipX}
+            aria-label={`Remove ${formatChord(chord)} from ${label}`}
+            onClick={onRemove}
+          >
+            <X size={12} strokeWidth={1.5} aria-hidden />
+          </button>
+        </Tooltip>
       ) : null}
     </span>
   );
@@ -347,7 +350,7 @@ export function KeyboardPane(p: KeyboardPaneProps) {
                     <div className={styles.keyLabel}>
                       <span className={styles.keyLabelText}>{r.label}</span>
                       {modified ? (
-                        <ResetDot label={r.label} align="start" onReset={() => reset(r)} />
+                        <ResetDot label={r.label} onReset={() => reset(r)} />
                       ) : null}
                     </div>
                     <div className={styles.chips}>

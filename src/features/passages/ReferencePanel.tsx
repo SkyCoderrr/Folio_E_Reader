@@ -17,6 +17,7 @@ import { useSettings } from '../../state/settingsStore';
 import { Button } from '../../ui/Button';
 import { useFocusReturn } from '../../ui/focusHome';
 import { useScrollEdges } from '../../ui/scrollEdges';
+import { Tooltip } from '../../ui/Tooltip';
 import { NoteContent } from '../reader-parts/NoteContent';
 import { noteFontSize } from '../reader-parts/noteType';
 import type { ReaderSession } from '../reader/session/ReaderSession';
@@ -142,14 +143,15 @@ function Tab({ right, onOpen }: { right: number; onOpen: (byKey: boolean) => voi
       aria-label="Reference"
       data-tab-first=""
     >
-      <button
-        type="button"
-        aria-expanded={false}
-        title="Show the passage you kept"
-        onClick={(e) => onOpen(e.detail === 0)}
-      >
-        Reference
-      </button>
+      <Tooltip label="Show the passage you kept">
+        <button
+          type="button"
+          aria-expanded={false}
+          onClick={(e) => onOpen(e.detail === 0)}
+        >
+          Reference
+        </button>
+      </Tooltip>
     </aside>
   );
 }
@@ -303,15 +305,16 @@ function Card({
           </Button>
         )}
       </div>
-      <button
-        type="button"
-        className={styles.close}
-        aria-label="Close reference"
-        title="Close reference"
-        onClick={session.reference.close}
-      >
-        <X size={16} strokeWidth={1.5} aria-hidden />
-      </button>
+      <Tooltip label="Close reference">
+        <button
+          type="button"
+          className={styles.close}
+          aria-label="Close reference"
+          onClick={session.reference.close}
+        >
+          <X size={16} strokeWidth={1.5} aria-hidden />
+        </button>
+      </Tooltip>
     </aside>
   );
 }

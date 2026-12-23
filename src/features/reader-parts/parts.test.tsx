@@ -369,6 +369,12 @@ describe('image viewer', () => {
     await act(async () => document.querySelector('img')!.parentElement!.click());
     expect(onClose).toHaveBeenCalledTimes(3);
   });
+  it('makes way for whatever is opened from the title bar', async () => {
+    const onClose = vi.fn();
+    await show(<ImageViewer image={{ src: 'blob:x', alt: '' }} onClose={onClose} />);
+    await act(async () => overlays.open({ id: 'contents', kind: 'panel', kept: () => true }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
   describe('with a picture', () => {
     const img = () => document.querySelector<HTMLImageElement>('[role=dialog] img')!;
     const scale = () => Number(/scale\(([\d.]+)\)/.exec(img().style.transform)![1]);

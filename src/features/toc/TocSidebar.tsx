@@ -15,6 +15,7 @@ import type { TocItem } from '../../engine/book/BookSource';
 import { nobodyHasFocus } from '../../ui/focusHome';
 import { enterList, moveInRows, rowFor, rowsIn } from '../../ui/listKeys';
 import { ListPlaces, useListPlace } from '../../ui/listPlaces';
+import { Tooltip } from '../../ui/Tooltip';
 import { useShortcut } from '../../ui/useShortcut';
 import { useVirtualRows } from '../../ui/useVirtualRows';
 import { bookPercent } from './bookPercent';
@@ -431,15 +432,16 @@ function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarPr
               {bookmarkDate(b.createdAt)}
             </time>
           </button>
-          <button
-            type="button"
-            className={styles.bmDelete}
-            aria-label={`Remove bookmark: ${b.label}`}
-            title="Remove"
-            onClick={(e) => remove(b.id, i, e.detail === 0)}
-          >
-            <Trash2 size={16} strokeWidth={1.5} />
-          </button>
+          <Tooltip label="Remove">
+            <button
+              type="button"
+              className={styles.bmDelete}
+              aria-label={`Remove bookmark: ${b.label}`}
+              onClick={(e) => remove(b.id, i, e.detail === 0)}
+            >
+              <Trash2 size={16} strokeWidth={1.5} />
+            </button>
+          </Tooltip>
         </li>
       ))}
     </ul>

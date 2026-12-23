@@ -1,16 +1,17 @@
+/* Only listens: the control keeps its place in the layout. */
 .wrap {
-  position: relative;
-  display: inline-flex;
+  display: contents;
 }
 
 .tip {
-  position: absolute;
-  top: calc(100% + var(--space-2));
+  position: fixed;
   z-index: 100;
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  white-space: pre;
+  max-width: min(360px, 100vw - 2 * var(--space-2));
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
   padding: var(--space-1) var(--space-2);
   border-radius: var(--radius-md);
   border: 1px solid var(--border-strong);
@@ -19,35 +20,16 @@
   font: var(--fw-regular) var(--fs-caption) / var(--lh-caption) var(--font-ui);
   box-shadow: var(--popover-shadow);
   pointer-events: none;
-  opacity: 0;
-  visibility: hidden;
-  transition:
-    opacity var(--dur-tooltip) ease,
-    visibility 0s linear var(--dur-tooltip);
+  animation: appear var(--dur-tooltip) ease;
 }
-
-.tip[data-open='true'] {
-  opacity: 1;
-  visibility: visible;
-  transition-delay: 0s;
-}
-
-.tip[data-above='true'] {
-  top: auto;
-  bottom: calc(100% + var(--space-2));
-}
-.tip[data-align='start'] {
-  left: 0;
-}
-.tip[data-align='center'] {
-  left: 50%;
-  translate: -50% 0;
-}
-.tip[data-align='end'] {
-  right: 0;
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
 }
 
 .kbd {
+  flex: none;
   font: inherit;
   color: var(--text-2);
 }

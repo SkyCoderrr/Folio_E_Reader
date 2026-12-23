@@ -16,18 +16,27 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('replaces every neutral colour of Sonner with a token, those under the pointer too', async () => {
+/** Sonner's list, with a message in it. */
+async function shown(): Promise<HTMLElement> {
   const host = document.body.appendChild(document.createElement('div'));
   root = createRoot(host);
   await act(async () => root!.render(<Toaster />));
   await act(async () => void toast('Added 1 book', { closeButton: true, duration: Infinity }));
   // Sonner shows a toast from a timer.
-  const { style, dataset } = await vi.waitFor(async () => {
+  return vi.waitFor(async () => {
     await act(async () => new Promise((r) => setTimeout(r, 10)));
     const list = document.querySelector<HTMLElement>('[data-sonner-toaster]');
     if (!list) throw new Error('no toast yet');
     return list;
   });
+}
+
+it('says that a message floats over the text, so the wheel over it moves the book', async () => {
+  expect((await shown()).closest('[data-over-text]')).not.toBeNull();
+});
+
+it('replaces every neutral colour of Sonner with a token, those under the pointer too', async () => {
+  const { style, dataset } = await shown();
 
   const sonner = readFileSync('node_modules/sonner/dist/styles.css', 'utf8');
   const names = new Set(

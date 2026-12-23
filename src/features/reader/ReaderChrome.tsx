@@ -17,7 +17,7 @@ import {
   chromeWantsVisible,
   inRevealZone,
 } from '../../ui/chromeReveal';
-import { focusHome, screenHome } from '../../ui/focusHome';
+import { screenHome } from '../../ui/focusHome';
 import { Menu, type MenuEntry } from '../../ui/Menu';
 import { Popover } from '../../ui/Popover';
 import { Segmented } from '../../ui/Segmented';
@@ -118,37 +118,20 @@ export const ReaderChrome = memo(function ReaderChrome({
   const turning = twoPages || layout?.flow === 'paged';
   const pagesKey = useShortcut('layout.togglePages');
 
-  // RS-01.3: un-pinning (H) hides at once and stays hidden until the pointer re-enters the edge zone.
-  const [prevPinned, setPrevPinned] = useState(pinned);
-  const [prevZone, setPrevZone] = useState(pointerInZone);
-  const [hideNow, setHideNow] = useState(false);
-  if (pinned !== prevPinned) {
-    setPrevPinned(pinned);
-    setHideNow(!pinned);
+  const wants = chromeWantsVisible({ pinned, pointerInZone, hovering, menuOpen, focusWithin: focusWithin || tabbing });
+  // Show immediately; after `wants` drops, linger for a short grace period before hiding. Not when it
+  // was H that let go of the bars (RS-01.3).
+  const [prev, setPrev] = useState({ wants: false, pinned });
+  if (wants !== prev.wants || pinned !== prev.pinned) {
+    setPrev({ wants, pinned });
+    setLingering(!wants && !prev.pinned);
   }
-  if (pointerInZone !== prevZone) {
-    setPrevZone(pointerInZone);
-    if (pointerInZone) setHideNow(false);
-  }
-  const wants = !hideNow && chromeWantsVisible({ pinned, pointerInZone, hovering, menuOpen, focusWithin: focusWithin || tabbing });
-  // Show immediately; after `wants` drops, linger for a short grace period before hiding.
-  const [prevWants, setPrevWants] = useState(false);
-  if (wants !== prevWants) {
-    setPrevWants(wants);
-    setLingering(wants ? false : true);
-  }
-  // Hiding takes the focus out of the bar with it; the text gets the keyboard, not the page body.
   useEffect(() => {
-    if (!hideNow) return;
-    const a = document.activeElement;
-    if (topRef.current?.contains(a) || footRef.current?.contains(a)) focusHome();
-  }, [hideNow]);
-  useEffect(() => {
-    if (wants || !lingering) return;
+    if (!lingering) return;
     const t = window.setTimeout(() => setLingering(false), autoHideDelayMs);
     return () => window.clearTimeout(t);
-  }, [wants, lingering, autoHideDelayMs]);
-  const visible = wants || (lingering && !hideNow);
+  }, [lingering, autoHideDelayMs]);
+  const visible = wants || lingering;
 
   useEffect(() => onVisibleChange?.(visible), [visible, onVisibleChange]);
   const visibleRef = useRef(visible);
@@ -226,10 +209,7 @@ export const ReaderChrome = memo(function ReaderChrome({
       if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
       if (overlays.covering() || here() === 'settings') return;
       if (!visibleRef.current) {
-        flushSync(() => {
-          setHideNow(false);
-          setTabbing(true);
-        });
+        flushSync(() => setTabbing(true));
         window.setTimeout(() => setTabbing(false));
       }
       const text = screenHome();
@@ -278,7 +258,7 @@ export const ReaderChrome = memo(function ReaderChrome({
         {layout ? (
           <Popover
             label="Layout"
-            tooltip={{ label: 'Layout', align: 'end' }}
+            tooltip={{ label: 'Layout' }}
             open={layoutOpen}
             onOpenChange={setLayoutOpen}
             over={APPEARANCE}
@@ -343,7 +323,7 @@ export const ReaderChrome = memo(function ReaderChrome({
         ) : null}
         {commands ? (
           <Menu
-            tooltip={{ label: 'More', align: 'end' }}
+            tooltip={{ label: 'More' }}
             onOpenChange={setCommandsOpen}
             items={commands}
             trigger={
@@ -360,8 +340,8 @@ export const ReaderChrome = memo(function ReaderChrome({
     <div className={styles.frame} data-pinned={pinned}>
       <main ref={readingRef} className={styles.reading}>{children}</main>
 
-      <div className={styles.chrome} data-visible={visible}>
-        <div ref={topRef} className={styles.top} data-over-text="" {...sensors}>
+      <div className={styles.chrome} data-visible={visible} data-over-text="">
+        <div ref={topRef} className={styles.top} {...sensors}>
           <TitleBar
             title={title}
             leading={leading}
@@ -377,7 +357,7 @@ export const ReaderChrome = memo(function ReaderChrome({
           </div>
         ) : null}
         {footer ? (
-          <footer ref={footRef} className={styles.footer} data-over-text="" {...sensors}>
+          <footer ref={footRef} className={styles.footer} {...sensors}>
             {footer}
           </footer>
         ) : null}

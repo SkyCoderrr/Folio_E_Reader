@@ -672,7 +672,7 @@ it('the text has the focus once the book is open, and again after a layout switc
   await act(async () => surface().querySelector('iframe')!.focus());
   await key('KeyM');
   expect(mocks.mount).toHaveBeenCalledTimes(2);
-  expect(document.activeElement).toBe(surface());
+  await vi.waitFor(() => expect(document.activeElement).toBe(surface())); // useFocusHome, a moment later
 });
 
 it('a control that has the focus keeps it when the text arrives', async () => {

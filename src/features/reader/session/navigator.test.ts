@@ -74,7 +74,7 @@ const jump = (chars: number) => {
 describe('one navigation at a time', () => {
   it.each<[string, () => void]>([
     ['a chapter', () => nav.to({ href: 'two' })],
-    ['an end of the book', () => nav.toEdge(2, 'end')],
+    ['an end of the book', () => nav.toEdge('end')],
     ['an end of the chapter', () => nav.toChapterEdge('end')],
     ['a passage', () => nav.toPassage(at(70_000))],
     ['a match', () => nav.toMatch(at(70_000))],
@@ -106,22 +106,82 @@ describe('one navigation at a time', () => {
     expect(hooks.leaveSearch).toHaveBeenCalledTimes(2);
   });
 
-  it('nothing happens before the text is there', () => {
-    mounted = false;
-    nav.to({ href: 'two' });
-    nav.toPassage(at(1));
-    nav.toChapterEdge('start');
-    nav.step('back');
-    expect(moves).toEqual([]);
-  });
-
-  it('when the pages go, what was loading in them is over; a place still looked for is not', () => {
-    nav.to({ href: 'slow' });
-    nav.unmounted();
-    expect(moves[0]!.signal.aborted).toBe(true);
+  it('when the pages go, a place still looked for is not over', () => {
     const note = nav.begin('jump');
     nav.unmounted();
     expect(note.signal.aborted).toBe(false);
+  });
+});
+
+describe('while the pages are being made', () => {
+  const pagesGo = () => ((mounted = false), nav.unmounted());
+  const pagesCome = () => ((mounted = true), nav.mounted());
+
+  it.each<[string, () => void, unknown]>([
+    ['a chapter', () => nav.to({ href: 'two' }), { href: 'two' }],
+    ['the end of the book', () => nav.toEdge('end'), [2, 'end']],
+    ['the end of the chapter', () => nav.toChapterEdge('end'), 'chapter end'],
+    ['a passage', () => nav.toPassage(at(70_000)), at(70_000)],
+    ['a step back', () => nav.step('back'), at(12_000)],
+  ])('%s is gone to as soon as they are up, once', (_, go, target) => {
+    jump(40_000);
+    pagesGo();
+    go();
+    expect(moves).toHaveLength(1);
+    pagesCome();
+    expect(moves.slice(1).map((m) => m.target)).toEqual([target]);
+    pagesCome();
+    expect(moves).toHaveLength(2);
+  });
+
+  it('what was still loading in the old ones starts again, and leads back to where it was asked for', async () => {
+    nav.to({ href: 'slow' });
+    pagesGo();
+    expect(moves[0]!.signal.aborted).toBe(true);
+    await moves[0]!.done();
+    here = 12_300;
+    pagesCome();
+    expect(moves[1]).toMatchObject({ target: { href: 'slow' }, signal: { aborted: false } });
+    report(60_000, 'goto');
+    expect(nav.view).toEqual({ back: 0.12, forward: null, offer: true });
+    expect(hooks.failed).not.toHaveBeenCalled();
+    pagesGo();
+    pagesCome();
+    expect(moves).toHaveLength(2); // it has arrived
+  });
+
+  it('only the last place counts, and one the reader went on from does not', () => {
+    pagesGo();
+    nav.to({ href: 'one' });
+    nav.takeOver(); // the wheel over an empty page moves nothing
+    nav.to({ href: 'two' });
+    pagesCome();
+    expect(moves.map((m) => m.target)).toEqual([{ href: 'two' }]);
+    nav.takeOver();
+    pagesGo();
+    pagesCome();
+    expect(moves).toHaveLength(1);
+  });
+
+  it('two steps are two steps', () => {
+    jump(40_000);
+    report(43_000);
+    jump(80_000);
+    nav.step('back');
+    pagesGo();
+    nav.step('back');
+    pagesCome();
+    expect(moves.at(-1)!.target).toEqual(at(12_000));
+    report(12_000, 'goto');
+    expect(nav.view).toMatchObject({ back: null, forward: 0.43 });
+  });
+
+  it('a place of the old pages is looked up on the new ones', () => {
+    nav.to({ href: 'old' });
+    pagesGo();
+    nav.carryOver((target) => (expect(target).toEqual({ href: 'old' }), at(33_000)));
+    pagesCome();
+    expect(moves.at(-1)!.target).toEqual(at(33_000));
   });
 });
 
@@ -215,13 +275,13 @@ describe('the arrival', () => {
   });
 
   it('of a glide is reported as scrolling, and is no jump once the reader takes over', async () => {
-    nav.toEdge(0, 'end');
+    nav.toEdge('end');
     expect(report(12_000)).toBe(false);
     await moves[0]!.done();
     expect(hooks.failed).not.toHaveBeenCalled();
     expect(report(14_000)).toBe(true);
     expect(nav.view).toMatchObject({ back: 0.12, offer: true });
-    nav.toEdge(0, 'start');
+    nav.toEdge('start');
     await moves[1]!.done();
     nav.takeOver();
     report(9000);

@@ -173,7 +173,6 @@ export function ThemeBar() {
               <IconButton
                 key="reset"
                 label="Reset changes"
-                align="end"
                 onClick={() => {
                   resetTheme();
                   focusTheme(bar.current);

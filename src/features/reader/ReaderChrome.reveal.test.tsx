@@ -114,12 +114,13 @@ it('Tab goes on from the footer through the links on the page shown, and back; t
   expect(at()).toBe('two');
 });
 
-it('hiding a pinned toolbar that has the focus gives the text the keyboard', async () => {
+it('a toolbar that is no longer pinned stays while it has the focus', async () => {
   await render(true);
-  container.querySelector('button')!.focus();
+  const button = container.querySelector('button')!;
+  button.focus();
   await render(false);
-  expect(document.activeElement).toBe(text());
-  expect(visible()).toBe('false');
+  expect(document.activeElement).toBe(button);
+  expect(visible()).toBe('true');
 });
 
 it.each([[5, 60], [window.innerHeight - 5, window.innerHeight - 60]])('the edge at %i px reveals the bars, over the book as well, but not while text is being selected', async (edge, inside) => {

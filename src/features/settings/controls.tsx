@@ -32,7 +32,7 @@ export function Row({
       <div className={styles.rowText}>
         <div className={styles.rowTitle}>
           {title}
-          {onReset ? <ResetDot label={title} align="start" onReset={onReset} /> : null}
+          {onReset ? <ResetDot label={title} onReset={onReset} /> : null}
         </div>
         {hint ? <div className={styles.rowHint}>{hint}</div> : null}
       </div>
