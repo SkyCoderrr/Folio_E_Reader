@@ -52,7 +52,7 @@ Most shortcuts can be changed in Settings, under Keyboard.
 
 ## Tech stack
 
-[Tauri v2](https://tauri.app) (Rust) with React, TypeScript and Vite. Rendering uses [foliate-js](https://github.com/johnfactotum/foliate-js), and data is stored in SQLite. The frontend and backend share a versioned contract in `contract/`.
+[Tauri v2](https://tauri.app) (Rust) with React, TypeScript and Vite. Rendering uses [foliate-js](https://github.com/johnfactotum/foliate-js), and data is stored in SQLite. Folio keeps dated copies of the library beside it; `contract/file-layout.md` says where they are and how to put one back. The frontend and backend share a versioned contract in `contract/`.
 
 ## Build
 
