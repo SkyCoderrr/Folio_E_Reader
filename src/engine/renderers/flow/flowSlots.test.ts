@@ -39,7 +39,7 @@ beforeEach(() => {
   Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 800 });
   const book = { format: 'epub', sections: heights.map((_, i) => ({ size: 100, load: () => load(i), unload: vi.fn() })) };
   slots = new FlowSlots(document.body, book as unknown as BookSource, compileStyle(DEFAULT_READING_STYLE), {
-    frame: { onKey: vi.fn(), onWheel: vi.fn(), onLink: vi.fn() },
+    frame: { onKey: vi.fn(), onWheel: vi.fn() },
     onSectionReady: vi.fn(), onLayoutChanged: vi.fn(), onRetry, nativeAnchoring: false,
   });
 });

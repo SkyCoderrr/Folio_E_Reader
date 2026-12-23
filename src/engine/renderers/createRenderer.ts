@@ -59,7 +59,6 @@ export type RendererKind = 'flow' | 'paged' | 'filmstrip';
 export interface CreateRendererOptions {
   locatorBridge?: LocatorBridge;
   keyTarget?: EventTarget;
-  onExternalLink?: (href: string) => void;
   /** scroll.pageOverlapLines (flow only; the paginator moves whole pages). */
   pageOverlapLines?: number;
   /** The reader's bars stay over the text (flow only; the margins of a page have room for them). */
@@ -67,7 +66,7 @@ export interface CreateRendererOptions {
   /** layout.minSpreadWidthPx (default 1000): two-page layouts show one page below this width. */
   minSpreadWidthPx?: number;
   /** Extra FlowRenderer options (spike switches). */
-  flow?: Omit<FlowRendererOptions, 'locatorBridge' | 'keyTarget' | 'onExternalLink' | 'pageOverlapLines' | 'barsStay'>;
+  flow?: Omit<FlowRendererOptions, 'locatorBridge' | 'keyTarget' | 'pageOverlapLines' | 'barsStay'>;
 }
 
 export interface CreatedRenderer {
@@ -83,7 +82,7 @@ export function chooseRenderer(layout: ReaderLayout): RendererKind {
 
 export function createRenderer(layout: ReaderLayout, o: CreateRendererOptions = {}): CreatedRenderer {
   const kind = chooseRenderer(layout);
-  const common = { locatorBridge: o.locatorBridge, keyTarget: o.keyTarget, onExternalLink: o.onExternalLink };
+  const common = { locatorBridge: o.locatorBridge, keyTarget: o.keyTarget };
   const minSpreadWidthPx = o.minSpreadWidthPx ?? DEFAULT_MIN_SPREAD_WIDTH_PX;
   const renderer: ScrollRenderer =
     kind === 'flow'

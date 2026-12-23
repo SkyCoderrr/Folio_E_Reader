@@ -71,12 +71,13 @@ describe('attachBookInteractions', () => {
     expect(on.onNote.mock.calls[0]![0].href).toBe('s0#x');
     expect(await on.onNote.mock.calls[0]![0].note).toBeNull();
   });
-  it('hands out external links and leaves ordinary links and text to the renderer', () => {
+  it('hands out every link, and leaves the text to the renderer', () => {
     click('web');
     click('plain');
     click('p');
     expect(on.onExternalLink).toHaveBeenCalledWith('https://example.com/');
-    expect(renderer.mock.calls.flat()).toEqual(['plain', 'p']);
+    expect(on.onFollow).toHaveBeenCalledExactlyOnceWith('two#a');
+    expect(renderer.mock.calls.flat()).toEqual(['p']);
   });
   it.each([
     [' https://example.com/a\n', 'https://example.com/a'],
@@ -89,7 +90,7 @@ describe('attachBookInteractions', () => {
     expect(on.onExternalLink.mock.calls).toEqual([[url]]);
     expect(renderer).not.toHaveBeenCalled();
   });
-  it('follows a link with white space around it, which the renderer would not', () => {
+  it('follows a link with white space around it', () => {
     doc.getElementById('plain')!.setAttribute('href', ' two#a ');
     click('plain');
     expect(on.onFollow).toHaveBeenCalledWith('two#a');

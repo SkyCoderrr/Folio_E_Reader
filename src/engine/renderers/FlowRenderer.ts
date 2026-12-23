@@ -31,7 +31,6 @@ import { FlowSlots, type AnchorStats } from './flow/flowSlots';
 import type { SectionFrame } from './flow/sectionFrame';
 import { positionBox, rangeTop, targetTop } from './flow/sectionText';
 import { mountBudget, selectWindow } from './flow/slotWindow';
-import { resolveLink } from './rendererParts';
 import { edgeTarget, endSection, firstOf, lastBefore, type ChapterEdge } from './chapterEdge';
 import type {
   GoToTarget,
@@ -55,15 +54,13 @@ export interface FlowRendererOptions {
   locatorBridge?: LocatorBridge;
   /** Where key/Ctrl+wheel events from section iframes are re-dispatched (bubbling). Default: mount element. */
   keyTarget?: EventTarget;
-  /** External link clicked inside the book (internal links navigate by themselves). */
-  onExternalLink?: (href: string) => void;
   /** Quiet time after the last scroll before `relocate` fires. Default 150 ms. */
   settleMs?: number;
   /** Native CSS scroll anchoring in addition to manual correction. Default false (scroll audit). */
   nativeAnchoring?: boolean;
 }
 
-type Opts = Required<Omit<FlowRendererOptions, 'locatorBridge' | 'keyTarget' | 'onExternalLink'>> &
+type Opts = Required<Omit<FlowRendererOptions, 'locatorBridge' | 'keyTarget'>> &
   FlowRendererOptions;
 type Listeners = { [K in RendererEventName]: Set<(e: RendererEventMap[K]) => void> };
 
@@ -138,7 +135,6 @@ export class FlowRenderer implements Renderer {
       frame: {
         onKey: (e) => forwardKey(e, target()),
         onWheel: (e) => forwardCtrlWheel(e, target()),
-        onLink: (f, href) => this.#onLink(f, href),
         onPress: (f) => slots.clearSelections(f),
       },
       onSectionReady: (f) => this.#onSectionReady(f),
@@ -688,13 +684,6 @@ export class FlowRenderer implements Renderer {
       this.#pinCount.delete(index);
       this.#pinned.delete(index);
     }
-  }
-
-  #onLink(f: SectionFrame, raw: string): void {
-    const link = resolveLink(this.#book, f.index, raw);
-    if (!link) return;
-    if ('external' in link) this.#opts.onExternalLink?.(link.external);
-    else void this.goTo({ href: link.href });
   }
 
   #emit<K extends RendererEventName>(ev: K, payload: RendererEventMap[K]): void {

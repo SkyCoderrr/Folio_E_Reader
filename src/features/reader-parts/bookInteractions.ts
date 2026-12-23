@@ -1,8 +1,8 @@
 /**
- * Connects one mounted section document to the reader parts: note links, links that leave the
- * book, pictures and the context menu. Listens on the section's window, before the renderer's own
- * document listeners, so a click handled here neither follows the link nor turns the page; every
- * other click is left alone.
+ * Connects one mounted section document to the reader parts: every link, pictures and the context
+ * menu. Listens on the section's window, before the renderer's own
+ * document listeners, so a click handled here does not turn the page; every other click is left
+ * alone.
  */
 import type { BookSource } from '../../engine/book/BookSource';
 import { SURFACE_PRESS, type SurfacePress } from '../../engine/input/pressArbiter';
@@ -34,13 +34,13 @@ import {
 export interface NoteRequest {
   marker: string;
   place: Place;
-  /** null: it only looked like a note; follow `href` with renderer.goTo({ href }). */
+  /** null: it only looked like a note; follow `href` as any other link. */
   note: Promise<Footnote | null>;
   href: string;
 }
 export interface BookInteractionHandlers {
   onNote(request: NoteRequest): void;
-  /** A link into the book that the renderer would not follow as it is: renderer.goTo({ href }). */
+  /** A link into the book. */
   onFollow(href: string): void;
   /** A link out of the book, or one that leads nowhere (ExternalLinkDialog tells them apart). */
   onExternalLink(url: string): void;
@@ -83,30 +83,20 @@ export function attachBookInteractions(
 
   const clickLink = (e: MouseEvent, target: Element) => {
     const a = e.detail > 0 ? linkAtPoint(target, e.clientX, e.clientY) : target;
-    const written = a.getAttribute('href')!;
-    const raw = written.trim();
+    const raw = a.getAttribute('href')!.trim();
     if (!raw) return;
+    take(e);
     const url = outsideUrl(raw);
-    if (url) {
-      take(e);
-      on.onExternalLink(url);
-      return;
-    }
+    if (url) return on.onExternalLink(url);
     const href = bookHref(source, index, raw);
     if (noteLinkKind(a)) {
-      take(e);
       const note = findFootnote(source, index, a).catch((error: unknown) => {
         console.warn('[reader] note', error);
         return null;
       });
       on.onNote({ marker: markerOf(a), place: placeOf(a, iframe), note, href });
-    } else if (!source.resolveHref(href)) {
-      take(e);
-      on.onExternalLink(raw);
-    } else if (a !== target || raw !== written) {
-      take(e);
-      on.onFollow(href);
-    }
+    } else if (source.resolveHref(href)) on.onFollow(href);
+    else on.onExternalLink(raw);
   };
 
   /**

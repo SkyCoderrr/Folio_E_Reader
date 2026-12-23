@@ -21,7 +21,6 @@ function rig() {
     onContentResize() {},
     onKey() {},
     onWheel() {},
-    onLink() {},
   });
   frame.doc = document.implementation.createHTMLDocument();
   frame.doc.body.textContent = 'a bookmarked line';

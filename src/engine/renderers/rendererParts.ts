@@ -1,8 +1,7 @@
 /**
  * Small renderer plumbing shared by FlowRenderer-style renderers (PaginatorRenderer): typed event
- * emitter, navigation pins, page gap, reduced motion, and in-book link resolution.
+ * emitter, navigation pins and reduced motion.
  */
-import type { BookSource } from '../book/BookSource';
 import type { RendererEventMap, RendererEventName } from './Renderer';
 
 /** OS reduced-motion preference (the app has no own setting); false where matchMedia is missing. */
@@ -55,19 +54,4 @@ export class PinSet {
       this.pinned.delete(index);
     }
   }
-}
-
-const EXTERNAL = /^(?!blob:)(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
-
-/** A raw href clicked inside section `index`: external URL, or a book-level href to goTo. */
-export function resolveLink(
-  book: BookSource | null,
-  index: number,
-  raw: string,
-): { external: string } | { href: string } | null {
-  raw = raw.trim(); // the browser ignores space around a URL
-  if (!raw) return null;
-  if (EXTERNAL.test(raw)) return { external: raw };
-  const section = book?.sections[index];
-  return { href: raw.startsWith('#') ? `${section?.id ?? ''}${raw}` : (section?.resolveHref?.(raw) ?? raw) };
 }

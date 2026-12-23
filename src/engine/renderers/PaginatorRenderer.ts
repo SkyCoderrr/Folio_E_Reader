@@ -46,7 +46,7 @@ import {
 import { PagedPointer } from './paged/pagedPointer';
 import { locateColumn, stripBounds, visibleSections, type StripBlock, type StripBounds } from './paged/stripMath';
 import { StripMotion } from './paged/stripMotion';
-import { PinSet, prefersReducedMotion, RendererEmitter, resolveLink } from './rendererParts';
+import { PinSet, prefersReducedMotion, RendererEmitter } from './rendererParts';
 import type { GoToTarget, RelocateReason, Renderer, RendererEventMap, RendererEventName } from './Renderer';
 
 export { isForwardedEvent } from './flow/eventForward';
@@ -58,7 +58,6 @@ export interface PaginatorRendererOptions {
   minSpreadWidthPx?: number;
   locatorBridge?: LocatorBridge;
   keyTarget?: EventTarget;
-  onExternalLink?: (href: string) => void;
   /** Accepted for option parity with FlowRenderer and ignored: pages move whole. */
   pageOverlapLines?: number;
   /** Tests: frame clock for the strip motion, and the reduced-motion source. */
@@ -178,7 +177,6 @@ export class PaginatorRenderer implements Renderer {
       frame: {
         onKey: (e) => forwardKey(e, target()),
         onWheel: (e) => (e.ctrlKey ? forwardCtrlWheel(e, target()) : this.#onWheel(e)),
-        onLink: (f, href) => this.#onLink(f, href),
       },
       onSectionReady: (f) => {
         if (f.doc && !frames.isPlaceholder(f.index)) this.#events.emit('load', { index: f.index, doc: f.doc });
@@ -903,12 +901,5 @@ export class PaginatorRenderer implements Renderer {
     // On the right of two pages: load it in place, the view stays where it is.
     else if (index !== locateColumn(b.block, this.#restColumn(b)).index) void frames.ensureMounted(index, true);
     else void this.#navigate(index, () => ({ column: 0, range: null }));
-  }
-
-  #onLink(f: SectionFrame, raw: string): void {
-    const link = resolveLink(this.#book, f.index, raw);
-    if (!link) return;
-    if ('external' in link) this.#opts.onExternalLink?.(link.external);
-    else void this.goTo({ href: link.href });
   }
 }

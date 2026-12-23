@@ -18,7 +18,7 @@ import { useLast } from './useLast';
 export interface ReaderPartsOptions
   extends ReaderMenuInfo, Pick<SelectionActions, 'onCopyWithSource' | 'onEarlier' | 'onKeep'> {
   theme: NoteTheme;
-  /** renderer.goTo({ href }), recorded in the jump history. */
+  /** Every link into the book, in the text or in a note. */
   onNavigate: (href: string) => void;
   /** invoke('open_external_url', { url }); may reject. */
   onOpenUrl: (url: string) => Promise<unknown> | void;

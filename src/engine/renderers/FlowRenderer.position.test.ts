@@ -6,10 +6,9 @@ import type { BookSource } from '../book/BookSource';
 import { compileStyle } from '../style/compileStyle';
 import { DEFAULT_READING_STYLE } from '../style/readingStyle';
 import { FlowRenderer } from './FlowRenderer';
-import type { FrameHooks } from './flow/sectionFrame';
 
 const LINES = 1000;
-const state = vi.hoisted(() => ({ w: 1280, failed: -1, doc: null as Document | null, hooks: null as unknown }));
+const state = vi.hoisted(() => ({ w: 1280, failed: -1, doc: null as Document | null }));
 vi.mock('./flow/flowSlots', async () => {
   const { SlotLayout } = await import('./flow/slotLayout');
   const { buildSectionText } = await import('./flow/sectionText');
@@ -18,8 +17,7 @@ vi.mock('./flow/flowSlots', async () => {
       scroller = document.createElement('div');
       layout = new SlotLayout(3, { padTop: 40, padBottom: 40, separatorPx: 105, tailPx: 500 });
       textAnchor = null;
-      constructor(host: HTMLElement, _b: unknown, _s: unknown, hooks: { frame: unknown }) {
-        state.hooks = hooks.frame;
+      constructor(host: HTMLElement) {
         Object.defineProperties(this.scroller, {
           clientWidth: { get: () => state.w },
           clientHeight: { get: () => 800 },
@@ -54,11 +52,10 @@ vi.mock('./flow/flowAnchor', async (original) => {
 });
 
 const frames: FrameRequestCallback[] = [];
-const onExternalLink = vi.fn();
 const book = { sections: [1, 1, 1].map((size, i) => ({ id: `s${i}`, size })), resolveHref: (h: string) => ({ index: +h, anchor: () => null }) } as unknown as BookSource;
 let renderer: FlowRenderer;
 const open = async (at?: Locator) => {
-  renderer = new FlowRenderer({ onExternalLink });
+  renderer = new FlowRenderer();
   await renderer.mount(document.body, book, compileStyle(DEFAULT_READING_STYLE), at);
 };
 const width = (w: number) => {
@@ -139,14 +136,6 @@ it('comes back to a chapter that cannot be displayed by its section when nothing
   await open(saved);
   expect(renderer.getSectionIndex()).toBe(1);
   expect(renderer.getLocator()).toEqual(saved);
-});
-
-it('hands on the raw address of an external link and follows internal ones itself', async () => {
-  await open();
-  const { onLink } = state.hooks as FrameHooks;
-  onLink({ index: 0 } as never, 'https://example.com/a?b=1#c');
-  onLink({ index: 0 } as never, ' //example.com/x ');
-  expect(onExternalLink.mock.calls).toEqual([['https://example.com/a?b=1#c'], ['//example.com/x']]);
 });
 
 it('the end of a chapter inside a file: its last line at the bottom; one that fits the view is shown from its start', async () => {
