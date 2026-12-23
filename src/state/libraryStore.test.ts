@@ -371,6 +371,23 @@ it('says so, with Undo, when a finished book leaves the filter that is on; not w
   expect(ipc.toast).toHaveBeenCalledOnce();
 });
 
+it('gives each book back the day it was finished when "not finished" is undone', async () => {
+  const start = [{ ...book, finishedAt: 111 }, { ...other, finishedAt: 222 }];
+  store.setState({ books: start, filter: 'finished' });
+  type Args = { bookId: string; finished: boolean; finishedAt?: number };
+  ipc.invoke.mockImplementation(async (_n: string, a: Args) => ({
+    ...start.find((b) => b.id === a.bookId)!,
+    finishedAt: a.finished ? (a.finishedAt ?? 999) : null,
+  }));
+  await store.getState().setFinished([book.id, other.id], false);
+  expect(store.getState().books.map((b) => b.finishedAt)).toEqual([null, null]);
+  ipc.toast.mock.lastCall![1].action.onClick();
+  await vi.waitFor(() => expect(store.getState().selection).toHaveLength(2));
+  const dates = Object.fromEntries(store.getState().books.map((b) => [b.id, b.finishedAt]));
+  expect(dates).toEqual({ [book.id]: 111, [other.id]: 222 });
+  expect(ipc.toast).toHaveBeenCalledOnce();
+});
+
 it('names the books whose files could not be deleted', async () => {
   store.setState({ books: [book, other] });
   ipc.invoke.mockResolvedValueOnce({

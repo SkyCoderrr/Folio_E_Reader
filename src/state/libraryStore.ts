@@ -452,11 +452,17 @@ export function createLibraryStore(settings = useSettings) {
         const as = finished ? 'as finished' : 'as not finished';
         const text = back.length > 1 ? `${bookNoun(now)} marked ${as}` : `Marked ${as}`;
         undoToast(`finished ${back}`, text, {
-          undo: () =>
-            get()
-              .setFinished(back, !finished)
-              .then(() => set({ selection: back, reveal: { ids: back } }))
-              .catch((e: unknown) => toast.error(errorMessage(e))),
+          undo: async () => {
+            try {
+              // Finished again means on the day it was, not today.
+              for (const { id, finishedAt } of changed)
+                if (get().books.some((b) => b.id === id))
+                  upsert(await invoke('book_set_finished', { bookId: id, finished: !finished, finishedAt: finishedAt ?? undefined }));
+              set({ selection: back, reveal: { ids: back } });
+            } catch (e) {
+              toast.error(errorMessage(e));
+            }
+          },
         });
       },
       open: (bookId, noteId = null) => {

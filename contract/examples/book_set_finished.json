@@ -1,5 +1,5 @@
 {
-  "args": { "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d", "finished": true },
+  "args": { "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d", "finished": true, "finishedAt": 1794312000000 },
   "result": {
     "id": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
     "format": "epub",

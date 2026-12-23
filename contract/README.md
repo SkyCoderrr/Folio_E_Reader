@@ -30,7 +30,7 @@ This folder is the **only** interface between the Rust/Tauri backend (Codex) and
 | Event names | `<domain>://<name>` with `-` between words (`import://item`, `boss://register-failed`). |
 | JSON keys | camelCase. Rust: `#[serde(rename_all = "camelCase")]` on every struct. Command args: camelCase keys; Rust params in snake_case. |
 | String enums | Exactly the literals in `types.ts` (mostly camelCase; `sans-serif`, `utf-8`, … as written). Error codes are `SCREAMING_SNAKE_CASE`. |
-| Nullability | `T \| null` = the key is always present (Rust `Option<T>`, serialized as null). `key?:` only in patch/override types, `AppError.details`, `TxtSection.continued` and `annotation_add.createdAt`. |
+| Nullability | `T \| null` = the key is always present (Rust `Option<T>`, serialized as null). `key?:` only in patch/override types, `AppError.details`, `TxtSection.continued`, `annotation_add.createdAt` and `book_set_finished.finishedAt`. |
 | Timestamps | Integer Unix **milliseconds**, UTC (`UnixMs`; Rust `i64`). Local calendar days are `'YYYY-MM-DD'` strings. |
 | Ids | Strings: book id = 32 lowercase hex chars (BLAKE3 prefix); bookmark and annotation id = decimal rowid string; job id = UI-generated. |
 | Paths | Absolute Windows paths as strings. The webview loads them only through `convertFileSrc` (asset protocol). |
@@ -153,3 +153,4 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 - `library.db` is copied once a day, checked, and the last three copies stay. The copy before a migration has a name of its own each time; before, one from an earlier upgrade was taken for it. How to put a copy back: file-layout.md §1.
 - An invalid `import-journal.json` is moved aside at startup. Before, every import and folder change was refused from then on.
 - `settings.json` is copied to `settings.json.bak-<unixMs>` whenever loading it leaves something out, for example a theme that is not valid; the last three stay (settings.md §3). This replaces the single `settings.json.bak-v<N>`. The settings schema version stays 1.
+- `book_set_finished` takes an optional `finishedAt`, so that Undo of "Marked as not finished" gives back the time the book had instead of today's.

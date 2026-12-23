@@ -9,7 +9,7 @@ Crates: `serde` (derive), `serde_json`, `thiserror`.
 | TypeScript | Rust | Notes |
 | --- | --- | --- |
 | `T \| null` (key always present) | `Option<T>` with no skip attribute | Serialized as `null`. Serde alone also accepts missing keys; raw argument validation rejects missing required nullable keys, including `Locator.cfi` and `globalCharOffset`, before typed conversion. |
-| `key?: T` (optional key) | `Option<T>` + `#[serde(default, skip_serializing_if = "Option::is_none")]` | Only in `ReadingStylePatch` and its parts, `AnnotationAddArgs.createdAt`, `TxtSection.continued` and `AppError.details`. |
+| `key?: T` (optional key) | `Option<T>` + `#[serde(default, skip_serializing_if = "Option::is_none")]` | Only in `ReadingStylePatch` and its parts, `AnnotationAddArgs.createdAt`, `BookSetFinishedArgs.finishedAt`, `TxtSection.continued` and `AppError.details`. |
 | `MergePatch<…>` (`SettingsPatch`, `TxtPrefsPatch`), `AnnotationPatch` | `serde_json::Value` (must be a JSON object) | Needs three states (absent / null / value), so Rust applies RFC 7396 on `Value`, then validates the result as the typed struct. |
 | `UnixMs` | `i64` | Integer ms, UTC. |
 | integer counts, indices, px, ms, sizes | `u32` (`u64` for `fileSize`, char offsets, `totalChars`, `activeMs`, `charsRead`, `chars`) | README safe integer bounds apply before IPC output and after input. JSON Schema accepts mathematically integral `20.0`; serde integer fields require integer tokens. JS safe integers serialize as integer tokens. |
@@ -628,7 +628,11 @@ pub struct BookSetSectionCharsArgs { pub book_id: BookId, pub metrics: EpubSecti
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BookSetFinishedArgs { pub book_id: BookId, pub finished: bool }
+pub struct BookSetFinishedArgs {
+    pub book_id: BookId,
+    pub finished: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub finished_at: Option<UnixMs>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

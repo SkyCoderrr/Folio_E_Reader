@@ -8,8 +8,8 @@
  * - Command names are snake_case. Event names are `domain://name`.
  * - JSON keys are camelCase. Rust uses #[serde(rename_all = "camelCase")].
  * - `T | null` = the key is ALWAYS present and may be null (Rust Option<T>, serialized as null).
- * - `key?: T` (optional key) is used ONLY in patch/override types, AppError.details, TxtSection.continued
- *   and AnnotationAddArgs.createdAt.
+ * - `key?: T` (optional key) is used ONLY in patch/override types, AppError.details, TxtSection.continued,
+ *   AnnotationAddArgs.createdAt and BookSetFinishedArgs.finishedAt.
  * - Timestamps are integer Unix milliseconds, UTC (UnixMs). Ids are strings.
  * - Absolute paths are loaded in the webview only via convertFileSrc(path) (asset protocol).
  *
@@ -636,6 +636,8 @@ export interface BookOpenResult {
 export interface BookSetFinishedArgs {
   bookId: BookId;
   finished: boolean;
+  /** Only to undo "not finished", with `finished: true`: the time the book had. */
+  finishedAt?: UnixMs;
 }
 
 export interface PositionSaveArgs {

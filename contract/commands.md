@@ -566,15 +566,15 @@ Example (`examples/position_save.json`):
 ```
 
 ### `book_set_finished` · M3 · stable
-- **Args:** `{ bookId, finished: boolean }`. **Returns:** the updated `BookRecord`.
+- **Args:** `{ bookId, finished: boolean, finishedAt?: UnixMs }`. `finishedAt` goes only with `finished: true`, and is a safe integer (`INVALID_ARGUMENT` otherwise). **Returns:** the updated `BookRecord`.
 - **Errors:** `INVALID_ARGUMENT`, `BOOK_NOT_FOUND`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`.
-- **Side effects:** `true` sets `finishedAt` = now if it is null (an existing time is kept); `false` sets it to null. Progress, position and `lastOpenedAt` do not change. No events. Reading on can change the status again (`position_save`, finished rule).
-- **UI:** "Mark as finished" / "Mark as not finished".
+- **Side effects:** `true` sets `finishedAt` = the given time, or now without one, if it is null (an existing time is kept); `false` sets it to null. Progress, position and `lastOpenedAt` do not change. No events. Reading on can change the status again (`position_save`, finished rule).
+- **UI:** "Mark as finished" / "Mark as not finished". Undo of the second gives back the time the book had.
 
 Example (`examples/book_set_finished.json`):
 ```json
 {
-  "args": { "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d", "finished": true },
+  "args": { "bookId": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d", "finished": true, "finishedAt": 1794312000000 },
   "result": {
     "id": "3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d",
     "format": "epub",

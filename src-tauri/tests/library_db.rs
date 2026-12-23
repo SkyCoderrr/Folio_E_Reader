@@ -302,15 +302,15 @@ fn finished_follows_reading_and_the_manual_mark() {
     assert_eq!(save(10_000, 0.1), None);
     assert!(save(100_000, 1.0) > finished);
     // Marked as not finished: reopening at the end does not bring it back.
-    let unmarked = db.set_finished(ID, false).unwrap();
+    let unmarked = db.set_finished(ID, false, None).unwrap();
     assert_eq!((unmarked.finished_at, unmarked.progress), (None, 1.0));
     assert_eq!(db.open_book(ID).unwrap().book.finished_at, None);
     assert_eq!(save(100_000, 1.0), None);
     // Marked as finished in the middle: reopening keeps the mark, reading on clears it.
     assert_eq!(save(30_000, 0.3), None);
-    let marked = db.set_finished(ID, true).unwrap().finished_at;
+    let marked = db.set_finished(ID, true, None).unwrap().finished_at;
     assert!(marked.is_some());
-    assert_eq!(db.set_finished(ID, true).unwrap().finished_at, marked);
+    assert_eq!(db.set_finished(ID, true, None).unwrap().finished_at, marked);
     db.open_book(ID).unwrap();
     assert_eq!(save(29_500, 0.295), marked);
     let stats = db.stats_query("2026-11-10", "2026-11-10").unwrap();
@@ -320,21 +320,38 @@ fn finished_follows_reading_and_the_manual_mark() {
     assert!(!stats.books[0].finished);
 }
 #[test]
+fn a_mark_taken_back_returns_with_its_time() {
+    let (_temp, db) = database();
+    book(&db);
+    let then = 1_600_000_000_000;
+    let set = |finished, at| db.set_finished(ID, finished, at);
+    assert_eq!(set(true, Some(then)).unwrap().finished_at, Some(then));
+    assert_eq!(set(false, None).unwrap().finished_at, None);
+    assert_eq!(set(true, Some(then)).unwrap().finished_at, Some(then));
+    // Finished again meanwhile: that time stays.
+    assert_eq!(set(true, Some(5)).unwrap().finished_at, Some(then));
+    for (finished, at) in [(false, then), (true, i64::MAX)] {
+        let error = set(finished, Some(at)).unwrap_err();
+        assert_eq!(error.code, ErrorCode::InvalidArgument);
+    }
+    assert_eq!(db.get(ID).unwrap().finished_at, Some(then));
+}
+#[test]
 fn a_book_marked_finished_before_its_first_opening_stays_finished() {
     let (_temp, db) = database();
     book(&db);
-    let marked = db.set_finished(ID, true).unwrap().finished_at;
+    let marked = db.set_finished(ID, true, None).unwrap().finished_at;
     db.open_book(ID).unwrap();
     db.position_save(ID, locator(0.0)).unwrap();
     assert_eq!(db.get(ID).unwrap().finished_at, marked);
     assert_eq!(
-        db.set_finished("00000000000000000000000000000000", true)
+        db.set_finished("00000000000000000000000000000000", true, None)
             .unwrap_err()
             .code,
         ErrorCode::BookNotFound
     );
     assert_eq!(
-        db.set_finished("bad", true).unwrap_err().code,
+        db.set_finished("bad", true, None).unwrap_err().code,
         ErrorCode::InvalidArgument
     );
 }

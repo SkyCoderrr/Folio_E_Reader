@@ -592,7 +592,11 @@ pub struct BookSetSectionCharsArgs { pub book_id: BookId, pub metrics: EpubSecti
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BookSetFinishedArgs { pub book_id: BookId, pub finished: bool }
+pub struct BookSetFinishedArgs {
+    pub book_id: BookId,
+    pub finished: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")] pub finished_at: Option<UnixMs>,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

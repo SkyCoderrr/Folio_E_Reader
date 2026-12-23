@@ -209,9 +209,10 @@ pub async fn book_set_finished(
     state: State<'_, AppState>,
     book_id: String,
     finished: bool,
+    finished_at: Option<UnixMs>,
 ) -> Result<BookRecord, AppError> {
     worker(state.library.clone(), "book_set_finished", move |l| {
-        l.db.set_finished(&book_id, finished)
+        l.db.set_finished(&book_id, finished, finished_at)
     })
     .await
 }

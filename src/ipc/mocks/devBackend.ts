@@ -295,8 +295,12 @@ export function installDevBackend() {
       updateBook(bookId, { progress: at.progress, finishedAt });
       return null;
     },
-    book_set_finished: ({ bookId, finished }) =>
-      updateBook(bookId, { finishedAt: finished ? (book(bookId).finishedAt ?? Date.now()) : null }),
+    book_set_finished: ({ bookId, finished, finishedAt }) => {
+      if (finishedAt !== undefined && !(finished && Number.isSafeInteger(finishedAt)))
+        fail('INVALID_ARGUMENT', 'Expected a time, with finished', { field: 'finishedAt' });
+      const at = (finishedAt as number | undefined) ?? Date.now();
+      return updateBook(bookId, { finishedAt: finished ? (book(bookId).finishedAt ?? at) : null });
+    },
     txt_prepare: ({ bookId }) => prepareTxt(String(bookId)),
     txt_preview_split: async ({ bookId, chapterRegex, headingMaxChars }) => {
       try {

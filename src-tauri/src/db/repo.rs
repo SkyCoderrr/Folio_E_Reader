@@ -118,13 +118,22 @@ impl Database {
         self.with(|c| get(c, self, id))
             .map(|book| inspect(self, vec![book]).remove(0))
     }
-    pub fn set_finished(&self, id: &str, finished: bool) -> Result<BookRecord, AppError> {
+    /// `at`: the time of an earlier mark that is given back; now without one.
+    pub fn set_finished(
+        &self,
+        id: &str,
+        finished: bool,
+        at: Option<UnixMs>,
+    ) -> Result<BookRecord, AppError> {
         validate_id(id)?;
+        if at.is_some_and(|at| !finished || at.unsigned_abs() > SAFE_INTEGER) {
+            return Err(invalid("finishedAt", "Expected a time, with finished"));
+        }
         self.with(|c| {
             let tx = c.transaction().map_err(db_error)?;
             tx.execute(
                 "UPDATE books SET finished_at=CASE WHEN ?2 THEN coalesce(finished_at,?3) END WHERE id=?1",
-                params![id, finished, now()],
+                params![id, finished, at.unwrap_or_else(now)],
             )
             .map_err(db_error)?;
             let book = get(&tx, self, id)?;
