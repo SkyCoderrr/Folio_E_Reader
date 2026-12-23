@@ -479,7 +479,7 @@ it('defaults to one page and toggles twice with the locator and source preserved
   }
   expect(mocks.sourceDestroy).not.toHaveBeenCalled();
   expect(mocks.destroy).toHaveBeenCalledTimes(2);
-  expect(mocks.unsubscribe).toHaveBeenCalledTimes(8); // relocate, load, pastEnd, spread per replaced renderer
+  expect(mocks.unsubscribe).toHaveBeenCalledTimes(10); // relocate, load, layout, pastEnd, spread per replaced renderer
   expect(mocks.scroller).toHaveBeenCalledTimes(3);
   const created = vi.mocked(createRenderer).mock.results;
   expect(mocks.scroller.mock.calls[1]?.[0]).toBe(created[1]?.value.renderer);
@@ -2117,6 +2117,25 @@ it('the end panel comes only when more is asked for at the end, and leads back o
   const panel = () => document.querySelector('[role="dialog"]');
   // The renderer says so, whatever asked for the page: a key, a click or the wheel.
   const askAt = (t: number) => {
+it('the marks stay beside their lines while a panel moves the text aside, and follow a new layout', async () => {
+  window.innerWidth = 1400;
+  let marginLeft = 100;
+  withBookmarks([mark('1', 50)]);
+  mocks.rect.mockImplementation(() => ({ left: 260, right: 270, top: 200, bottom: 224, marginLeft }));
+  await open();
+  const layer = () => container.querySelector<HTMLElement>('[data-bookmark-marks]')!;
+  const painted = () => act(async () => void (await new Promise((done) => setTimeout(done, 40))));
+  await painted();
+  expect(layer().querySelectorAll('button')).toHaveLength(1);
+  await key('KeyT');
+  expect(layer().style.marginLeft).toBe('var(--sidebar-width)');
+  marginLeft = 60;
+  await act(async () => emit('layout', null));
+  await painted();
+  expect((layer().firstElementChild as HTMLElement).style.left).toBe('42px');
+  await key('KeyA');
+  expect(layer().querySelectorAll('button')).toHaveLength(1);
+});
     now = t;
     return act(async () => emit('pastEnd', null));
   };

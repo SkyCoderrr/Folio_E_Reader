@@ -89,7 +89,7 @@ export class FlowRenderer implements Renderer {
   #book: BookSource | null = null;
   #style: CompiledStyle | null = null;
   #slots: FlowSlots | null = null;
-  #ls: Listeners = { relocate: new Set(), section: new Set(), load: new Set(), spread: new Set(), pastEnd: new Set() };
+  #ls: Listeners = { relocate: new Set(), section: new Set(), load: new Set(), spread: new Set(), layout: new Set(), pastEnd: new Set() };
   #pinned = new Set<number>();
   #pinCount = new Map<number, number>();
   #velocity = new ScrollVelocity();
@@ -145,6 +145,7 @@ export class FlowRenderer implements Renderer {
       onLayoutChanged: () => {
         this.#scheduleUpdate();
         this.#checkEnd();
+        this.#emit('layout', null);
       },
       onAnchored: (from, to) => {
         if (this.#held && at(from, this.#held.top)) this.#held.top = to;
@@ -593,6 +594,7 @@ export class FlowRenderer implements Renderer {
     slots.scroller.scrollTop = t.scrollTop;
     this.#held = { ...this.#held, anchor: a, top: slots.scroller.scrollTop };
     if (t.exact) slots.textAnchor = textAnchorOf(a);
+    this.#emit('layout', null);
   }
 
   #emitRelocate(reason: RelocateReason, anchor?: Anchor): void {

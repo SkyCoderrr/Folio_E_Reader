@@ -184,7 +184,10 @@ export class PaginatorRenderer implements Renderer {
         if (f.doc && !frames.isPlaceholder(f.index)) this.#events.emit('load', { index: f.index, doc: f.doc });
         this.#keepInBounds();
       },
-      onReflow: (f) => this.#onReflow(f),
+      onReflow: (f) => {
+        this.#onReflow(f);
+        this.#events.emit('layout', null);
+      },
       listen: (f, doc) => this.#pointer.attach(doc, doc, () => f.iframe.getBoundingClientRect().left),
       onReplace: () => this.#comeToRest(),
       onRetry: (i) => this.#retry(i),
@@ -651,6 +654,7 @@ export class PaginatorRenderer implements Renderer {
     this.#viewAnchor = live;
     this.#place(a.index, column);
     this.#hold = hold;
+    this.#events.emit('layout', null);
     if (reason) this.#emitRelocate(reason);
   }
 

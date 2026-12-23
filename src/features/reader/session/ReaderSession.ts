@@ -615,6 +615,7 @@ export class ReaderSession {
       renderer.on('spread', ({ pagesPerView }) => this.#set({ effectivePages: pagesPerView })),
     ];
     try {
+      renderer.on('layout', this.#scheduleMarks),
       await renderer.mount(
         this.#host, source,
         compileStyle(style, { styleOverride: settings.epub.styleOverride, format: this.book.format }),

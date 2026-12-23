@@ -358,18 +358,15 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
     >
       <div ref={host} className="reader-mount" data-reading-surface="" tabIndex={-1} style={mountShift} />
       <SizeLabel px={state?.sizeLabel.px ?? null} stamp={state?.sizeLabel.stamp ?? 0} />
-      {state &&
-        !suspended &&
-        !sidebarOpen &&
-        !appearanceOpen &&
-        !txtMode &&
-        <div data-bookmark-marks="" style={{ '--accent': 'var(--page-accent)' } as CSSProperties}>
+      {state && !suspended && (
+        <div className={chromeStyles.marks} data-bookmark-marks="" style={{ ...mountShift, '--accent': 'var(--page-accent)' } as CSSProperties}>
           {state.marks.map((mark) => (
-            <div key={mark.id} style={{ position: 'absolute', left: mark.left, top: mark.top }}>
+            <div key={mark.id} style={{ left: mark.left, top: mark.top }}>
               <BookmarkMark onClick={() => session?.deleteBookmark(mark.id)} />
             </div>
           ))}
-        </div>}
+        </div>
+      )}
       {state?.cue && !suspended && <ArrivalTick cue={state.cue} shift={mountShift} />}
       {session && state && ready && (
         <div className={chromeStyles.dock} style={mountShift}>

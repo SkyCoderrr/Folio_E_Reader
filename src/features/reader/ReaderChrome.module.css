@@ -116,6 +116,18 @@
   transition: opacity var(--dur-chrome-show) ease;
 }
 
+/* The bookmark marks lie over the reading surface and move aside with it. */
+.marks {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  pointer-events: none;
+}
+.marks > * {
+  position: absolute;
+  pointer-events: auto;
+}
+
 /* What floats over the text above the footer: the way back after a jump, the auto-scroll controls. */
 .dock {
   position: absolute;
