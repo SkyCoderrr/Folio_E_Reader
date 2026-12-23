@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Info } from 'lucide-react';
 import { ColorField, ResetDot, Segmented, Slider, Switch } from '../../ui/kit';
 import { useSettings } from '../../state/settingsStore';
@@ -189,10 +189,11 @@ function ContrastNote({ of, problem }: { of: 'text' | 'accent'; problem: string 
   );
 }
 
-/** The colours of a theme. */
+/** The colours of a theme. What was typed wrong for one look is not carried into the next. */
 export function ColourRows() {
+  const look = useSettings((s) => s.look);
   return (
-    <>
+    <Fragment key={look}>
       <ColorRow label="Background" path="colors.background" />
       <div>
         <ColorRow label="Text" path="colors.text" />
@@ -203,7 +204,7 @@ export function ColourRows() {
         <ContrastNote of="accent" problem="Links are hard to see on this background." />
       </div>
       <SelectionRows />
-    </>
+    </Fragment>
   );
 }
 

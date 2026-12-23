@@ -110,7 +110,7 @@ export default function TocDemo() {
         onBookmarkDelete={(id) => {
           const gone = bms.find((b) => b.id === id);
           setBms((l) => l.filter((b) => b.id !== id));
-          toast('Bookmark deleted', {
+          toast('Bookmark removed', {
             action: {
               label: 'Undo',
               onClick: () => gone && setBms((l) => [...l, gone].sort((a, b) => a.progress - b.progress)),

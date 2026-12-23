@@ -32,12 +32,12 @@ export function GoToPosition({ progress, open, onOpenChange, places, onGo, focus
       open={open}
       onOpenChange={onOpenChange}
       focusHome={() => focusHome(left.current)}
+      tooltip={{ label: 'Go to a chapter or position', shortcut, align: 'end', above: true }}
       trigger={
         <button
           type="button"
           className={styles.percent}
           aria-label={`${bookPercent(progress)} read. Go to a chapter or position`}
-          title={shortcut ? `Go to a chapter or position (${shortcut})` : 'Go to a chapter or position'}
         >
           {bookPercent(progress)}
         </button>

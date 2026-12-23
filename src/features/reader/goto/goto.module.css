@@ -39,7 +39,6 @@
   border-radius: var(--radius-md);
   color: var(--text-1);
   cursor: default;
-  user-select: none;
 }
 .row[aria-selected='true'] {
   background: var(--active-tint);

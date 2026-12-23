@@ -12,8 +12,11 @@ import { invoke, isAppError } from '../ipc/commands';
 import { listen } from '../ipc/events';
 import { useSettings } from './settingsStore';
 import { bookNames, importSummary, mergeReports, type ImportReport } from './importSummary';
+import { undoToast } from '../ui/undoToast';
 import {
+  bookNoun,
   filterBooks,
+  isFinished,
   searchBooks,
   type ColumnSort,
   type FormatFilter,
@@ -375,7 +378,23 @@ export function createLibraryStore(settings = useSettings) {
           );
       },
       setFinished: async (ids, finished) => {
-        for (const bookId of ids) upsert(await invoke('book_set_finished', { bookId, finished }));
+        const changed = get().books.filter((b) => ids.includes(b.id) && isFinished(b) !== finished);
+        for (const { id } of changed)
+          upsert(await invoke('book_set_finished', { bookId: id, finished }));
+        const { filter, formatFilter, books } = get();
+        const now = changed.flatMap(({ id }) => books.find((b) => b.id === id) ?? []);
+        if (filterBooks(now, filter, formatFilter).length === now.length) return;
+        // It is gone from the list that was asked for, as if it had been removed.
+        const back = now.map((b) => b.id);
+        const as = finished ? 'as finished' : 'as not finished';
+        const text = back.length > 1 ? `${bookNoun(now)} marked ${as}` : `Marked ${as}`;
+        undoToast(`finished ${back}`, text, {
+          undo: () =>
+            get()
+              .setFinished(back, !finished)
+              .then(() => set({ selection: back, reveal: { ids: back } }))
+              .catch((e: unknown) => toast.error(errorMessage(e))),
+        });
       },
       open: async (id) => {
         const attempt = ++opening;

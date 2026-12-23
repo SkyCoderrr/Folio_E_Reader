@@ -37,8 +37,8 @@ function fieldYields(e: KeyboardEvent): boolean {
  * A field saves what was typed when focus leaves it. Leave and return, so that a shortcut used from
  * the field acts on the value typed there and never loses it (closing the book, one size larger).
  */
-function commitDraft(e: KeyboardEvent): void {
-  const field = (e.target as Element | null)?.closest?.<HTMLElement>('input, textarea');
+export function commitDraft(at: EventTarget | null): void {
+  const field = (at as Element | null)?.closest?.<HTMLElement>('input, textarea');
   if (!field || !isEditing(field) || field.ownerDocument.activeElement !== field) return;
   field.blur();
   field.focus({ preventScroll: true });
@@ -119,7 +119,7 @@ export function installKeyRouter(target: Window, options: RouterOptions): () => 
     for (const scope of SCOPE_PRIORITY.filter((s) => active.includes(s))) {
       for (const [action, chords] of Object.entries(map) as [ActionId, string[]][]) {
         if (!inScope(action, scope) || !chords.includes(chord)) continue;
-        if (action !== 'dismiss') commitDraft(e);
+        if (action !== 'dismiss') commitDraft(e.target);
         if (options.handle(action, 'down', e)) {
           held.set(e.code, action);
           e.preventDefault();

@@ -5,6 +5,7 @@ import { useOverlay } from '../state/overlayStore';
 import { closeFocus, fromKeyboard } from './closeFocus';
 import { useFocusHome } from './focusHome';
 import { useScrollEdges } from './scrollEdges';
+import { Tooltip, type TriggerTooltip } from './Tooltip';
 import styles from './kit.module.css';
 
 export type MenuEntry =
@@ -21,10 +22,13 @@ export type MenuEntry =
  */
 export function Menu({
   trigger,
+  tooltip,
   items,
   onOpenChange,
 }: {
   trigger: ReactElement;
+  /** Of the trigger, while this is closed. */
+  tooltip?: TriggerTooltip;
   items: MenuEntry[];
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -50,6 +54,7 @@ export function Menu({
     onOpenChange?.(next);
   };
   useOverlay(useId(), 'modal', open, () => change(false));
+  const button = <BaseMenu.Trigger ref={triggerRef} render={trigger} />;
   return (
     <BaseMenu.Root
       open={open}
@@ -62,7 +67,13 @@ export function Menu({
         run?.();
       }}
     >
-      <BaseMenu.Trigger ref={triggerRef} render={trigger} />
+      {tooltip ? (
+        <Tooltip {...tooltip} hidden={open}>
+          {button}
+        </Tooltip>
+      ) : (
+        button
+      )}
       <BaseMenu.Portal>
         <BaseMenu.Positioner className={styles.positioner} sideOffset={4}>
           <BaseMenu.Popup

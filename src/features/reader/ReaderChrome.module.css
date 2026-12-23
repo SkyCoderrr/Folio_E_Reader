@@ -58,8 +58,6 @@
   box-shadow: 0 -1px 0 var(--border-strong);
   font: var(--fw-regular) var(--fs-caption) / var(--lh-caption) var(--font-ui);
   font-variant-numeric: tabular-nums;
-  user-select: none;
-  -webkit-user-select: none;
 }
 
 .chrome[data-visible='true'] .top,
@@ -88,8 +86,6 @@
   text-align: right;
   white-space: nowrap;
   pointer-events: none;
-  user-select: none;
-  -webkit-user-select: none;
   color: var(--page-text-2);
   font: var(--fw-regular) var(--fs-caption) / var(--lh-caption) var(--font-ui);
   font-variant-numeric: tabular-nums;

@@ -36,6 +36,7 @@ A lean, keyboard-first e-book reader for Windows, built for long reading session
 | T / Ctrl+B | Contents / bookmarks |
 | H | Keep the toolbar visible, or let it hide again |
 | Ctrl+D | Add or remove a bookmark |
+| Ctrl+Z | Undo, while the message that offers it is shown |
 | A | Appearance: text, spacing, themes |
 | M / D | Switch scroll and paged / one and two pages |
 | S | Start or stop auto-scroll |

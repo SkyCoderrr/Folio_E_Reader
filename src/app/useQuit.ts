@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { toast } from 'sonner';
+import { commitDraft } from '../engine/input/keyRouter';
 import { copyDraft } from '../features/notes/copyDraft';
 import { DRAFT_TOAST, noteEditor } from '../features/notes/noteEditor';
 import { noteStore } from '../features/notes/noteStore';
@@ -57,6 +58,7 @@ export function useQuit(
 
   /** What may not be written yet. One that fails does not stop the others. */
   const saveAll = useCallback(async () => {
+    commitDraft(document.activeElement);
     const failed = (e: unknown) => console.warn('Position flush failed', e);
     await Promise.all([
       settleWithin(PLACE_MS, [saveRef.current?.().catch(failed), flushSettings().catch(failed)]),

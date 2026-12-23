@@ -12,6 +12,7 @@ import type {
   AnnotationsListResult,
 } from '@contract/types';
 import { toast } from 'sonner';
+import { dropToast, undoToast } from '../../ui/undoToast';
 import {
   annotationAdd,
   annotationRemove,
@@ -378,38 +379,37 @@ export const failed = (what: string, id: string) => (error: unknown) => {
 interface Asked {
   /** The highlight it is about. */
   id: string;
-  /** The message that offers another try; null while it is being written. */
-  shown: string | null;
+  /** The message that offers another try is there; otherwise it is being written. */
+  shown: boolean;
   run: () => void;
 }
 const asked = new Set<Asked>();
-let tries = 0;
+/** What the messages about a highlight are about; and where it is in the list, once it is back. */
+const subject = (id: string) => `note-${id}`;
+const rowOf = ({ id }: Annotation) => `[data-note-row="${id}"]`;
 /** Undo. What it brings back is nowhere else, so when it fails it can be tried again, and again. */
-const undo = (id: string, what: string, work: () => Promise<unknown>) => {
-  const one: Asked = { id, shown: null, run: () => run() };
-  const run = (): void => {
-    if (asked.has(one) && one.shown === null) return; // a double click
-    const last = one.shown;
-    one.shown = null;
-    if (last !== null) toast.dismiss(last);
+const undo = (id: string, what: string, work: () => Promise<string | void>) => {
+  const one: Asked = { id, shown: false, run: () => void run() };
+  const run = async (): Promise<string | void> => {
+    if (asked.has(one) && !one.shown) return; // asked for twice
+    one.shown = false;
+    dropToast(subject(id));
     asked.add(one);
-    void work().then(
-      () => asked.delete(one),
-      (error: unknown) => {
-        console.warn('[notes]', error);
-        // Another id for each try: Sonner takes a clicked message away a moment later, by its id.
-        const shown = `note-undo-${++tries}`;
-        one.shown = shown;
-        toast.error(what, {
-          id: shown,
-          duration: Infinity,
-          closeButton: true,
-          action: { label: 'Try again', onClick: run },
-          // Closed by the reader: it is not wanted back.
-          onDismiss: () => void (one.shown === shown && asked.delete(one)),
-        });
-      },
-    );
+    try {
+      const row = await work();
+      asked.delete(one);
+      return row;
+    } catch (error) {
+      console.warn('[notes]', error);
+      one.shown = true;
+      undoToast(subject(id), what, {
+        failed: true,
+        duration: Infinity,
+        label: 'Try again',
+        undo: run,
+        onGone: () => asked.delete(one), // closed by the reader: it is not wanted back
+      });
+    }
   };
   return run;
 };
@@ -426,26 +426,22 @@ export async function removeWithUndo(row: Annotation): Promise<void> {
     )(error);
   }
   const what = gone.note ? 'Highlight and note' : 'Highlight';
-  toast(`${what} removed`, {
-    id: `note-removed-${row.id}`,
-    action: {
-      label: 'Undo',
-      onClick: undo(gone.id, `${what} could not be restored.`, () => noteStore.restore(gone)),
-    },
+  undoToast(subject(gone.id), `${what} removed`, {
+    undo: undo(gone.id, `${what} could not be restored.`, async () =>
+      rowOf(await noteStore.restore(gone)),
+    ),
   });
 }
 
 /** Says that highlights were made into one, and offers to take them apart again. */
 export function tellJoined(joined: Joined): void {
   if (!joined.gone.length) return;
-  toast(joined.gone.length === 1 ? 'Joined with the highlight there' : 'Highlights joined', {
-    id: `note-joined-${joined.row.id}`,
-    action: {
-      label: 'Undo',
-      onClick: undo(joined.row.id, 'The highlights could not be taken apart.', async () => {
-        if (!(await noteStore.part(joined)))
-          toast('The note was changed since, so the highlights stay joined.', { id: 'note-undo' });
-      }),
-    },
+  const { id } = joined.row;
+  const text = joined.gone.length === 1 ? 'Joined with the highlight there' : 'Highlights joined';
+  undoToast(subject(id), text, {
+    undo: undo(id, 'The highlights could not be taken apart.', async () => {
+      if (!(await noteStore.part(joined)))
+        undoToast(subject(id), 'The note was changed since, so the highlights stay joined.');
+    }),
   });
 }

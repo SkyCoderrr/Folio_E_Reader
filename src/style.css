@@ -7,8 +7,11 @@
 * {
   box-sizing: border-box;
 }
+/* The interface is no text to select: Ctrl+A, a double click or a drag never paints it. What can be
+   selected says so itself; fields always can, and the book has documents of its own. */
 body {
   margin: 0;
+  user-select: none;
 }
 html,
 body,

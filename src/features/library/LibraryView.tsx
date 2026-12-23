@@ -6,6 +6,7 @@ import { Button } from '../../ui/kit';
 import type { MenuEntry } from '../../ui/Menu';
 import { IconButton } from '../../ui/IconButton';
 import { TitleBar } from '../../ui/TitleBar';
+import { Tooltip } from '../../ui/Tooltip';
 import { useShortcuts } from '../../ui/useShortcut';
 import { useSettings } from '../../state/settingsStore';
 import { overlays } from '../../state/overlayStore';
@@ -516,9 +517,11 @@ export function LibraryView(props: LibraryViewProps) {
         actions={
           <>
             {props.onNotes && (
-              <Button variant="ghost" onClick={() => props.onNotes?.(null)}>
-                Notes
-              </Button>
+              <Tooltip label="Highlights and notes">
+                <Button variant="ghost" onClick={() => props.onNotes?.(null)}>
+                  Notes
+                </Button>
+              </Tooltip>
             )}
             <Button variant="ghost" onClick={props.onStats}>
               Reading stats
@@ -569,13 +572,15 @@ export function LibraryView(props: LibraryViewProps) {
             </div>
           )}
           {ready && (
-            <Button
-              variant="primary"
-              onClick={onAddBooks}
-              aria-keyshortcuts={shortcut('library.import')}
-            >
-              Add books
-            </Button>
+            <Tooltip label="Add books" shortcut={shortcut('library.import')} align="end">
+              <Button
+                variant="primary"
+                onClick={onAddBooks}
+                aria-keyshortcuts={shortcut('library.import')}
+              >
+                Add books
+              </Button>
+            </Tooltip>
           )}
         </div>
 

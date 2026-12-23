@@ -419,6 +419,7 @@ function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarPr
           <button
             type="button"
             className={styles.bmMain}
+            data-bookmark-row={b.id}
             onClick={() => onBookmarkOpen(b.id)}
             onKeyDown={(e) => {
               if (e.key === 'Delete') {
@@ -439,8 +440,8 @@ function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarPr
           <button
             type="button"
             className={styles.bmDelete}
-            aria-label={`Delete bookmark: ${b.label}`}
-            title="Delete"
+            aria-label={`Remove bookmark: ${b.label}`}
+            title="Remove"
             onClick={(e) => remove(b.id, i, e.detail === 0)}
           >
             <Trash2 size={16} strokeWidth={1.5} />

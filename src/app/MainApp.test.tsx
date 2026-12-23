@@ -281,6 +281,20 @@ it('does not go to the highlight later when its book did not open', async () => 
   expect(takeNoteVisit(books[1]!.id)).toBeNull();
 });
 
+it('takes over the value that is being typed before it quits', async () => {
+  await start();
+  const field = document.body.appendChild(document.createElement('input'));
+  const seen: string[] = [];
+  field.addEventListener('blur', () => seen.push(field.value), { once: true });
+  field.focus();
+  field.value = '27';
+  await act(async () => ipc.listeners.get('app://close-requested')!(null));
+  await settle();
+  expect(seen).toEqual(['27']);
+  expect(ipc.invoke).toHaveBeenCalledWith('app_quit', {});
+  field.remove();
+});
+
 it('makes no highlight of a note card that is still empty when it quits', async () => {
   const add = vi.spyOn(noteStore, 'add').mockResolvedValue(noteRow('1'));
   await start();

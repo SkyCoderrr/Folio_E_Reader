@@ -81,3 +81,12 @@ it('disables switch and tab indicator transitions under reduced motion', () => {
   expect(reduced).toContain('.tabIndicator');
   expect(reduced).toMatch(/transition:\s*none/);
 });
+
+it('a double click or Ctrl+A marks nothing of the interface: what may be copied says so itself', () => {
+  expect(/\bbody\s*\{[^}]*\buser-select:\s*none/.test(readFileSync(join(SRC, 'style.css'), 'utf8'))).toBe(true);
+  const again = walk(SRC)
+    .filter((f) => f.endsWith('.module.css'))
+    .filter((f) => /user-select:\s*none/.test(readFileSync(f, 'utf8')))
+    .map((f) => relative(SRC, f).split(sep).join('/'));
+  expect(again).toEqual([]);
+});

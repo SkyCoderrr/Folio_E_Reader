@@ -93,8 +93,15 @@ function CustomColours() {
   const [open, setOpen] = useState(false);
   const id = useId();
   const modified = useOverridden('colors');
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    // It is the last section: what unfolds would lie below the edge.
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    section.current?.scrollIntoView?.({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
+  }, [open]);
   return (
-    <section className={styles.section} aria-label="Custom colours">
+    <section ref={section} className={styles.section} aria-label="Custom colours">
       <h3 className={styles.heading}>
         <button
           type="button"

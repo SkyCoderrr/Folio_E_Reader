@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { ActionId, BossKeyStatus, Chord } from '@contract/types';
 import { isAppError } from '../../ipc/commands';
 import { errorCopy } from '../../ipc/errorCopy';
+import { useOverlay } from '../../state/overlayStore';
 import { Button, ResetDot, Switch } from '../../ui/kit';
 import {
   MAX_CHORDS_PER_ACTION,
@@ -197,29 +198,49 @@ export function KeyboardPane(p: KeyboardPaneProps) {
     });
   }
 
-  // Capture the next chord. Esc cancels recording, so Esc is bound by Reset, not by recording.
+  // An open question is on top: Escape answers Cancel, wherever the focus is.
+  const answer = (yes: boolean) => {
+    if (!notice?.replace) return;
+    focusRow(notice.target);
+    if (yes) notice.replace();
+    setNotice(null);
+  };
+  useOverlay(useId(), 'screen', !!notice?.replace, () => answer(false));
+
+  // Capture the next chord. Esc cancels recording, so Esc is bound by Reset, not by recording. So
+  // does whatever else the reader turns to: a press outside the row, or another window.
   useEffect(() => {
     if (!recording) return;
+    const cancel = () => setRecording(null);
+    const onPress = (e: PointerEvent) => {
+      if (!(e.target as Element).closest('[data-recording]')) cancel();
+    };
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        setRecording(null); // Tab moves on, as it does everywhere: focus leaves with it
+        cancel(); // Tab moves on, as it does everywhere: focus leaves with it
         return;
       }
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
       if (e.code === 'Escape' && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
-        setRecording(null);
+        cancel();
         return;
       }
       const chord = chordFromEvent(e);
       if (!chord) return;
-      setRecording(null);
+      cancel();
       if (recording === 'boss') void commitBoss(chord);
       else commitAction(recording, chord);
     };
     window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
+    window.addEventListener('pointerdown', onPress, true);
+    window.addEventListener('blur', cancel);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('pointerdown', onPress, true);
+      window.removeEventListener('blur', cancel);
+    };
   });
 
   const bossNotice = notice?.target === 'boss' ? notice : null;
@@ -255,7 +276,7 @@ export function KeyboardPane(p: KeyboardPaneProps) {
           <Switch label="Enabled" checked={p.bossEnabled} onChange={p.onBossEnabled} />
         </Row>
         <div className={styles.keyTable}>
-          <div className={styles.keyRow}>
+          <div className={styles.keyRow} data-recording={recording === 'boss' || undefined}>
             <div className={styles.keyLabel}>Shortcut</div>
             <div className={styles.chips}>
               {recording === 'boss' ? <Recording /> : <Chip chord={p.bossChord} label="Boss key" />}
@@ -375,22 +396,8 @@ export function KeyboardPane(p: KeyboardPaneProps) {
                         <span>{n.text}</span>
                         {n.replace ? (
                           <>
-                            <Button
-                              onClick={() => {
-                                focusRow(r.actionId);
-                                n.replace!();
-                                setNotice(null);
-                              }}
-                            >
-                              Replace
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              onClick={() => {
-                                focusRow(r.actionId);
-                                setNotice(null);
-                              }}
-                            >
+                            <Button onClick={() => answer(true)}>Replace</Button>
+                            <Button variant="ghost" onClick={() => answer(false)}>
                               Cancel
                             </Button>
                           </>

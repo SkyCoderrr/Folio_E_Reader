@@ -9,8 +9,6 @@
   /* hairline below the 40 px bar without eating into the caption buttons' height */
   box-shadow: 0 1px 0 var(--border);
   font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
-  user-select: none;
-  -webkit-user-select: none;
   cursor: default;
 }
 /* Focused only by script, as a place to go on from with Tab. */

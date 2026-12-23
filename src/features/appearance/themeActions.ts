@@ -1,5 +1,5 @@
 import type { Preset } from '@contract/types';
-import { toast } from '../../ui/kit';
+import { dropToast, undoToast } from '../../ui/undoToast';
 import { useSettings, type Discarded } from '../../state/settingsStore';
 
 const api = () => useSettings.getState();
@@ -36,26 +36,20 @@ export function suggestedName(from: Preset, presets: readonly Preset[]): string 
   return name(n);
 }
 
-const MESSAGE = 'theme-switch';
+const MESSAGE = 'theme';
 /** Counts the steps, so that a message that had to wait does not cover a later one. */
 let step = 0;
 
 /** Every theme message takes the place of the one before: only the last step can be undone. */
 function say(text: string, discarded?: Discarded | null, label = 'Undo') {
   step++;
-  const onClick = (e: { preventDefault(): void }) => {
+  const undo = () => {
     const { edit } = api();
     const name = edit && byId(edit.id).name;
     const interrupted = discarded?.undo();
-    if (!interrupted) return;
-    e.preventDefault(); // the message stays and says something new
-    say(`You are no longer editing “${name}”.`, interrupted);
+    if (interrupted) say(`You are no longer editing “${name}”.`, interrupted);
   };
-  toast(text, {
-    id: MESSAGE,
-    duration: 6000,
-    action: discarded ? { label, onClick } : undefined,
-  });
+  undoToast(MESSAGE, text, discarded ? { label, undo } : undefined);
 }
 
 /** Says that a theme is saved once it is; a write that fails has its own notice (settingsNotice). */
@@ -120,10 +114,7 @@ export function selectTheme(preset: Preset) {
 
 export function deleteTheme(preset: Preset) {
   const undo = api().deletePreset(preset.id);
-  toast(`Deleted “${preset.name}”`, {
-    duration: 6000,
-    action: { label: 'Undo', onClick: undo },
-  });
+  undoToast(`theme-deleted-${preset.id}`, `Deleted “${preset.name}”`, { undo });
 }
 
 export function startThemeEdit(preset: Preset) {
@@ -138,7 +129,7 @@ export function startThemeEdit(preset: Preset) {
     );
   else {
     step++;
-    toast.dismiss(MESSAGE); // its Undo would end the edit
+    dropToast(MESSAGE); // its Undo would end the edit
   }
 }
 

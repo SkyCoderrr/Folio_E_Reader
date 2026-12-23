@@ -30,6 +30,8 @@ export function NumberField({
   const input = useRef<HTMLInputElement>(null);
   const typed = useRef(false);
   const focused = useRef(false);
+  /** The press that brings the focus: the value is there to be replaced, unless part of it is marked. */
+  const arriving = useRef(false);
   // The draft lives inside the Base UI root: a new key is what discards it. That also replaces the
   // input, so focus moves over to the new one when the old one had it.
   const [draft, setDraft] = useState(0);
@@ -59,6 +61,13 @@ export function NumberField({
           aria-label={label}
           className={styles.input}
           style={unit ? { paddingRight: `calc(${unit.length * 0.7}ch + var(--space-4))` } : undefined}
+          onPointerDown={() => {
+            arriving.current = !focused.current;
+          }}
+          onClick={(e) => {
+            const { selectionStart, selectionEnd } = e.currentTarget;
+            if (arriving.current && selectionStart === selectionEnd) e.currentTarget.select();
+          }}
           onFocus={() => {
             focused.current = true;
           }}

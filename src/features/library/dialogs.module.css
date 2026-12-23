@@ -7,6 +7,11 @@
   background: var(--surface-0);
   list-style: none;
 }
+/* To copy: names of files and books. */
+.report,
+.facts dd {
+  user-select: text;
+}
 .names,
 .report,
 .facts {

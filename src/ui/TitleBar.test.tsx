@@ -104,3 +104,30 @@ it('restoring a minimized window reports the caption rects again (the page does 
   expect((ipc.invoke.mock.calls as unknown[][]).some(([command]) => command === 'window_set_caption_rects')).toBe(true);
   await act(async () => root.unmount());
 });
+
+it('maximizes on a double click only when both presses were on the empty part of this bar', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const show = (key: string) =>
+    act(async () => root.render(<TitleBar key={key} title="Book" leading={<button id="go">Settings</button>} />));
+  const press = (at: Element, detail: number) =>
+    act(async () => void at.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, detail })));
+  const maximized = () =>
+    (ipc.invoke.mock.calls as unknown[][]).filter(([command]) => command === 'window_toggle_maximize').length;
+  await show('a');
+  ipc.invoke.mockClear();
+  const bar = () => container.querySelector('header')!;
+  // The first press opened another screen, whose bar is under the second.
+  await press(container.querySelector('#go')!, 1);
+  await press(bar(), 2);
+  await press(container.querySelector('#go')!, 1);
+  await show('b');
+  await press(bar(), 2);
+  expect(maximized()).toBe(0);
+  await press(bar(), 1);
+  await press(bar(), 2);
+  expect(maximized()).toBe(1);
+  await act(async () => root.unmount());
+});

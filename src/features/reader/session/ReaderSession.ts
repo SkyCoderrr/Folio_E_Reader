@@ -26,7 +26,7 @@ import { measureEpubSections } from '../../../engine/book/epubMeasurements';
 import { searchMarks, type SearchHit, type TextPoint } from '../../../engine/search';
 import { compileStyle } from '../../../engine/style/compileStyle';
 import { installKeyRouter, isActivationKey, keyOwner } from '../../../engine/input/keyRouter';
-import { effectiveKeymap, type Scope } from '../../../engine/input/keymap';
+import { actionScope, effectiveKeymap, scopesMeet, type Scope } from '../../../engine/input/keymap';
 import { AutoScroller, type AutoScrollState } from '../../../engine/input/autoScroller';
 import { SmoothScroller, type HoldUnit } from '../../../engine/input/smoothScroller';
 import { pauseReading, subscribeReadingPause } from '../../../engine/input/pauseBus';
@@ -38,6 +38,7 @@ import { errorCopy } from '../../../ipc/errorCopy';
 import { useSettings, loadSettings, flushSettings } from '../../../state/settingsStore';
 import { notifySettingsError } from '../../../state/settingsNotice';
 import { overlays } from '../../../state/overlayStore';
+import { undoToast } from '../../../ui/undoToast';
 import { windowState } from '../../../ui/useWindowState';
 import type { BookSearch } from '../../search/searchController';
 import { hitInView, showHit } from '../../search/showHit';
@@ -61,7 +62,7 @@ import { contentsAnchors } from '../../toc/tocOffsets';
 import { ChapterMemory, type ChapterReadApi } from '../../toc/chapterMemory';
 import { sectionChapterLabels } from '../ReaderFooter.labels';
 import { ArrivalCue, sameCue, type Cue } from './arrivalCue';
-import { bookmarksInView, samePlace } from './bookmarksInView';
+import { bookmarksInView, placeKey, samePlace } from './bookmarksInView';
 import { EndOfBook } from './endOfBook';
 import { watchFrames } from './frameWatch';
 import { watchPointer } from './idleCursor';
@@ -292,7 +293,9 @@ export class ReaderSession {
         return { sectionIndex, charOffset, length: hit.length };
       },
       taken: (chord) =>
-        Object.values(effectiveKeymap(useSettings.getState().settings.keybindings)).some((chords) => chords.includes(chord)),
+        (Object.entries(effectiveKeymap(useSettings.getState().settings.keybindings)) as [ActionId, string[]][]).some(
+          ([action, chords]) => chords.includes(chord) && scopesMeet(actionScope(action), 'reader'),
+        ),
     });
     this.#tracker.configure(stats.enabled, stats.idleTimeoutSec * 1000);
     this.#tracker.visibility(false);
@@ -1093,15 +1096,22 @@ export class ReaderSession {
     while (last !== this.#bookmarkWrites);
   }
 
-  async #addBookmark(args: Pick<Bookmark, 'locator' | 'chapterTitle' | 'snippet'>): Promise<void> {
+  /** A place has one bookmark: the one that is there by now is as good as another. */
+  async #addBookmark(args: Pick<Bookmark, 'locator' | 'chapterTitle' | 'snippet'>): Promise<Bookmark> {
+    // Undo can come from the library, or after the same book was opened again.
+    const sessions = [...new Set([this, ...running])].filter((s) => s.book.id === this.book.id);
+    const there = sessions.flatMap((s) => s.#state.bookmarks).find((b) => samePlace(b.locator, args.locator));
+    if (there) return there;
     const added = await invoke('bookmark_add', { bookId: this.book.id, ...args });
     this.#late?.set(added.id, args.locator);
-    // Undo can come from the library, or after the same book was opened again.
-    for (const s of new Set([this, ...running]))
-      if (s.book.id === this.book.id) s.#setBookmarks([...s.#state.bookmarks.filter((b) => b.id !== added.id), added]);
+    for (const s of sessions) s.#setBookmarks([...s.#state.bookmarks.filter((b) => b.id !== added.id), added]);
+    return added;
   }
 
-  /** Each removal keeps its own message, so that a later one never takes away its Undo. */
+  /** What a message about bookmarks is about: a newer one about the same places takes its place. */
+  #placesOf = (rows: readonly Pick<Bookmark, 'locator'>[]): string =>
+    ['bookmark', this.book.id, ...rows.map((row) => placeKey(row.locator))].join(' ');
+
   async #removeBookmarks(rows: readonly Bookmark[]): Promise<void> {
     const removed: Bookmark[] = [];
     try {
@@ -1112,24 +1122,27 @@ export class ReaderSession {
       }
     } finally {
       if (removed.length)
-        toast(removed.length > 1 ? `${removed.length} bookmarks deleted` : 'Bookmark deleted', {
-          id: `bookmark-deleted-${removed[0]!.id}`,
-          action: { label: 'Undo', onClick: () => void this.#restoreBookmarks(removed) },
+        undoToast(this.#placesOf(removed), removed.length > 1 ? `${removed.length} bookmarks removed` : 'Bookmark removed', {
+          undo: () => this.#restoreBookmarks(removed),
         });
     }
   }
 
   /** Undo. It stays on screen after the book is closed and works there too. */
-  #restoreBookmarks(rows: readonly Bookmark[]): Promise<void> {
-    return (this.#bookmarkWrites = this.#bookmarkWrites.then(async () => {
+  async #restoreBookmarks(rows: readonly Bookmark[]): Promise<string | void> {
+    let first: Bookmark | undefined;
+    await (this.#bookmarkWrites = this.#bookmarkWrites.then(async () => {
       try {
-        for (const { locator, chapterTitle, snippet } of rows)
-          await this.#addBookmark({ locator, chapterTitle, snippet });
+        for (const { locator, chapterTitle, snippet } of rows) {
+          const back = await this.#addBookmark({ locator, chapterTitle, snippet });
+          first ??= back;
+        }
       } catch (e) {
         console.warn('[reader] bookmark undo', e);
         toast.error('The bookmark could not be restored.', { id: 'bookmark-undo' });
       }
     }));
+    if (first) return `[data-bookmark-row="${first.id}"]`;
   }
 
   deleteBookmark = (id: string): void =>
@@ -1156,8 +1169,8 @@ export class ReaderSession {
       try {
         const rows = bookmarksInView(this.#state.bookmarks, here, (at) => shown.some((place) => samePlace(place, at)));
         if (rows.length) return await this.#removeBookmarks(rows);
-        await this.#addBookmark({ locator, chapterTitle, snippet });
-        if (!this.#disposed) toast('Bookmark added', { id: 'bookmark-added', duration: 2000 });
+        const added = await this.#addBookmark({ locator, chapterTitle, snippet });
+        if (!this.#disposed) undoToast(this.#placesOf([added]), 'Bookmark added', { duration: 2000 });
       } finally {
         this.#marking.delete(locator);
       }

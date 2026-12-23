@@ -10,13 +10,13 @@ import {
   notifySettingsError,
   settingsErrorCopy,
 } from '../state/settingsNotice';
-import { toast } from 'sonner';
 import { moveSummary } from '../state/importSummary';
 import { useLibrary, errorMessage } from '../state/libraryStore';
 import { DEFAULT_KEYMAP, actionScope, effectiveKeymap } from '../engine/input/keymap';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { actionLabel } from '../features/settings/actionLabels';
 import { Button, Dialog } from '../ui/kit';
+import { undoToast } from '../ui/undoToast';
 import styles from './SettingsScreen.module.css';
 
 /**
@@ -195,9 +195,8 @@ export function SettingsScreen({
           onResetAllBindings={() => {
             const { keybindings } = settings;
             patch({ keybindings: null });
-            toast('All shortcuts are back to their defaults.', {
-              duration: 6000,
-              action: { label: 'Undo', onClick: () => patch({ keybindings }) },
+            undoToast('shortcuts', 'All shortcuts are back to their defaults.', {
+              undo: () => patch({ keybindings }),
             });
           }}
         />

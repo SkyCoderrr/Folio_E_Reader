@@ -51,6 +51,8 @@ export interface SettingsState {
   rejected: Readonly<Record<string, unknown>>;
   effectiveStyle: ReadingStyle;
   presetsList: Preset[];
+  /** Another number each time the whole look is replaced: by another theme, or by Reset changes. */
+  look: number;
   /** Lasts until it is saved or cancelled, or another theme becomes the active one. */
   edit: ThemeEdit | null;
   load(): Promise<void>;
@@ -242,7 +244,8 @@ export function createSettingsStore() {
       const rejected = Object.fromEntries(
         Object.entries(get().rejected).filter(([path]) => !touches(patch, path)),
       );
-      set({ ...show(settings), error: null, rejected });
+      const replaced = 'activePresetId' in patch || patch.styleOverrides === null;
+      set({ ...show(settings), error: null, rejected, look: get().look + (replaced ? 1 : 0) });
       schedule();
     };
     const look = (): Look => {
@@ -343,6 +346,7 @@ export function createSettingsStore() {
     };
     return {
       ...derived(acknowledged),
+      look: 0,
       edit: null,
       loaded: false,
       error: null,
