@@ -12,6 +12,7 @@
  * stripMath.ts) and the view shows `cols` consecutive columns. A page turn moves the strip by one
  * pitch with a short transform-only ease-out; two pages per view advance ONE page per step.
  */
+import type { PageRoom } from '../bars';
 import { MIN_COLUMN_PX } from '../flow/flowMath';
 
 /** Two pages (or one) side by side across the viewport: the spread the filmstrip shows. */
@@ -21,7 +22,8 @@ export interface SpreadInput {
   /** layout.pageGap: desk gutter between the two pages. */
   gapPx: number;
   marginXPx: number;
-  marginYPx: number;
+  /** Room above and below the text (pageRoom). */
+  room: PageRoom;
   /** null = fill the page. */
   maxLineWidthPx: number | null;
   /**
@@ -48,8 +50,8 @@ export interface SpreadGeometry {
   pageInset: number;
   /** Space between the two text columns = right inset + gap + left inset. */
   colGap: number;
-  /** Vertical page margin, clamped so at least one line's worth of text height remains. */
-  marginY: number;
+  /** Room above the text, clamped with that below so at least one line's worth of text height remains. */
+  textTop: number;
   /** Text height of one page (= multicol column-height). */
   textH: number;
   /** Section iframe: x in the scroller, and width (both text columns plus the gutter). */
@@ -74,9 +76,12 @@ export function spreadGeometry(i: SpreadInput): SpreadGeometry {
   const textW = Math.floor(Math.min(pageW, Math.max(Math.min(pageW, MIN_COLUMN_PX), capped)));
   const pageInset = Math.floor((pageW - textW) / 2);
   const colGap = cols === 2 ? pageW - textW + gapPx : 0;
-  const maxMarginY = Math.max(0, Math.floor((pageH - Math.min(pageH, MIN_TEXT_H)) / 2));
-  const marginY = Math.min(Math.max(0, Math.round(i.marginYPx)), maxMarginY);
-  const textH = pageH - 2 * marginY;
+  const top = Math.max(0, Math.round(i.room.top));
+  const bottom = Math.max(0, Math.round(i.room.bottom));
+  const spare = pageH - Math.min(pageH, MIN_TEXT_H);
+  const shrink = Math.min(1, spare / Math.max(1, top + bottom));
+  const textTop = Math.floor(top * shrink);
+  const textH = pageH - textTop - Math.floor(bottom * shrink);
   return {
     cols,
     rowH,
@@ -87,7 +92,7 @@ export function spreadGeometry(i: SpreadInput): SpreadGeometry {
     textW,
     pageInset,
     colGap,
-    marginY,
+    textTop,
     textH,
     frameLeft: spreadLeft + pageInset,
     frameW: cols * textW + (cols - 1) * colGap,
@@ -113,7 +118,8 @@ export interface PagedInput {
   viewportH: number;
   gapPx: number;
   marginXPx: number;
-  marginYPx: number;
+  /** Room above and below the text (pageRoom). */
+  room: PageRoom;
   maxLineWidthPx: number | null;
   /** Effective pages per view (after the narrow-window fallback). */
   cols: 1 | 2;
@@ -126,7 +132,7 @@ export interface PagedGeometry extends SpreadGeometry {
   pitch: number;
   /** Glyph overhang kept visible on each side of the text area (italic, hanging punctuation). */
   overhang: number;
-  /** Clip box in the host: [clipLeft, clipLeft + clipW] × [marginY, marginY + textH]. */
+  /** Clip box in the host: [clipLeft, clipLeft + clipW] × [textTop, textTop + textH]. */
   clipLeft: number;
   clipW: number;
 }
@@ -149,12 +155,12 @@ export function pagedGeometry(i: PagedInput): PagedGeometry {
   const colGap = g.cols === 1 ? overhang + HANG_PX : g.colGap;
   // Whole lines only fit a page, so a text height that is not a multiple of the line height leaves
   // a strip below the last line (up to one line: an "empty bar at the bottom" on tall windows).
-  // Trim the box to whole lines and give the remainder half to each margin: top and bottom match.
-  const { marginY, textH } = wholeLines(g.marginY, g.textH, i.lineHeightPx);
+  // Trim the box to whole lines and give the remainder half to each margin.
+  const { textTop, textH } = wholeLines(g.textTop, g.textH, i.lineHeightPx);
   const frameW = g.cols * g.textW + (g.cols - 1) * colGap;
   return {
     ...g,
-    marginY,
+    textTop,
     textH,
     colGap,
     frameW,
@@ -166,13 +172,13 @@ export function pagedGeometry(i: PagedInput): PagedGeometry {
 }
 
 /** Trim `textH` to a whole number of lines; the leftover px move into the vertical margin (halved). */
-export function wholeLines(marginY: number, textH: number, lineHeightPx: number | undefined): { marginY: number; textH: number } {
+export function wholeLines(textTop: number, textH: number, lineHeightPx: number | undefined): Pick<SpreadGeometry, 'textTop' | 'textH'> {
   const lh = lineHeightPx ?? 0;
-  if (!(lh >= 8) || !(textH >= 2 * lh)) return { marginY, textH };
+  if (!(lh >= 8) || !(textH >= 2 * lh)) return { textTop, textH };
   const lines = Math.floor((textH + 1e-6) / lh);
   const fitted = Math.min(textH, Math.ceil(lines * lh - 1e-6));
   const spare = textH - fitted;
-  return { marginY: marginY + Math.floor(spare / 2), textH: fitted };
+  return { textTop: textTop + Math.floor(spare / 2), textH: fitted };
 }
 
 type Columns = Pick<PagedGeometry, 'pitch' | 'textW'>;

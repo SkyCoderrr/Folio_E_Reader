@@ -1,5 +1,6 @@
+import type { ActionId } from '@contract/types';
 import { layoutKey } from '../../engine/input/keyboardLayout';
-import { eventChord, scopesMeet, type Scope } from '../../engine/input/keymap';
+import { actionsMeet, eventChord } from '../../engine/input/keymap';
 
 /**
  * Chord helpers for Settings. Grammar is the keymap's: `Ctrl+Alt+Shift+<code>` where the code is
@@ -121,7 +122,7 @@ export function validateBossChord(
 }
 
 export interface KeymapRow {
-  actionId: string;
+  actionId: ActionId;
   label: string;
   scope: string;
   chords: string[];
@@ -132,18 +133,16 @@ export interface KeymapRow {
  * The other actions that use `chord` where `actionId` works. An app-wide action can meet several:
  * the reader and the library each have their own Ctrl+F.
  */
-export function findConflicts<T extends Pick<KeymapRow, 'actionId' | 'scope' | 'chords'>>(
+export function findConflicts<T extends Pick<KeymapRow, 'actionId' | 'chords'>>(
   rows: readonly T[],
-  actionId: string,
+  actionId: ActionId,
   chord: string,
 ): T[] {
-  const me = rows.find((r) => r.actionId === actionId);
-  if (!me) return [];
   const c = normalizeChord(chord);
   return rows.filter(
     (r) =>
       r.actionId !== actionId &&
-      scopesMeet(r.scope as Scope, me.scope as Scope) &&
+      actionsMeet(r.actionId, actionId) &&
       r.chords.some((x) => normalizeChord(x) === c),
   );
 }

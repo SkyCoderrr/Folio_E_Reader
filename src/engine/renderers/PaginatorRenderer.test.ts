@@ -21,7 +21,7 @@ import { DEFAULT_READING_STYLE } from '../style/readingStyle';
 import type { CompiledStyle } from '../style/types';
 import type { SectionFrame } from './flow/sectionFrame';
 import type { SectionText } from './flow/sectionText';
-import type { PagedFramesHooks } from './paged/pagedFrames';
+import type { PagedFramesHooks, PageRules } from './paged/pagedFrames';
 import type { PagedGeometry } from './paged/pagedMath';
 import { PaginatorRenderer, type PaginatorRendererOptions } from './PaginatorRenderer';
 import type { RendererEventMap } from './Renderer';
@@ -46,6 +46,8 @@ const state = vi.hoisted(() => ({
   /** Sections shown as a placeholder page, and every retry asked for. */
   broken: new Set<number>(),
   retries: [] as number[],
+  /** How often the pages were laid out. */
+  layouts: 0,
   hooks: null as unknown as PagedFramesHooks,
   selected: false,
   /** The selection is on a page that is not shown. */
@@ -101,10 +103,10 @@ vi.mock('./paged/pagedFrames', async () => {
       #placed = { base: -1, x: 0 };
       #mounted = new Map<number, FakeFrame>();
       #n: number;
-      #colsFor: (w: number) => 1 | 2;
-      constructor(host: HTMLElement, book: BookSource, style: CompiledStyle, gap: number, colsFor: (w: number) => 1 | 2, hooks: PagedFramesHooks) {
+      #rules: PageRules;
+      constructor(host: HTMLElement, book: BookSource, style: CompiledStyle, gap: number, rules: PageRules, hooks: PagedFramesHooks) {
         state.hooks = hooks;
-        this.#colsFor = colsFor;
+        this.#rules = rules;
         this.#n = book.sections.length;
         Object.defineProperties(this.root, {
           clientWidth: { get: () => state.width },
@@ -137,13 +139,14 @@ vi.mock('./paged/pagedFrames', async () => {
       }
       applyStyle(style: CompiledStyle, gapPx: number) {
         state.style = style;
-        const cols = this.#colsFor(state.width);
+        state.layouts++;
+        const cols = this.#rules.cols(state.width);
         this.#g = pagedGeometry({
           viewportW: state.width,
           viewportH: state.height,
           gapPx,
           marginXPx: style.marginXPx,
-          marginYPx: style.marginYPx,
+          room: this.#rules.room(style.marginYPx),
           maxLineWidthPx: style.maxLineWidthPx,
           cols,
         });
@@ -1235,6 +1238,34 @@ describe('locator preservation (FR-LM-4, LM-05)', () => {
       expect(r.debugStats()!.moving).toBe(false);
     }
     expect(maxDrift).toBe(0);
+  });
+
+  it.each([1, 2] as const)('%i page(s): the bars are kept and let go again and again; each time the pages are laid out once, around the same place', async (pages) => {
+    const narrow = compileStyle({ ...DEFAULT_READING_STYLE, layout: { ...DEFAULT_READING_STYLE.layout, marginY: 0 } });
+    const { r } = await mount(pages, undefined, narrow);
+    const seen: string[] = [];
+    r.on('relocate', ({ locator, reason }) => seen.push(`${reason} ${locator.sectionIndex}:${locator.charOffset}`));
+    const box = () => [state.frames.geometry.textTop, state.height - state.frames.geometry.textTop - state.frames.geometry.textH];
+    let moved = 0;
+    for (let stop = 0; stop < 40; stop++) {
+      const before = { at: r.getLocator(), pos: pos(r), end: r.isAtEnd() };
+      const layouts = state.layouts;
+      seen.length = 0;
+      for (const kept of [true, false, true, false]) {
+        r.setBarsKept(kept);
+        r.setBarsKept(kept); // already so
+        expect(box()).toEqual(kept ? [40, 48] : [0, 0]);
+        if (!before.end) expect(r.getLocator()).toEqual(before.at);
+      }
+      expect(state.layouts).toBe(layouts + 4);
+      expect(new Set(seen)).toEqual(new Set([`style ${before.at.sectionIndex}:${before.at.charOffset}`]));
+      expect({ at: r.getLocator(), pos: pos(r), end: r.isAtEnd() }).toEqual(before);
+      moved += Number(before.pos.column > 0);
+      r.page(1);
+      settle();
+    }
+    expect(moved).toBeGreaterThan(5);
+    expect(r.isAtEnd()).toBe(true);
   });
 
   it('goTo puts the target on the left page and reports it exactly', async () => {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { create } from 'zustand';
+import { actionsOf, eventChord, inScope } from '../engine/input/keymap';
 import { commitDraft, installKeyRouter } from '../engine/input/keyRouter';
 import { pauseReading } from '../engine/input/pauseBus';
 import type { NoteFilter } from '../features/notes/noteText';
@@ -182,19 +183,28 @@ export function useBackLabel(): string {
   return `Back to ${NAMES[to]}`;
 }
 
+/**
+ * There is nothing to go back to in the library, so a key that the reader gave both to going back
+ * and to something there means the latter (older versions let that be saved without a word).
+ */
+const meansBooks = (e: KeyboardEvent): boolean =>
+  here() === 'library' &&
+  actionsOf(eventChord(e), useSettings.getState().settings.keybindings).some((action) => inScope(action, 'library'));
+
 /** The keys and mouse buttons that work on every screen. Once, for the whole app. */
 export function useNavigationKeys(quit: () => void): void {
   useEffect(() => {
     const stop = installKeyRouter(window, {
-      scopes: () => (here() === 'book' ? ['app'] : ['panel', 'library', 'app']),
+      scopes: () => (here() === 'book' ? ['app'] : ['leave', 'library', 'app']),
       bindings: () => useSettings.getState().settings.keybindings,
-      handle: (action, phase) => {
+      handle: (action, phase, event) => {
         if (phase === 'up') return true;
         switch (action) {
           case 'dismiss':
             return escape();
           case 'book.close':
           case 'history.back':
+            if (meansBooks(event)) return false;
             if (!modal()) back();
             return true; // never the browser's own way back
           case 'library.search':

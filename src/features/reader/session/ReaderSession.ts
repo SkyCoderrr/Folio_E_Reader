@@ -27,7 +27,7 @@ import { measureEpubSections } from '../../../engine/book/epubMeasurements';
 import { searchMarks, type SearchHit, type TextPoint } from '../../../engine/search';
 import { compileStyle } from '../../../engine/style/compileStyle';
 import { installKeyRouter, isActivationKey, keyOwner } from '../../../engine/input/keyRouter';
-import { actionScope, effectiveKeymap, scopesMeet, type Scope } from '../../../engine/input/keymap';
+import { actionsOf, worksIn, type Scope } from '../../../engine/input/keymap';
 import { AutoScroller, type AutoScrollState } from '../../../engine/input/autoScroller';
 import { SmoothScroller, type HoldUnit } from '../../../engine/input/smoothScroller';
 import { pauseReading, subscribeReadingPause } from '../../../engine/input/pauseBus';
@@ -308,9 +308,7 @@ export class ReaderSession {
         return { sectionIndex, charOffset, length: hit.length };
       },
       taken: (chord) =>
-        (Object.entries(effectiveKeymap(useSettings.getState().settings.keybindings)) as [ActionId, string[]][]).some(
-          ([action, chords]) => chords.includes(chord) && scopesMeet(actionScope(action), 'reader'),
-        ),
+        actionsOf(chord, useSettings.getState().settings.keybindings).some((action) => worksIn(action, 'reader')),
     });
     this.#tracker.configure(stats.enabled, stats.idleTimeoutSec * 1000);
     this.#tracker.visibility(false);
@@ -605,6 +603,7 @@ export class ReaderSession {
           : createLocatorBridge(source.sections.length, () => this.#sectionChars, contentsAnchors(source)),
         pageOverlapLines: settings.scroll.pageOverlapLines,
         barsStay: this.#barsStay,
+        barsKept: settings.chrome.pinned,
         minSpreadWidthPx: settings.layout.minSpreadWidthPx,
       },
     );
@@ -638,6 +637,7 @@ export class ReaderSession {
     const latest = useSettings.getState().settings;
     renderer.setMinSpreadWidth(latest.layout.minSpreadWidthPx);
     if (renderer.kind === 'continuous') renderer.setPageOverlapLines(latest.scroll.pageOverlapLines);
+    else renderer.setBarsKept(latest.chrome.pinned);
     this.#scroller = new SmoothScroller(renderer, latest.scroll, undefined, this.#motionQuery.matches);
     this.#auto = new AutoScroller(renderer, latest.autoscroll, this.#motionQuery.matches, (state) =>
       this.#autoChanged(state),
@@ -820,6 +820,7 @@ export class ReaderSession {
     this.#search.moved(reason, this.#hitOnPage);
     this.#end.relocated(locator.progress >= 1);
     this.#scheduleMarks();
+    if (reason === 'style') this.notes.laidOut();
     this.#setPosition(locator);
     if (this.#ready && !this.#repaging) {
       // A new size can put the end of the book in view, which is reported as scrolling.
@@ -1559,6 +1560,7 @@ export class ReaderSession {
     if (this.#auto) this.#auto.settings = s.autoscroll;
     if (s.layout.minSpreadWidthPx !== previous.settings.layout.minSpreadWidthPx)
       renderer.setMinSpreadWidth(s.layout.minSpreadWidthPx);
+    if (renderer.kind === 'paged') renderer.setBarsKept(s.chrome.pinned);
     if (JSON.stringify(s.scroll) !== JSON.stringify(previous.settings.scroll)) {
       if (this.#scroller) this.#scroller.settings = s.scroll;
       if (renderer.kind === 'continuous') renderer.setPageOverlapLines(s.scroll.pageOverlapLines);

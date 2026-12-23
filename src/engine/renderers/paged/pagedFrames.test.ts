@@ -9,6 +9,7 @@ import { PagedFrames } from './pagedFrames';
 import { placeholderCss } from './placeholderFrame';
 
 const book = { sections: [] } as unknown as BookSource;
+const rules = (cols: 1 | 2) => ({ cols: () => cols, room: (y: number) => ({ top: y, bottom: y }) });
 const hooks = { frame: { onKey: () => {}, onWheel: () => {} }, onSectionReady() {}, onReflow() {}, onReplace() {}, listen: () => () => {}, onRetry() {} };
 
 describe('PagedFrames backdrop', () => {
@@ -17,7 +18,7 @@ describe('PagedFrames backdrop', () => {
       const host = document.createElement('div');
       document.body.append(host);
       const css = compileStyle(DEFAULT_READING_STYLE);
-      const f = new PagedFrames(host, book, css, 48, () => cols, hooks);
+      const f = new PagedFrames(host, book, css, 48, rules(cols), hooks);
       expect(f.root.style.backgroundColor).not.toBe('');
       expect(f.root.style.backgroundImage === '' || f.root.style.backgroundImage === 'none').toBe(true);
       expect([...f.root.children].map((c) => c.className)).toEqual(['er-paged-clip']);
@@ -57,7 +58,7 @@ describe('a section that fails to load (renderer-paged-1)', () => {
       { sections: [{ id: 's', size: 1, load, unload() {} }] } as unknown as BookSource,
       compileStyle(DEFAULT_READING_STYLE),
       48,
-      () => 1,
+      rules(1),
       { ...hooks, onSectionReady: (s: SectionFrame) => void ready.push(s.index), onRetry },
     );
     const frame = await f.ensureMounted(0);
@@ -87,7 +88,7 @@ describe('a section that fails to load (renderer-paged-1)', () => {
     const f = new PagedFrames(
       document.createElement('div'),
       { sections: [{ id: 's', size: 1, load: async () => 'blob:s', unload() {} }] } as unknown as BookSource,
-      compileStyle(DEFAULT_READING_STYLE), 48, () => 1, hooks,
+      compileStyle(DEFAULT_READING_STYLE), 48, rules(1), hooks,
     );
     const { iframe } = (await f.ensureMounted(0))!;
     f.clip.getBoundingClientRect = () => ({ left: 300, right: 1000 }) as DOMRect;
@@ -121,7 +122,7 @@ describe('a section that fails to load (renderer-paged-1)', () => {
     const first = unreadable('#FFFFFF', '#FFFF00');
     const host = document.createElement('div');
     const load = vi.fn<() => Promise<string>>().mockRejectedValue(new Error('missing'));
-    const f = new PagedFrames(host, { sections: [{ id: 's', size: 1, load, unload() {} }] } as unknown as BookSource, first, 48, () => 1, hooks);
+    const f = new PagedFrames(host, { sections: [{ id: 's', size: 1, load, unload() {} }] } as unknown as BookSource, first, 48, rules(1), hooks);
     await f.ensureMounted(0);
     expect(f.isPlaceholder(0)).toBe(true);
     expect(applied.mock.lastCall![1]).toBe(placeholderCss(first)); // the last style is the one that shows
@@ -151,7 +152,7 @@ describe('a section that fails to load (renderer-paged-1)', () => {
     const host = document.createElement('div');
     document.body.append(host);
     const section = { id: 's', size: 1, load, unload };
-    const f = new PagedFrames(host, { sections: [section] } as unknown as BookSource, compileStyle(DEFAULT_READING_STYLE), 48, () => 1, { ...hooks, onReplace });
+    const f = new PagedFrames(host, { sections: [section] } as unknown as BookSource, compileStyle(DEFAULT_READING_STYLE), 48, rules(1), { ...hooks, onReplace });
     const page = (await f.ensureMounted(0))!;
     f.place(0, 0);
     const button = page.doc!.querySelector('button')!;
@@ -193,7 +194,7 @@ describe('a section that fails to load (renderer-paged-1)', () => {
       .mockImplementation(() => new Promise((ok) => (arrive = ok)));
     const unload = vi.fn();
     const host = document.createElement('div');
-    const f = new PagedFrames(host, { sections: [{ id: 's', size: 1, load, unload }] } as unknown as BookSource, compileStyle(DEFAULT_READING_STYLE), 48, () => 1, hooks);
+    const f = new PagedFrames(host, { sections: [{ id: 's', size: 1, load, unload }] } as unknown as BookSource, compileStyle(DEFAULT_READING_STYLE), 48, rules(1), hooks);
     await f.ensureMounted(0);
     const retry = f.ensureMounted(0, true);
     f.reconcile([], new Set());

@@ -11,6 +11,7 @@ import { AppearancePanel } from '../appearance/AppearancePanel';
 import { TocSidebar } from '../toc/TocSidebar';
 import { bookPercent } from '../toc/bookPercent';
 import type { SurfacePress } from '../../engine/input/pressArbiter';
+import { pageRoom } from '../../engine/renderers/bars';
 import { chooseRenderer } from '../../engine/renderers/createRenderer';
 import { sidebarModeFor } from '../toc/sidebarMode';
 import { panelModeFor } from '../appearance/panelMode';
@@ -364,7 +365,7 @@ export function ReaderView({ book, openedData, openedAt = null, onBack, onQuit, 
       onBack={() => session.stepHistory('back')}
       onDismiss={session.dismissBackOffer}
       compact={turning}
-      brief={turning && marginY < MARGIN_PILL_PX}
+      brief={turning && pageRoom(marginY, pinned).bottom < MARGIN_PILL_PX}
     />
   );
   const mountShift = shiftStyle(winW, sidebarOpen && sidebarMode === 'push', appearanceOpen);

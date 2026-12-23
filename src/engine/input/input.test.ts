@@ -659,6 +659,11 @@ describe('scoped key router', () => {
     expect(map['library.import']).toEqual([]);
     // The library is never open together with the reader: both keep Ctrl+F.
     expect(effectiveKeymap({ 'library.search': ['Ctrl+G'] })['position.goto']).toEqual(['Ctrl+G']);
+    // Leaving works on every screen: a key of the reader's own for it is not the library's any more, and the other way round.
+    expect(effectiveKeymap({ 'book.close': ['Ctrl+1'] })['library.viewGrid']).toEqual([]);
+    const books = effectiveKeymap({ 'library.import': ['Ctrl+W', 'Alt+ArrowLeft', 'Alt+ArrowRight'] });
+    expect([books['book.close'], books['history.back']]).toEqual([[], []]);
+    expect(books['history.forward']).toEqual(['Alt+ArrowRight']);
     // Only the chord in use gives way, and an action with its own setting is left as set.
     const paging = effectiveKeymap({ 'toc.toggle': ['Space'], 'font.reset': ['Space'] });
     expect(paging['page.next']).toEqual(['PageDown', 'ArrowRight']);

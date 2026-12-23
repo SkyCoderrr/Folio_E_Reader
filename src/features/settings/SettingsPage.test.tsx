@@ -347,7 +347,7 @@ it('names and frees every action an app-wide shortcut clashes with', () => {
   const rows: SettingsPageProps['keymap'] = [
     { actionId: 'search.open', label: 'Find in book', scope: 'reader', chords: ['Ctrl+F'], defaults: ['Ctrl+F'] },
     { actionId: 'library.search', label: 'Search', scope: 'library', chords: ['Ctrl+F', 'S'], defaults: ['Ctrl+F'] },
-    { actionId: 'settings.open', label: 'Open settings', scope: 'app', chords: [], defaults: ['Ctrl+F'] },
+    { actionId: 'settings.open', label: 'Open or close settings', scope: 'app', chords: [], defaults: ['Ctrl+F'] },
   ];
   const p = mount({ keymap: rows });
   const freed = () => {
@@ -355,13 +355,13 @@ it('names and frees every action an app-wide shortcut clashes with', () => {
     expect(p.onRebind).toHaveBeenCalledWith('library.search', ['S']);
     vi.mocked(p.onRebind).mockClear();
   };
-  click(byLabel('Add shortcut for Open settings'));
+  click(byLabel('Add shortcut for Open or close settings'));
   press({ code: 'KeyF', ctrlKey: true });
   expect(alertText()).toContain('already used by “Find in book” and “Search”');
   click(button('Replace'));
   expect(p.onRebind).toHaveBeenCalledWith('settings.open', ['Ctrl+F']);
   freed();
-  click(byLabel('Reset Open settings'));
+  click(byLabel('Reset Open or close settings'));
   expect(alertText()).toContain('now used by “Find in book” and “Search”');
   click(button('Replace'));
   expect(p.onResetBinding).toHaveBeenCalledWith('settings.open');

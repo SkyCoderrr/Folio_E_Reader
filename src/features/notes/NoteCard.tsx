@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type KeyboardEvent,
 } from 'react';
+import { READER_BAR_PX, READER_FOOTER_PX } from '../../engine/renderers/bars';
 import { NOTE_MAX } from '../../ipc/annotationLimits';
 import { overlays } from '../../state/overlayStore';
 import { Button } from '../../ui/Button';
@@ -22,8 +23,8 @@ const SETTLE_MS = 300;
 const OVERLAY = 'note-editor';
 const EDGE_PX = 12;
 /** Title bar above, footer below. */
-const TOP_PX = 48;
-const FOOT_PX = 56;
+const TOP_PX = READER_BAR_PX + 8;
+const FOOT_PX = READER_FOOTER_PX + 8;
 /** Room for a note of a few lines; it grows away from the passage. */
 const SIZE = { width: 360, height: 232 };
 

@@ -13,6 +13,7 @@
  */
 import type { BookSource } from '../../book/BookSource';
 import type { CompiledStyle } from '../../style/types';
+import type { PageRoom } from '../bars';
 import { SectionFrame, type FrameHooks } from '../flow/sectionFrame';
 import { contentColumns } from './contentExtent';
 import { fitContent, markSoloImages } from './fitContent';
@@ -20,6 +21,14 @@ import { pagedFrameCss } from './pagedCss';
 import { pagedGeometry, stripFrameWidth, type PagedGeometry } from './pagedMath';
 import { PlaceholderFrame, RETRY_ATTR, placeholderCss } from './placeholderFrame';
 import { stripBlock, type StripBlock } from './stripMath';
+
+/** What the renderer decides about the pages; asked each time they are laid out. */
+export interface PageRules {
+  /** Pages per view for a viewport width (the narrow-window fallback). */
+  cols(viewportW: number): 1 | 2;
+  /** Room above and below the text, for the vertical margin of the style. */
+  room(marginYPx: number): PageRoom;
+}
 
 export interface PagedFramesHooks {
   frame: Omit<FrameHooks, 'onContentResize'>;
@@ -63,18 +72,17 @@ export class PagedFrames {
   /** iframe left inside the clip (= where column 0's text starts). */
   #frameOffset = 0;
   #reflowRaf = new Map<number, number>();
-  /** Effective pages per view for a viewport width (narrow-window fallback lives in the caller). */
-  #colsFor: (viewportW: number) => 1 | 2;
+  #rules: PageRules;
 
   constructor(
     host: HTMLElement,
     book: BookSource,
     style: CompiledStyle,
     gapPx: number,
-    colsFor: (viewportW: number) => 1 | 2,
+    rules: PageRules,
     hooks: PagedFramesHooks,
   ) {
-    this.#colsFor = colsFor;
+    this.#rules = rules;
     this.#book = book;
     this.#hooks = hooks;
     this.#style = style;
@@ -98,7 +106,7 @@ export class PagedFrames {
     host.append(root);
     this.root = root;
     this.clip = clip;
-    this.#g = pagedGeometry({ viewportW: 0, viewportH: 1, gapPx: 0, marginXPx: 0, marginYPx: 0, maxLineWidthPx: null, cols: 1 });
+    this.#g = pagedGeometry({ viewportW: 0, viewportH: 1, gapPx: 0, marginXPx: 0, room: { top: 0, bottom: 0 }, maxLineWidthPx: null, cols: 1 });
     this.applyStyle(style, gapPx);
   }
 
@@ -159,13 +167,13 @@ export class PagedFrames {
   applyStyle(style: CompiledStyle, gapPx: number): void {
     this.#style = style;
     const r = this.root;
-    const cols = this.#colsFor(r.clientWidth);
+    const cols = this.#rules.cols(r.clientWidth);
     const g = pagedGeometry({
       viewportW: r.clientWidth,
       viewportH: r.clientHeight,
       gapPx,
       marginXPx: style.marginXPx,
-      marginYPx: style.marginYPx,
+      room: this.#rules.room(style.marginYPx),
       maxLineWidthPx: style.maxLineWidthPx,
       cols,
       lineHeightPx: style.lineHeightPx,
@@ -179,7 +187,7 @@ export class PagedFrames {
     this.#frameOffset = g.frameLeft - clipLeft;
     Object.assign(this.clip.style, {
       left: `${clipLeft}px`,
-      top: `${g.marginY}px`,
+      top: `${g.textTop}px`,
       width: `${g.cols === 2 ? Math.max(0, r.clientWidth) : g.clipW}px`,
       height: `${g.textH}px`,
     });

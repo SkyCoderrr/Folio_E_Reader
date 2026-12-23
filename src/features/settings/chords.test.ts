@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
-import { ACTION_IDS } from '@contract/types';
-import { DEFAULT_KEYMAP, actionScope } from '../../engine/input/keymap';
+import { ACTION_IDS, type ActionId } from '@contract/types';
+import { DEFAULT_KEYMAP } from '../../engine/input/keymap';
 import {
   chordFromEvent,
   findConflicts,
@@ -8,6 +8,7 @@ import {
   isReserved,
   normalizeChord,
   validateBossChord,
+  type KeymapRow,
 } from './chords';
 
 const ev = (code: string, m: Partial<Record<'ctrlKey' | 'altKey' | 'shiftKey' | 'metaKey', boolean>> = {}) => ({
@@ -54,12 +55,10 @@ it('applies the boss-key rule', () => {
   expect(validateBossChord('F25').ok).toBe(false);
 });
 
+const byDefault = () => ACTION_IDS.map((actionId) => ({ actionId, chords: DEFAULT_KEYMAP[actionId] ?? [] }));
+
 it('finds no conflict between the default chords, across every contract action', () => {
-  const rows = ACTION_IDS.map((actionId) => ({
-    actionId,
-    scope: actionScope(actionId),
-    chords: DEFAULT_KEYMAP[actionId] ?? [],
-  }));
+  const rows = byDefault();
   for (const row of rows) {
     expect(row.chords, row.actionId).not.toHaveLength(0);
     for (const chord of row.chords) expect(findConflicts(rows, row.actionId, chord)).toEqual([]);
@@ -76,23 +75,30 @@ it('finds no conflict between the default chords, across every contract action',
 
 it('detects conflicts only inside one scope', () => {
   const rows = [
-    { actionId: 'page.next', scope: 'reader', chords: ['Space'] },
-    { actionId: 'toc.toggle', scope: 'reader', chords: ['T'] },
-    { actionId: 'autoscroll.pause', scope: 'reader.autoscroll', chords: ['Space'] },
-  ];
+    { actionId: 'page.next', chords: ['Space'] },
+    { actionId: 'toc.toggle', chords: ['T'] },
+    { actionId: 'autoscroll.pause', chords: ['Space'] },
+  ] satisfies Pick<KeymapRow, 'actionId' | 'chords'>[];
   expect(findConflicts(rows, 'toc.toggle', 'Space').map((r) => r.actionId)).toEqual(['page.next']);
   expect(findConflicts(rows, 'autoscroll.pause', 'Space')).toEqual([]);
   expect(findConflicts(rows, 'toc.toggle', 'T')).toEqual([]);
 });
 
 it('Full screen works on every screen, so its shortcut meets those of the library too', () => {
-  const rows = ACTION_IDS.map((actionId) => ({
-    actionId,
-    scope: actionScope(actionId),
-    chords: DEFAULT_KEYMAP[actionId] ?? [],
-  }));
-  const ids = (id: string, chord: string) => findConflicts(rows, id, chord).map((r) => r.actionId);
+  const rows = byDefault();
+  const ids = (id: ActionId, chord: string) => findConflicts(rows, id, chord).map((r) => r.actionId);
   expect(ids('fullscreen.toggle', 'Ctrl+A')).toEqual(['library.selectAll']);
   expect(ids('fullscreen.toggle', 'T')).toEqual(['toc.toggle']);
   expect(ids('library.import', 'F11')).toEqual(['fullscreen.toggle']);
+});
+
+it('what leads back does so from every screen, so its shortcuts meet those of the library too', () => {
+  const ids = (id: ActionId, chord: string) => findConflicts(byDefault(), id, chord).map((r) => r.actionId);
+  expect(ids('library.import', 'Ctrl+W')).toEqual(['book.close']);
+  expect(ids('library.import', 'Alt+ArrowLeft')).toEqual(['history.back']);
+  expect(ids('book.close', 'Ctrl+1')).toEqual(['library.viewGrid']);
+  expect(ids('history.back', 'Ctrl+A')).toEqual(['library.selectAll']);
+  // The way forward is the book's alone, as everything else in it.
+  expect(ids('library.import', 'Alt+ArrowRight')).toEqual([]);
+  expect(ids('history.forward', 'Ctrl+1')).toEqual([]);
 });

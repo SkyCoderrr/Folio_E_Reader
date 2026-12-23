@@ -120,3 +120,12 @@ it('goes to a highlight only once its place is known, and not when the reader we
   await vi.advanceTimersByTimeAsync(50);
   expect(mocks.goTo).not.toHaveBeenCalled();
 });
+
+it('a note stays beside its passage when the text is laid out anew, not when it is read on', () => {
+  const layout = () => session.notes.getState().layout;
+  const before = layout();
+  mocks.events.get('relocate')!({ locator: at(2000), reason: 'scroll' });
+  expect(layout()).toBe(before);
+  mocks.events.get('relocate')!({ locator: at(2000), reason: 'style' });
+  expect(layout()).toBe(before + 1);
+});

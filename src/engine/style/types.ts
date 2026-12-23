@@ -22,7 +22,7 @@ export interface CompiledStyle {
   maxLineWidthPx: number | null;
   /** Minimum horizontal gap between the text column and the viewport edge (`layout.marginX`). */
   marginXPx: number;
-  /** Space above the first and below the last section in scroll flow (`layout.marginY`), where it leaves room for the bars at least. */
+  /** `layout.marginY`: space above and below every page, and in scroll flow above the first and below the last section. Where the bars need more, see renderers/bars.ts. */
   marginYPx: number;
   /** Gap between pages in a two-page view (`layout.pageGap`). */
   pageGapPx: number;

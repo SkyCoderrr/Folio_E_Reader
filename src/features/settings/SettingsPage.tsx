@@ -11,7 +11,8 @@ import type {
 import { BackButton } from '../../ui/BackButton';
 import { TitleBar } from '../../ui/TitleBar';
 import { useFocusHome } from '../../ui/useFocusHome';
-import { KeyboardPane, type KeymapEntry } from './KeyboardPane';
+import type { KeymapRow } from './chords';
+import { KeyboardPane } from './KeyboardPane';
 import {
   AboutPane,
   GeneralPane,
@@ -38,13 +39,7 @@ export interface SettingsPageProps {
   onResetLibraryFolder: () => void;
   appVersion: string;
   contractVersion: string;
-  keymap: {
-    actionId: ActionId;
-    label: string;
-    scope: string;
-    chords: string[];
-    defaults: string[];
-  }[];
+  keymap: KeymapRow[];
   onRebind: (actionId: ActionId, chords: string[]) => void;
   onResetBinding: (actionId: ActionId) => void;
   onResetAllBindings: () => void;
@@ -143,7 +138,7 @@ export function SettingsPage(p: SettingsPageProps) {
             {pane === 'scrolling' && <ScrollingPane {...common} />}
             {pane === 'keyboard' && (
               <KeyboardPane
-                keymap={p.keymap as KeymapEntry[]}
+                keymap={p.keymap}
                 bossChord={p.bossStatus?.shortcut ?? settings.bossKey.shortcut}
                 bossEnabled={p.bossStatus?.enabled ?? settings.bossKey.enabled}
                 bossStatus={p.bossStatus}
