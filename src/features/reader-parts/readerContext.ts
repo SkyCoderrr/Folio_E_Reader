@@ -156,6 +156,29 @@ export const fromKeyboard = (e: MouseEvent): boolean => e.button < 0;
 const TOP_PX = 64;
 const EDGE_PX = 24;
 
+/** The sections on screen, and what is selected in them where it can be seen. */
+function pagesShown(surface: Element) {
+  const page = surface.getBoundingClientRect();
+  const inPage = (r: AnchorRect) =>
+    r.left <= page.right && r.right >= page.left && r.top <= page.bottom && r.bottom >= page.top;
+  const pages = [...surface.querySelectorAll('iframe')].filter(
+    (f) => sections.has(f) && f.contentDocument && inPage(f.getBoundingClientRect()),
+  );
+  let selected: { iframe: HTMLIFrameElement; range: Range; box: AnchorRect } | null = null;
+  for (const iframe of pages) {
+    const range = selectedRange(iframe.contentDocument!);
+    const box = range && moved(range.getBoundingClientRect(), iframe);
+    if (range && box && inPage(box)) selected = { iframe, range, box };
+  }
+  return { page, inPage, pages, selected };
+}
+
+/** The selected words on the page shown, as the search reads them (ReaderContext.searchText). */
+export function selectedOnPage(surface: Element): string {
+  const { selected } = pagesShown(surface);
+  return selected ? searchTextOf(readingBlocks(selected.iframe.contentDocument!, selected.range)) : '';
+}
+
 /**
  * The menu for the page as a whole: asked for by key, or beside the text. It opens at the focused
  * link or the selection when they can be seen, else at `at` or the top of the page, and offers the
@@ -165,24 +188,13 @@ export function pageContext(
   surface: Element,
   { target = null, at }: { target?: Element | null; at?: { x: number; y: number } } = {},
 ): PointedContext | null {
-  const page = surface.getBoundingClientRect();
-  const inPage = (r: AnchorRect) =>
-    r.left <= page.right && r.right >= page.left && r.top <= page.bottom && r.bottom >= page.top;
-  const pages = [...surface.querySelectorAll('iframe')].filter(
-    (f) => sections.has(f) && f.contentDocument && inPage(f.getBoundingClientRect()),
-  );
+  const { page, inPage, pages, selected } = pagesShown(surface);
   const first = pages[0];
   if (!first) return null;
 
   const a = target?.closest('a[href]') ?? null;
   const linkFrame = a && pages.find((f) => f.contentDocument === a.ownerDocument);
   const link = a && linkFrame && inPage(hostRect(a, linkFrame)) ? hostRect(a, linkFrame) : null;
-  let selected: { iframe: HTMLIFrameElement; range: Range; box: AnchorRect } | null = null;
-  for (const iframe of pages) {
-    const range = selectedRange(iframe.contentDocument!);
-    const box = range && moved(range.getBoundingClientRect(), iframe);
-    if (range && box && inPage(box)) selected = { iframe, range, box };
-  }
   const iframe = link ? linkFrame! : (selected?.iframe ?? first);
   const doc = iframe.contentDocument!;
   const range = selected?.iframe === iframe ? selected.range : null;
@@ -221,7 +233,7 @@ export function passageContext(
       sectionIndex,
       charOffset: offsetOfBoundary(buildSectionText(doc), range.startContainer, range.startOffset),
       selection: passage?.paragraphs.join('\n') ?? '',
-      searchText: blocks.length === 1 ? blocks[0]! : '',
+      searchText: searchTextOf(blocks),
       passage,
       image: null,
       link: null,
@@ -253,6 +265,8 @@ const moved = (r: DOMRect, iframe: HTMLIFrameElement): AnchorRect => {
     bottom: frame.top + r.bottom,
   };
 };
+/** Words that run over several paragraphs are nowhere to be found. */
+const searchTextOf = (blocks: string[]): string => (blocks.length === 1 ? blocks[0]! : '');
 function selectedRange(doc: Document): Range | null {
   const s = doc.getSelection();
   return s && !s.isCollapsed && s.rangeCount ? s.getRangeAt(0) : null;
@@ -262,7 +276,7 @@ function selectionOf(doc: Document, range: Range | null, sectionIndex: number) {
   const blocks = readingBlocks(doc, range);
   return {
     selection: doc.getSelection()!.toString().trim(),
-    searchText: blocks.length === 1 ? blocks[0]! : '',
+    searchText: searchTextOf(blocks),
     passage: readPassage(doc, range, sectionIndex),
   };
 }

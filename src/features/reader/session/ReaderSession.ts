@@ -59,6 +59,8 @@ import { ReferenceShelf } from '../../passages/reference';
 import { TWO_PAGES_TURN } from '../../settings/layoutCopy';
 import { contentsAnchors } from '../../toc/tocOffsets';
 import { ChapterMemory, type ChapterReadApi } from '../../toc/chapterMemory';
+import { selectedOnPage } from '../../reader-parts/readerContext';
+import { searchTerm } from '../../reader-parts/selectionMenu';
 import { sidebarModeFor } from '../../toc/sidebarMode';
 import { sectionChapterLabels } from '../ReaderFooter.labels';
 import { ArrivalCue, sameCue, type Cue } from './arrivalCue';
@@ -1270,10 +1272,12 @@ export class ReaderSession {
 
   /**
    * Ctrl+F, the toolbar, or `text` from the context menu: the cursor goes to the search field.
-   * `before`: only what comes before that place is searched (earlier mentions).
+   * `before`: only what comes before that place is searched (earlier mentions). A key pressed in the
+   * text takes the words that are selected there, as the menu of the selection says.
    */
   openSearch = (byKey: boolean, text?: string, before?: TextPoint): void => {
     if (!this.#source) return;
+    if (byKey && !inSidebar(focused())) text ??= searchTerm(selectedOnPage(this.#host)) ?? undefined;
     if (text !== undefined && before) this.#search.searchEarlier(text, before);
     else if (text !== undefined) this.#search.searchBook(text);
     this.showSidebar('search', false);

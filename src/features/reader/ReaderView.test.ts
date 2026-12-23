@@ -2662,6 +2662,23 @@ const press = async (target: EventTarget, extra: KeyboardEventInit = {}) => {
 };
 const mount = () => container.querySelector<HTMLElement>('.reader-mount')!;
 
+it('Ctrl+F searches for what is selected in the text; in the field it only selects what is typed there', async () => {
+  bookWithText();
+  await open();
+  const doc = await loadSection(bodies[1]!);
+  const select = (from: number, to: number) => doc.getSelection()!.setBaseAndExtent(doc.querySelector('p')!.firstChild!, from, doc.querySelector('p')!.firstChild!, to);
+  select(4, 7);
+  await key('KeyF', { ctrlKey: true });
+  expect(field()!.value).toBe('fox');
+  await typeQuery('one');
+  await key('KeyF', { ctrlKey: true });
+  expect(field()!.value).toBe('one');
+  await inField('Escape');
+  doc.getSelection()!.removeAllRanges();
+  await key('KeyF', { ctrlKey: true });
+  expect(field()!.value).toBe('one'); // nothing selected: the last words stay
+});
+
 describe('F3', () => {
   it('goes through the matches from the text and from the bar, also when the search was closed', async () => {
     bookWithText();
@@ -2820,6 +2837,7 @@ async function loadSection(body: string): Promise<Document> {
   container.querySelector('.reader-mount')!.append(frame);
   const doc = frame.contentDocument!;
   doc.body.innerHTML = body;
+  Object.assign((frame.contentWindow as unknown as { Range: typeof Range }).Range.prototype, { getBoundingClientRect: () => new DOMRect() }); // not in jsdom
   await act(async () => emit('load', { index: 1, doc }));
   return doc;
 }
