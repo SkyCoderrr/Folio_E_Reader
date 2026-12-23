@@ -25,7 +25,7 @@ export function useGoToPlaces(
             entryAt: session.entryAtProgress,
             onEntry: session.navigateHref,
             onBookmark: session.openBookmark,
-            onSearch: (text) => session.openSearch(false, text),
+            onSearch: (text) => session.panels.openSearch(false, text),
           }
         : null,
     [session, toc, spans, current, measured, bookmarks],

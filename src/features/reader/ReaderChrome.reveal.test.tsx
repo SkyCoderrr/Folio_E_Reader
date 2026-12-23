@@ -80,12 +80,36 @@ it('Tab from the text goes to an open panel that asks for it, before the toolbar
   panel.remove();
 });
 
-it('Tab from a link in the text shows the bars but leaves the order to the browser', async () => {
-  const link = container.querySelector<HTMLElement>('#link')!;
-  link.focus();
+it('Tab goes on from the footer through the links on the page shown, and back; those out of sight are passed over', async () => {
+  const frame = container.querySelector('iframe')!;
+  const book = frame.contentDocument!;
+  book.body.innerHTML = '<a href="#1">above</a><a href="#2">one</a><a href="#3">two</a><a href="#4">below</a>';
+  const box = (top: number) => ({ left: 0, right: 100, top, bottom: top + 20, width: 100, height: 20 }) as DOMRect;
+  text().getBoundingClientRect = () => ({ ...box(0), bottom: 500 });
+  book.querySelectorAll('a').forEach((a, i) => {
+    a.getBoundingClientRect = () => box([-300, 100, 200, 900][i]!);
+    a.getClientRects = () => [a.getBoundingClientRect()] as unknown as DOMRectList;
+    // jsdom has no :focus-visible of its own for this.
+    a.matches = (() => book.activeElement === a) as unknown as typeof a.matches;
+  });
+  const at = () => (document.activeElement === frame ? book.activeElement : document.activeElement)?.textContent;
+  const button = [...container.querySelectorAll('button')].find((b) => b.textContent === 'Percent')!;
+  button.focus();
   await tab();
-  expect(visible()).toBe('true');
-  expect(document.activeElement).toBe(link);
+  expect(at()).toBe('one');
+  await tab();
+  expect(at()).toBe('two');
+  await tab({ shiftKey: true });
+  expect(at()).toBe('one');
+  await tab({ shiftKey: true });
+  expect(at()).toBe('Percent');
+  await tab();
+  await tab();
+  await tab(); // after the last one: what follows the text is the browser's to find
+  expect(document.activeElement).toBe(text());
+  text().focus();
+  await tab({ shiftKey: true });
+  expect(at()).toBe('two');
 });
 
 it('hiding a pinned toolbar that has the focus gives the text the keyboard', async () => {
@@ -96,17 +120,17 @@ it('hiding a pinned toolbar that has the focus gives the text the keyboard', asy
   expect(visible()).toBe('false');
 });
 
-it('the bottom edge reveals the bars, over the book as well, but not while text is being selected', async () => {
+it.each([[5, 60], [window.innerHeight - 5, window.innerHeight - 60]])('the edge at %i px reveals the bars, over the book as well, but not while text is being selected', async (edge, inside) => {
   const doc = container.querySelector('iframe')!.contentDocument!;
   const move = (y: number, buttons: number) =>
     act(
       async () => void doc.dispatchEvent(new PointerEvent('pointermove', { clientY: y, buttons })),
     );
   await act(async () => container.querySelector('iframe')!.dispatchEvent(new Event('load')));
-  await move(window.innerHeight - 5, 1);
+  await move(edge, 1);
   expect(visible()).toBe('false');
-  await move(window.innerHeight - 60, 0);
+  await move(inside, 0);
   expect(visible()).toBe('false');
-  await move(window.innerHeight - 5, 0);
+  await move(edge, 0);
   expect(visible()).toBe('true');
 });

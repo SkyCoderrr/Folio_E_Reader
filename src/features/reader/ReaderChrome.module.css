@@ -23,13 +23,6 @@
   color: var(--page-text);
 }
 
-/* Reveal zone: the top 56 px (height set inline from REVEAL_ZONE_PX). */
-.revealStrip {
-  position: absolute;
-  inset: 0 0 auto 0;
-  z-index: 1;
-}
-
 .chrome {
   position: absolute;
   inset: 0;

@@ -5,6 +5,7 @@
  * other click is left alone.
  */
 import type { BookSource } from '../../engine/book/BookSource';
+import { SURFACE_PRESS, type SurfacePress } from '../../engine/input/pressArbiter';
 import type { LoadEvent } from '../../engine/renderers/Renderer';
 import { outsideUrl } from './externalUrl';
 import {
@@ -76,10 +77,10 @@ export function attachBookInteractions(
 
   // The press may already have closed a popup. That is decided further up, after this frame has
   // reported it, so keep the report and read it when the click comes.
-  let press: CustomEvent<{ consumed: boolean }> | null = null;
-  const report = (e: Event) => void (press = e as CustomEvent<{ consumed: boolean }>);
-  iframe.addEventListener('reader-pointer-down', report);
-  offs.push(() => iframe.removeEventListener('reader-pointer-down', report));
+  let press: SurfacePress | null = null;
+  const report = (e: Event) => void (press = (e as CustomEvent<SurfacePress>).detail);
+  iframe.addEventListener(SURFACE_PRESS, report);
+  offs.push(() => iframe.removeEventListener(SURFACE_PRESS, report));
 
   const clickLink = (e: MouseEvent, target: Element) => {
     const a = e.detail > 0 ? linkAtPoint(target, e.clientX, e.clientY) : target;
@@ -152,7 +153,7 @@ export function attachBookInteractions(
   };
 
   listen('click', (e) => {
-    if (e.button !== 0 || (e.detail > 0 && press?.detail.consumed && e !== resent)) return;
+    if (e.button !== 0 || (e.detail > 0 && press?.consumed && e !== resent)) return;
     const target = e.target as Element;
     const a = target.closest?.('a[href], area[href]');
     if (a) clickLink(e, a);

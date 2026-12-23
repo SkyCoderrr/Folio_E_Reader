@@ -50,6 +50,7 @@ import {
   sectionString,
   type SectionText,
 } from '../../../engine/renderers/flow/sectionText';
+import type { SurfacePress } from '../../../engine/input/pressArbiter';
 import { spanRange, type TextPoint, type TextSpan } from '../../../engine/search';
 import { NOTE_MAX, QUOTE_MAX } from '../../../ipc/annotationLimits';
 import { pageBox, type Box } from '../../notes/beside';
@@ -199,8 +200,6 @@ export class ReaderNotes {
   #tries = 0;
   /** The highlight that is just being made. The next one looks at what is there after it. */
   #making: Promise<unknown> = Promise.resolve();
-  /** The highlight whose bar was open when the button went down: a click on it closes the bar. */
-  #pressed: string | null = null;
   /** Made or changed last: Ctrl+Shift+N writes on it while it is on the page. */
   #recent: string | null = null;
   /** The note that was opened after that (NoteDraft.id): while it is there, it is the one meant. */
@@ -214,9 +213,6 @@ export class ReaderNotes {
       noteStore.subscribe(this.#follow),
       noteEditor.subscribe(() => this.paint()),
     ];
-    const press = () => this.#pressAnywhere();
-    surface.addEventListener('pointerdown', press, true);
-    this.#stops.push(() => surface.removeEventListener('pointerdown', press, true));
     this.#stops.push(
       selectWithKeys(surface, {
         sections: () =>
@@ -340,7 +336,7 @@ export class ReaderNotes {
       spans: [],
       painted: '',
       crossed: watchSelection(doc, iframe, {
-        onGone: () => this.#pressAnywhere(),
+        onGone: this.closeStrip,
         onSettled: () => {
           const marked = this.#selected();
           if (marked?.doc === doc) this.#show(null, marked);
@@ -675,30 +671,37 @@ export class ReaderNotes {
   /** A plain click in the text, in coordinates of its document. True when it was on a highlight. */
   clicked(sectionIndex: number, x: number, y: number): boolean {
     const entry = this.#docs.get(sectionIndex);
-    const pressed = this.#pressed;
-    this.#pressed = null;
     if (!entry || !(entry.doc.getSelection()?.isCollapsed ?? true)) return false;
     const hit = this.#hit(entry, x, y);
     if (!hit || hit.id === NEW_ID) return false;
     const marked = this.#markedAt(sectionIndex, entry, hit.startChar, hit.endChar);
     const frame = entry.iframe.getBoundingClientRect();
-    if (marked && hit.id !== pressed)
-      this.#show(hit.id, marked, { x: frame.left + x, y: frame.top + y });
+    if (marked) this.#show(hit.id, marked, { x: frame.left + x, y: frame.top + y });
     return true;
   }
-  #pressAnywhere(): void {
-    this.#pressed = this.#state.strip?.id ?? null;
-    this.closeStrip();
-  }
+  /**
+   * A press on the text that does more than put the bar away: on another highlight, which gets the
+   * bar, or one with Shift, which makes the selection longer.
+   */
+  passes = ({ x, y, shiftKey }: SurfacePress): boolean => {
+    const { strip } = this.#state;
+    if (!strip?.id) return shiftKey;
+    const under = [...this.#docs.keys()].map((index) => this.hitAt(index, x, y)).find(Boolean);
+    return !!under && under.id !== strip.id;
+  };
   closeStrip = (): void => {
     if (this.#state.strip) this.#set({ strip: null });
   };
-  /** The reader is led to a match: what they selected before is no longer what they mean. */
-  deselect(): void {
+  /** Text that is selected on the page shown. */
+  get hasSelection(): boolean {
+    return this.#selected() !== null;
+  }
+  /** A selection and its bar are one thing: both go. The bar of a highlight stays. */
+  deselect = (): void => {
     for (const { doc } of this.#docs.values())
       if (doc.defaultView) doc.getSelection()?.removeAllRanges();
     if (this.#state.strip?.id === null) this.closeStrip();
-  }
+  };
   #show(id: string | null, marked: Marked, at: Strip['at'] = null): void {
     const lines = this.#linesOf(marked);
     if (!lines.length) return;

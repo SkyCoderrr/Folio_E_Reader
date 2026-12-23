@@ -41,8 +41,7 @@ function show(width: number) {
   const session = {
     reference: shelf,
     goToPassage,
-    openReference: (byKey?: boolean) => shelf.setOpen(true, byKey),
-    focusText,
+    panels: { openReference: (byKey?: boolean) => shelf.setOpen(true, byKey), focusText },
     showsPassage: () => onPage,
     placeOf: () => ({ chapter: null, progress: null }),
   } as unknown as ReaderSession;

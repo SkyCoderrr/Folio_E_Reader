@@ -28,6 +28,8 @@ export interface PagedTarget {
   holdEnd(): void;
   /** There is a page in this direction (false at the start / end of the book). */
   canPage(direction: 1 | -1): boolean;
+  /** The wheel, turned over something that lies on the pages. */
+  wheel(e: WheelEvent): void;
 }
 
 export type ScrollTarget = ContinuousTarget | PagedTarget;
@@ -46,6 +48,7 @@ export const PRESS_LEAD_PX = 1;
  */
 export const PAGE_REPEAT_DELAY_MS = 500;
 export const PAGE_REPEAT_MS = 200;
+const WHEEL_GLIDE_MS = 150;
 const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 
 /** Frame-time integration; OS key repeat never contributes distance. */
@@ -129,6 +132,18 @@ export class SmoothScroller {
         this.settings.stopDecelMs,
       );
     }
+  }
+  /**
+   * The wheel, turned over something that lies on the text. It moves the view as if it were over the
+   * text: pages by their own rule, a scrolled view with the short glide of the browser, which takes up
+   * the notches that follow.
+   */
+  wheel(e: WheelEvent) {
+    const target = this.target;
+    if (target.kind === 'paged') return target.wheel(e);
+    const glide = this.glide!;
+    const at = glide.active ? glide.destination : target.getScrollTop();
+    glide.to(at + (e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY), this.reducedMotion, WHEEL_GLIDE_MS, glide.velocity || undefined);
   }
   stop() {
     this.clock.cancel(this.frame);

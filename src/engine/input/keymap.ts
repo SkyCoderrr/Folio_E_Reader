@@ -54,8 +54,8 @@ export const DEFAULT_KEYMAP: Partial<Record<ActionId, string[]>> = {
 };
 /**
  * Reader actions that stay live while a panel is open or focus is on a control (the 'panel' scope):
- * they change the chrome, mark the place or open/retrace a jump, never page or scroll the text, and
- * never use Space/Enter/bare arrows.
+ * they change the chrome or the layout, mark the place or open/retrace a jump, never page or scroll the
+ * text, and never use Space/Enter/bare arrows.
  */
 export const CHROME_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
   'dismiss',
@@ -69,6 +69,8 @@ export const CHROME_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
   'font.increase',
   'font.decrease',
   'font.reset',
+  'layout.toggleFlow',
+  'layout.togglePages',
   'book.close',
   'search.open',
   'history.back',

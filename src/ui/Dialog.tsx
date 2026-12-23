@@ -1,7 +1,9 @@
-import { useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { useOverlay } from '../state/overlayStore';
-import { focusHomeOnClose } from './closeFocus';
+import { closeFocus } from './closeFocus';
+import { useFocusHome } from './focusHome';
+import { byKeyboard } from './lastInput';
 import styles from './kit.module.css';
 
 export interface DialogProps {
@@ -19,8 +21,6 @@ export interface DialogProps {
    * itself then, not a button that happens to be there already.
    */
   initialFocus?: () => HTMLElement | null;
-  /** Where focus goes on close (the reader's text); default what had it before. */
-  focusHome?: () => HTMLElement | null;
 }
 
 export function Dialog({
@@ -32,13 +32,20 @@ export function Dialog({
   description,
   actions,
   initialFocus,
-  focusHome,
 }: DialogProps) {
+  const home = useFocusHome();
   const [inner, setInner] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
   /** The popup that has had its first focus. */
   const placed = useRef<HTMLDivElement>(null);
-  useOverlay(useId(), 'modal', open ?? inner); // #13: dialogs own the keyboard and Escape
+  const isOpen = open ?? inner;
+  useOverlay(useId(), 'modal', isOpen); // #13: dialogs own the keyboard and Escape
+  /** A key opened it from a control, which gets the focus back when a key closes it. */
+  const fromControl = useRef(false);
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    if (isOpen) fromControl.current = byKeyboard() && !!at && at !== document.body && !home?.()?.contains(at);
+  }, [isOpen, home]);
   return (
     <BaseDialog.Root
       open={open}
@@ -60,7 +67,10 @@ export function Dialog({
             placed.current = e.currentTarget;
             initialFocus?.()?.focus();
           }}
-          finalFocus={focusHome && (() => focusHomeOnClose(popup.current, focusHome))}
+          finalFocus={
+            home &&
+            (() => closeFocus({ popup: popup.current, trigger: null, openedByKeyboard: fromControl.current, home }))
+          }
         >
           <BaseDialog.Title className={styles.dialogTitle}>{title}</BaseDialog.Title>
           {description ? (

@@ -3,6 +3,7 @@ import { Menu as BaseMenu } from '@base-ui/react/menu';
 import clsx from 'clsx';
 import { useOverlay } from '../state/overlayStore';
 import { closeFocus, fromKeyboard } from './closeFocus';
+import { useFocusHome } from './focusHome';
 import { useScrollEdges } from './scrollEdges';
 import styles from './kit.module.css';
 
@@ -15,47 +16,49 @@ export type MenuEntry =
  * instantly (no exit fade, fb4/G-PM5) and a selected command runs as part of that close (in
  * onOpenChange(false), the same update), so a command that swaps the screen (Settings, Back to
  * Library) appears in the frame the menu goes, never under a fading menu, and runs once even when
- * Base UI re-dispatches the click (drag-release). Focus on close: see closeFocus.
+ * Base UI re-dispatches the click (drag-release). Focus on close: see closeFocus. In the reader it has
+ * no backdrop, so that a press on the text is the same for a menu as for everything else that is open.
  */
 export function Menu({
   trigger,
   items,
   onOpenChange,
-  focusHome,
 }: {
   trigger: ReactElement;
   items: MenuEntry[];
   onOpenChange?: (open: boolean) => void;
-  /** Where a pointer close sends focus (the reader's text); default the trigger. */
-  focusHome?: () => HTMLElement | null;
 }) {
+  const home = useFocusHome();
   const [open, setOpen] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
   const popupRef = useScrollEdges(popup);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const openedByKeyboard = useRef(false);
   const finalFocus = useCallback(
-    (closeType: string) =>
+    () =>
       closeFocus({
-        closeType,
         popup: popup.current,
         trigger: triggerRef.current,
         openedByKeyboard: openedByKeyboard.current,
-        home: focusHome,
+        home,
       }),
-    [focusHome],
+    [home],
   );
   const selected = useRef<(() => void) | null>(null);
-  useOverlay(useId(), 'modal', open);
+  const change = (next: boolean) => {
+    setOpen(next);
+    onOpenChange?.(next);
+  };
+  useOverlay(useId(), 'modal', open, () => change(false));
   return (
     <BaseMenu.Root
       open={open}
+      modal={!home}
       onOpenChange={(next, details) => {
         if (next) openedByKeyboard.current = fromKeyboard(details.event);
         const run = next ? null : selected.current;
         selected.current = null;
-        setOpen(next);
-        onOpenChange?.(next);
+        change(next);
         run?.();
       }}
     >

@@ -409,8 +409,10 @@ describe('scoped key router', () => {
     window.dispatchEvent(key('Escape'));
     expect(handle).toHaveBeenCalledWith('dismiss', 'down', expect.any(KeyboardEvent));
     handle.mockClear();
-    for (const code of ['PageDown', 'Space', 'ArrowDown', 'KeyT', 'KeyD']) window.dispatchEvent(key(code));
+    for (const code of ['PageDown', 'Space', 'ArrowDown', 'KeyT']) window.dispatchEvent(key(code));
     expect(handle).not.toHaveBeenCalled(); // reading keys are off; T is unbound
+    window.dispatchEvent(key('KeyD')); // the layout is part of the chrome: its popover may be open
+    expect(handle).toHaveBeenCalledWith('layout.togglePages', 'down', expect.any(KeyboardEvent));
     window.dispatchEvent(key('KeyA'));
     expect(handle).toHaveBeenCalledWith('appearance.toggle', 'down', expect.any(KeyboardEvent));
     handle.mockClear();

@@ -32,7 +32,7 @@ const start = (p: Passage) => ({ sectionIndex: p.sectionIndex, charOffset: p.sta
 export const passageActions = (session: ReaderSession | null) => ({
   onCopyWithSource: (passage: Passage, as: 'text' | 'markdown') =>
     void (session && copyQuotation(session, passage.paragraphs, start(passage), as)),
-  onEarlier: (text: string, passage: Passage) => session?.openSearch(false, text, start(passage)),
+  onEarlier: (text: string, passage: Passage) => session?.panels.openSearch(false, text, start(passage)),
   onKeep: (passage: Passage) => {
     if (!session) return;
     const place = session.placeOf(start(passage));

@@ -795,6 +795,7 @@ export class PaginatorRenderer implements Renderer {
    * gesture (touchpad, fast-spun wheel) moves the strip continuously with the travel (its first
    * event, or its first 40 px, take one page); 160 ms of quiet settles it on a page boundary.
    */
+  wheel = (e: WheelEvent): void => this.#onWheel(e);
   #onWheel(e: WheelEvent): void {
     const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
     const now = eventTime(e);

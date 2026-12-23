@@ -48,6 +48,8 @@ export function NotesLayer({
             if (marked) openMenu(passageContext(marked, at));
           }}
           onClose={notes.closeStrip}
+          onEscape={row ? notes.closeStrip : notes.deselect}
+          passes={notes.passes}
         />
       )}
       <NoteCard

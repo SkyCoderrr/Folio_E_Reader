@@ -43,10 +43,10 @@ export function useBookParts(
     },
     onNavigate: (href) => session?.navigate({ href }),
     onOpenUrl: (url) => invoke('open_external_url', { url }),
-    onSearch: (selected) => session?.openSearch(false, selected),
+    onSearch: (selected) => session?.panels.openSearch(false, selected),
     onToggleBookmark: () => session?.toggleBookmark(),
-    onContents: () => session?.showSidebar('contents', false, true),
-    onAppearance: () => session?.toggleAppearance(false),
+    onContents: () => session?.panels.show('contents', false, true),
+    onAppearance: () => session?.panels.toggleAppearance(false),
     onCopyFailed: copyFailed,
     focusHome,
   });

@@ -229,7 +229,6 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
           url={open?.kind === 'link' ? open.url : null}
           onOpen={options.onOpenUrl}
           onClose={close}
-          focusHome={focusHome}
         />
       </>
     ),

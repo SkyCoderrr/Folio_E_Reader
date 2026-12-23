@@ -869,7 +869,7 @@ describe('highlighting selected text', () => {
 });
 
 describe('a highlight that is clicked', () => {
-  it('opens its bar, and a second click closes it', async () => {
+  it('opens its bar; the press on another one goes on to it, one on the same or elsewhere does not', async () => {
     await open(marked('1', 0, ONE, 'bright cold'));
     notes.useSource(source('epub', ONE));
     mount(0, ONE);
@@ -880,10 +880,16 @@ describe('a highlight that is clicked', () => {
       lines: [{ left: 10, top: 100, right: 60, bottom: 120 }],
       at: { x: 20, y: 110 },
     });
-    surface.dispatchEvent(new Event('pointerdown'));
-    expect(notes.getState().strip).toBeNull();
-    expect(notes.clicked(0, 20, 110)).toBe(true);
-    expect(notes.getState().strip).toBeNull();
+    const at = (x: number, y: number) => ({ button: 0, shiftKey: false, touch: false, x, y, consumed: false as const });
+    expect(notes.passes(at(20, 110))).toBe(false);
+    expect(notes.passes(at(300, 110))).toBe(false);
+    notes.closeStrip();
+    // The bar of selected text: only Shift goes on, it makes the selection longer.
+    select(mount(0, ONE), 'He laughed.');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(notes.getState().strip).toMatchObject({ id: null });
+    expect(notes.passes(at(20, 110))).toBe(false);
+    expect(notes.passes({ ...at(20, 110), shiftKey: true })).toBe(true);
   });
   it('can be removed and brought back, also among those without a place', async () => {
     await open(marked('1', 0, ONE, 'He laughed.'));

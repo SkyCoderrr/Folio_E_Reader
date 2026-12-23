@@ -631,6 +631,7 @@ it('returns focus to the reader when Escape closes a focused TOC', async () => {
   expect(back).not.toHaveBeenCalled();
 });
 it('routes T / Ctrl+B / Esc and mouse toggle with the requested tab and motion', async () => {
+  window.innerWidth = 1280; // the sidebar beside the text: it and Appearance leave each other alone
   await open();
   await key('KeyT');
   expect(sidebar().getAttribute('data-open')).toBe('true');
@@ -1792,7 +1793,7 @@ it('keeps chrome callbacks, command entries and footer stable on unchanged readi
   const before = chrome.mock.calls.at(-1)![0];
   await act(async () => emit('relocate', { locator: { ...mocks.current }, reason: 'scroll' }));
   const after = chrome.mock.calls.at(-1)![0];
-  for (const prop of ['focusHome', 'onSurfacePress', 'footer', 'commands'] as const)
+  for (const prop of ['focusHome', 'onPressUsed', 'footer', 'commands'] as const)
     expect(after[prop]).toBe(before[prop]);
 });
 it('retains a failed global TXT re-split for retry when Settings closes again', async () => {
@@ -2022,10 +2023,9 @@ it('a sidebar over the text closes once it was used, or on a press on the text; 
   expect(sidebar().getAttribute('data-open')).toBe('false');
   expect(document.activeElement).toBe(container.querySelector('.reader-mount'));
   expect(useSettings.getState().settings.ui.tocOpen).toBe(false); // a single use is not remembered
-  const { ReaderChrome } = await import('./ReaderChrome');
-  const pressText = () => vi.mocked(ReaderChrome).mock.calls.at(-1)![0].onSurfacePress!();
+  const pressText = () => overlays.press({ button: 0, shiftKey: false, touch: false, x: 0, y: 0, consumed: false });
   await key('KeyT');
-  await act(async () => void expect(pressText()).toBe(true));
+  await act(async () => void expect(pressText()).toBe('press'));
   expect(sidebar().getAttribute('data-open')).toBe('false');
   window.innerWidth = 1280;
   await key('KeyT');
@@ -2400,6 +2400,7 @@ it('Ctrl+F searches the book in the sidebar; Escape closes it, and the search is
 });
 
 it('Escape in the search field closes the search before another panel, and full screen comes last', async () => {
+  window.innerWidth = 1280;
   bookWithText();
   await open();
   await key('F11');

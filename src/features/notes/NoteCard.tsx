@@ -114,6 +114,7 @@ function Card({ draft, focusHome, lines, layout }: CardProps & { draft: NoteDraf
       overlays.open({
         id: OVERLAY,
         kind: 'panel',
+        kept: () => true,
         close: () => {
           if (noteEditor.close()) return;
           register();
