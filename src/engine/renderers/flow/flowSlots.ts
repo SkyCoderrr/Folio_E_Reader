@@ -9,6 +9,7 @@ import { failedNotice, NOTICE_HEIGHT_PX } from './failedNotice';
 import {
   anchorCorrection,
   columnWidth,
+  endInset,
   separatorHeight,
   startInset,
   tailHeight,
@@ -198,11 +199,11 @@ export class FlowSlots {
     const vh = sc.clientHeight;
     this.#colW = columnWidth(vw, style.marginXPx, style.maxLineWidthPx);
     this.#viewH = vh;
-    const sep = separatorHeight(style.lineHeightPx, startInset(style.marginYPx));
-    const pad = Math.round(style.marginYPx);
-    this.layout.setGeometry({ ...this.layout.geometry, padTop: pad, padBottom: pad, separatorPx: sep });
+    const padTop = startInset(style.marginYPx);
+    const sep = separatorHeight(style.lineHeightPx, padTop);
+    this.layout.setGeometry({ ...this.layout.geometry, padTop, padBottom: endInset(style.marginYPx), separatorPx: sep });
     sc.style.background = style.background;
-    this.track.style.paddingTop = `${pad}px`;
+    this.track.style.paddingTop = `${padTop}px`;
     this.track.style.setProperty('--er-text', style.notice.text);
     this.track.style.setProperty('--er-text-2', style.notice.quiet);
     this.track.style.setProperty('--er-sep-h', `${sep}px`);
@@ -210,7 +211,7 @@ export class FlowSlots {
       '--er-sep-color',
       `color-mix(in srgb, ${style.foreground} 22%, transparent)`,
     );
-    this.#baseCss = flowFrameCss({ mediaMaxHeightPx: vh - 2 * pad });
+    this.#baseCss = flowFrameCss({ mediaMaxHeightPx: vh - 2 * Math.round(style.marginYPx) });
 
     const oldRatio = this.#est.pxPerUnit;
     this.#est.reset(

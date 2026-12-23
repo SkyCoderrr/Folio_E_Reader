@@ -62,6 +62,18 @@ it('says so where a chapter could not be loaded, and loads it when asked again',
   expect(slot.textContent).not.toContain('could not be displayed');
 });
 
+it('leaves room for the bars at both ends of the book, whatever the margin, and only there', () => {
+  const withMargin = (marginY: number) => {
+    slots.applyStyle(compileStyle({ ...DEFAULT_READING_STYLE, layout: { ...DEFAULT_READING_STYLE.layout, marginY } }));
+    const { padTop, padBottom, separatorPx } = slots.layout.geometry;
+    expect(slots.track.style.paddingTop).toBe(`${padTop}px`);
+    return [padTop, padBottom, separatorPx];
+  };
+  const [, , separator] = withMargin(40);
+  expect(withMargin(0)).toEqual([40, 48, separator]);
+  expect(withMargin(80).slice(0, 2)).toEqual([80, 80]);
+});
+
 it('does not hammer a failed chapter while it is in view, but tries again after it was scrolled away', async () => {
   load.mockRejectedValueOnce(new Error('timeout'));
   await slots.ensureMounted(1);

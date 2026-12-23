@@ -6,9 +6,9 @@
  */
 
 export interface SlotGeometry {
-  /** Space above slot 0 (style marginY). */
+  /** Space above slot 0 (startInset). */
   padTop: number;
-  /** Space below the last slot. */
+  /** Space below the last slot (endInset). */
   padBottom: number;
   /** Empty space after padBottom, so that a short last section can still start at the top. */
   tailPx?: number;

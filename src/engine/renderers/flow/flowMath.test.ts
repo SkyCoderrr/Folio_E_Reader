@@ -3,6 +3,7 @@ import {
   anchorCorrection,
   bookProgress,
   columnWidth,
+  endInset,
   locateProgress,
   MIN_COLUMN_PX,
   pageStep,
@@ -129,6 +130,7 @@ describe('ScrollVelocity', () => {
 describe('jumps', () => {
   it('clear the top bar and use the vertical margin; the separator has room for both chapters', () => {
     expect([startInset(0), startInset(40), startInset(150)]).toEqual([40, 40, 150]);
+    expect([endInset(0), endInset(40), endInset(150)]).toEqual([48, 48, 150]);
     expect(separatorHeight(35, 40)).toBe(105);
     expect(separatorHeight(35, 150)).toBe(300);
   });
