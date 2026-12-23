@@ -21,6 +21,7 @@ profileDir = E_READER_PROFILE_DIR   if the variable is present and valid (isTest
   settings.json.corrupt-<unixMs>   unparseable settings moved aside
   window-state.json                window size, position, maximized state, monitor (window-state plugin, path pinned here)
   import-journal.json              app-created staging/publish ownership for crash recovery
+  import-journal.json.corrupt-<unixMs>  a journal that is not valid, or names a file Folio did not make, moved aside at startup
   folder-move.json                 an unfinished move of the books to another library folder (§2); atomic via folder-move.json.tmp
   library.db                       SQLite (WAL) + library.db-wal, library.db-shm (db-schema.md)
   library.db.bak-<YYYY-MM-DD>      daily copy of library.db; the last 3 stay (below)
@@ -39,6 +40,7 @@ profileDir = E_READER_PROFILE_DIR   if the variable is present and valid (isTest
   2. In the profile (`%APPDATA%\com.dany.ereader`), move `library.db`, `library.db-wal` and `library.db-shm` to another folder. The last two may be absent. They must not stay: SQLite would add their contents to the copy and damage it.
   3. Copy the wanted `library.db.bak-…` and name the new file `library.db`.
   4. Start Folio. An older version of the library is migrated as usual. Books added since the copy are missing from the list; their files are still in the library folder, and adding them again brings them back without their notes.
+- **Import journal.** One that is moved aside is replaced by an empty one, and nothing it names is deleted. Files that an interrupted import left then stay in the library folder. A journal that exists but cannot be read (locked, no permission) is not touched: imports and folder changes are refused until a start that can read it.
 - Resolve the profile before any persistence plugin or window. Disable config-driven window auto-creation; create `main` programmatically after settings resolution with absolute `WebviewWindowBuilder::data_directory(profileDir.join("webview"))`. Pin logging to `TargetKind::Folder { path: profileDir.join("logs"), ... }` and window-state to `<profile>/window-state.json`; never rely on plugin default paths. Restore size/position/maximized state, never hidden/minimized/fullscreen state.
 - **Asset-protocol scope** (commands.md › Book bytes): the configured scope is empty. The covers folder is granted once, at startup (the folder itself, not recursively), because the library shows covers before any book is opened. A library copy is granted as a single file by `book_open`, and the TXT-cache directory of a book (not recursive) by `txt_prepare`. Nothing else under the profile can be read by the webview.
 - In a test profile, the default library folder is `<profileDir>\library\`, which also holds `covers\`. That is harmless: book copies are flat `<id>.epub|.txt` files, and nothing in `covers\` matches that pattern. Rust uses DB rows and its import ownership journal for managed-file recovery; a hash-shaped name alone never establishes ownership.

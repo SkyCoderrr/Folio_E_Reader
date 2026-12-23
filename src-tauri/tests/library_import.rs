@@ -235,15 +235,77 @@ fn journal_recovers_only_owned_files_and_retains_committed_book_copy() {
     assert!(Path::new(&b.file_path).exists());
 }
 #[test]
-fn journal_rejects_paths_outside_generated_roots_without_deleting_originals() {
+fn a_journal_that_names_other_files_is_set_aside_and_deletes_none() {
     let (temp, db) = database();
     let original = temp.path().join("original.txt");
     fs::write(&original, "keep").unwrap();
-    fs::write(
-        db.profile.root.join("import-journal.json"),
-        serde_json::json!([{"path":original,"book_id":null,"durable":false}]).to_string(),
-    )
-    .unwrap();
-    assert!(Journal::load(&db).is_err());
-    assert!(original.exists());
+    fs::create_dir(db.library_dir()).unwrap();
+    let stage = db.library_dir().join(".import-1-1.tmp");
+    fs::write(&stage, "partial").unwrap();
+    let text = serde_json::json!([
+        {"path":stage,"book_id":null,"durable":false},
+        {"path":original,"book_id":null,"durable":false}
+    ])
+    .to_string();
+    let file = db.profile.root.join("import-journal.json");
+    fs::write(&file, &text).unwrap();
+    Journal::load(&db).unwrap();
+    assert!(original.exists() && stage.exists());
+    assert_eq!(aside(&db), [text]);
+}
+/// What the journals that were set aside hold.
+fn aside(db: &Database) -> Vec<String> {
+    fs::read_dir(&db.profile.root)
+        .unwrap()
+        .map(|e| e.unwrap())
+        .filter(|e| {
+            let name = e.file_name();
+            name.to_string_lossy()
+                .starts_with("import-journal.json.corrupt-")
+        })
+        .map(|e| fs::read_to_string(e.path()).unwrap())
+        .collect()
+}
+#[test]
+fn an_unreadable_journal_is_set_aside_and_imports_go_on() {
+    let (temp, db) = database();
+    let file = db.profile.root.join("import-journal.json");
+    // As a power cut can leave it.
+    fs::write(&file, "\0\0\0\0").unwrap();
+    let (tx, rx) = mpsc::channel();
+    let library = Library::start(db, move |e| {
+        if let ImportEvent::Done(done) = e {
+            tx.send(done).unwrap()
+        }
+    });
+    let source = temp.path().join("book.txt");
+    fs::write(&source, "book").unwrap();
+    library
+        .enqueue("job".into(), vec![source.to_string_lossy().into_owned()])
+        .unwrap();
+    let done = rx.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(done.added, 1);
+    library
+        .with_idle(|| library.prepare_folder_change())
+        .unwrap();
+    assert_eq!(aside(&library.db), ["\0\0\0\0"]);
+    library.close();
+}
+#[test]
+fn a_journal_that_cannot_be_read_at_all_still_refuses() {
+    let (temp, db) = database();
+    // There, but a read fails: it may be fine the next time.
+    fs::create_dir(db.profile.root.join("import-journal.json")).unwrap();
+    let source = temp.path().join("book.txt");
+    fs::write(&source, "book").unwrap();
+    let library = Library::start(db, |_| {});
+    assert_eq!(
+        library
+            .enqueue("job".into(), vec![source.to_string_lossy().into_owned()])
+            .unwrap_err()
+            .code,
+        ErrorCode::DbError
+    );
+    assert!(aside(&library.db).is_empty());
+    library.close();
 }

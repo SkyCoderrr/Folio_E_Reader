@@ -1,7 +1,7 @@
 use crate::{
     contract::*,
     db::{Database, db_error},
-    storage::atomic_write,
+    storage::{atomic_write, quarantine},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -28,7 +28,16 @@ impl Journal {
         let path = db.profile.root.join("import-journal.json");
         db.managed_path(&path)?;
         let entries = match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).map_err(db_error)?,
+            // Without it a few leftover files stay. Refusing instead would last for ever,
+            // because every start reads the same file.
+            Ok(bytes) => match Self::parse(db, &bytes) {
+                Ok(entries) => entries,
+                Err(e) => {
+                    log::error!("import journal: {e}");
+                    quarantine(&path)?;
+                    Vec::new()
+                }
+            },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(super::walk::io(&path, "read", e)),
         };
@@ -37,6 +46,15 @@ impl Journal {
             journal.reconcile(db)?;
         }
         Ok(journal)
+    }
+    /// Every entry names a file that Folio may delete, so one that does not rules out them all.
+    fn parse(db: &Database, bytes: &[u8]) -> Result<Vec<Entry>, AppError> {
+        let mut entries: Vec<Entry> = serde_json::from_slice(bytes).map_err(db_error)?;
+        for entry in &mut entries {
+            // Older journals name no folder. Pin it now, before the user can switch.
+            entry.root = Self::validate(db, entry)?;
+        }
+        Ok(entries)
     }
     fn save(&self) -> Result<(), AppError> {
         atomic_write(
@@ -112,16 +130,13 @@ impl Journal {
     }
     fn sweep(&mut self, db: &Database, everywhere: bool) -> Result<(), AppError> {
         let current = db.library_dir();
-        // Validate the entire journal before deleting anything.
+        // Look at every path before deleting anything.
         let mut due = Vec::new();
-        for entry in &mut self.entries {
-            let root = Self::validate(db, entry)?;
-            // Older journals name no folder. Pin it now, before the user can switch.
-            entry.root.clone_from(&root);
-            let elsewhere = root.as_ref().is_some_and(|root| *root != current);
+        for entry in &self.entries {
+            let root = entry.root.as_deref();
+            let elsewhere = root.is_some_and(|root| root != current);
             // A folder that cannot be reached keeps its entries until it comes back.
-            let reachable =
-                (everywhere || !elsewhere) && root.as_deref().is_none_or(|root| root.is_dir());
+            let reachable = (everywhere || !elsewhere) && root.is_none_or(Path::is_dir);
             if reachable {
                 db.managed_path(&entry.path)?;
             }

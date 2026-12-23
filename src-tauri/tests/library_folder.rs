@@ -487,7 +487,7 @@ fn a_reconnected_folder_is_cleaned_but_keeps_every_book_the_library_knows() {
         serde_json::json!([entry(&foreign, None)]).to_string(),
     )
     .unwrap();
-    assert!(e_reader_lib::import::journal::Journal::load(&db).is_err());
+    e_reader_lib::import::journal::Journal::load(&db).unwrap();
     assert!(foreign.exists());
 }
 #[test]

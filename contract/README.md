@@ -151,3 +151,4 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 ### 0.13.0 - 2026-12-23
 - Removed: `kv_get` and `kv_set` (51 commands). They held positions before the database existed, and nothing has used them since M3.5b. An existing `kv.json` stays on disk, unread.
 - `library.db` is copied once a day, checked, and the last three copies stay. The copy before a migration has a name of its own each time; before, one from an earlier upgrade was taken for it. How to put a copy back: file-layout.md §1.
+- An invalid `import-journal.json` is moved aside at startup. Before, every import and folder change was refused from then on.
