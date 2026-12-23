@@ -25,6 +25,8 @@ import { overlays } from '../state/overlayStore';
 import { useLibrary } from '../state/libraryStore';
 import { useSettings } from '../state/settingsStore';
 import { TitleBar } from '../ui/TitleBar';
+import { Button, Dialog, DialogClose } from '../ui/kit';
+import { useNavigationKeys } from '../state/navigation';
 import { WindowShell } from './WindowShell';
 
 const state = () => ({
@@ -46,6 +48,31 @@ function Search() {
     />
   );
 }
+const quit = vi.fn();
+/** The part of MainApp that has the keys. */
+function Keys() {
+  useNavigationKeys(quit);
+  return null;
+}
+function App() {
+  return (
+    <>
+      <Keys />
+      <TitleBar title="Folio" />
+      <Search />
+      <p>Page</p>
+      <Dialog
+        trigger={<button>Remove</button>}
+        title="Remove?"
+        actions={
+          <DialogClose>
+            <Button>Cancel</Button>
+          </DialogClose>
+        }
+      />
+    </>
+  );
+}
 let root: Root;
 let host: HTMLElement;
 async function mount(mode: AppInfo['titleBarMode'] = 'custom') {
@@ -53,9 +80,7 @@ async function mount(mode: AppInfo['titleBarMode'] = 'custom') {
   await act(async () =>
     root.render(
       <WindowShell>
-        <TitleBar title="Folio" />
-        <Search />
-        <p>Page</p>
+        <App />
       </WindowShell>,
     ),
   );
@@ -133,19 +158,22 @@ it('follows a rebinding, but a letter typed into a field stays a letter', async 
   useSettings.setState({ settings: before });
 });
 
-it('Escape that closes a dialog does not also leave full screen', async () => {
+it('Escape that closes a dialog does not also leave full screen; F11 works over it', async () => {
   await mount();
   await key('F11');
-  overlays.open({ id: 'd', kind: 'modal' });
-  // The dialog handles the key first and is gone by the time it reaches the window.
-  document.body.addEventListener('keydown', () => overlays.close('d'), { once: true });
-  await key('Escape');
+  await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Remove')!.click());
+  const dialog = () => document.querySelector('[role=dialog]');
+  await key('F11', dialog()!);
+  expect(ipc.fullscreen).toBe(false);
+  await key('F11', dialog()!);
+  await key('Escape', dialog()!);
+  expect(dialog()).toBeNull();
   expect(ipc.fullscreen).toBe(true);
   await key('Escape');
   expect(ipc.fullscreen).toBe(false);
 });
 
-it('leaves Escape to an open book, and toggles once per press however often it is forwarded', async () => {
+it('toggles once per press however often a book forwards it', async () => {
   await mount();
   useLibrary.setState({ opened: { id: 'a' } as BookRecord });
   const press = () => new KeyboardEvent('keydown', { code: 'F11', key: 'F11', bubbles: true, cancelable: true });
@@ -154,7 +182,6 @@ it('leaves Escape to an open book, and toggles once per press however often it i
     document.body.dispatchEvent(press());
   });
   expect(calls('window_set_fullscreen')).toBe(1);
-  expect((await key('Escape')).defaultPrevented).toBe(false);
   expect(ipc.fullscreen).toBe(true);
 });
 
@@ -201,6 +228,7 @@ it('leaves the title bar under Settings unfocusable', async () => {
   await act(async () =>
     root.render(
       <WindowShell>
+        <Keys />
         <div inert>
           <TitleBar title="Book" />
         </div>

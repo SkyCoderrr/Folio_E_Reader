@@ -2,7 +2,6 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { AppInfo } from '@contract/types';
 import { invoke } from '../ipc/commands';
 import { TitleBarModeContext } from '../ui/titleBarMode';
-import { useFullscreenKeys } from './useFullscreenKeys';
 import { useNoBrowserMenu } from './useNoBrowserMenu';
 import { useTouchTitleBar } from './useTouchTitleBar';
 
@@ -20,7 +19,6 @@ export function WindowShell({ children }: { children: ReactNode }) {
       disposed = true;
     };
   }, []);
-  useFullscreenKeys();
   useNoBrowserMenu();
   useTouchTitleBar();
   return <TitleBarModeContext value={mode}>{children}</TitleBarModeContext>;

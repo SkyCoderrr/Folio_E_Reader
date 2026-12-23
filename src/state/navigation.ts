@@ -4,6 +4,8 @@ import { commitDraft, installKeyRouter } from '../engine/input/keyRouter';
 import { pauseReading } from '../engine/input/pauseBus';
 import type { NoteFilter } from '../features/notes/noteText';
 import type { BookOrder } from '../features/stats/booksOrder';
+import { isFullscreen, setFullscreen } from '../ui/fullscreen';
+import { windowState } from '../ui/useWindowState';
 import { useLibrary } from './libraryStore';
 import { overlays } from './overlayStore';
 import { useSettings } from './settingsStore';
@@ -12,8 +14,8 @@ import { useSettings } from './settingsStore';
  * Where the reader is, and what Back means there. Three layers, each optional over the one before:
  * a screen (the library, or Notes or Stats, which are entered from it), the open book
  * (`useLibrary.opened`), and Settings. Back takes the top one away, so it always leads to where the
- * reader came from. Every arrow, key and mouse button that means Back or Escape ends here; only an
- * open book has its own (ReaderSession), and it leaves through `closeBook`.
+ * reader came from. Every arrow, key and mouse button that means Back or Escape ends here. An open book
+ * is left by its own `back` (ReaderSession), which saves first and ends in `closeBook`.
  */
 export type Screen =
   | { kind: 'library' }
@@ -45,6 +47,8 @@ export interface ScreenKeys {
   escape?(): boolean;
   /** Ctrl+F. */
   search?(): void;
+  /** The side buttons of the mouse, on a screen that has places of its own to go through. */
+  step?(way: 'back' | 'forward'): void;
   /** Asked before the screen is left by Back: false when something has to be answered first. */
   leave?(): boolean;
 }
@@ -125,12 +129,35 @@ export function toLibrary(): boolean {
 /** To the library or a book when that is asked for outside Folio's window: nothing is left behind. */
 export const leaveScreens = (): void => go({ screen: LIBRARY, settings: false });
 
-/** Escape outside a book, one thing per press; full screen comes last (useFullscreenKeys). */
+/** Escape, one thing per press. A book has its own order for what is open on it (ReaderSession). */
 function escape(): boolean {
   if (useLibrary.getState().cancelOpen()) return true;
-  if (overlays.dismissTop()) return true;
+  if (here() !== 'book' && overlays.dismissTop()) return true;
   if (here() !== 'settings' && front?.current.escape?.()) return true;
-  return back();
+  if (back()) return true;
+  if (!isFullscreen()) return false;
+  setFullscreen(false);
+  return true;
+}
+
+const modal = () => overlays.top()?.kind === 'modal'; // it owns the keyboard
+/**
+ * The side buttons of the mouse: Back as above, and never through the WebView's own history. For the
+ * app's window and for the pages of a book, whose events do not reach it.
+ */
+export function onSideButtons(target: Window | Document): () => void {
+  const side = (e: Event) => {
+    const { button, type } = e as MouseEvent;
+    if (button !== 3 && button !== 4) return;
+    e.preventDefault();
+    if (type !== 'mouseup' || modal()) return;
+    if (here() === 'book') front?.current.step?.(button === 3 ? 'back' : 'forward');
+    else if (button === 3) back();
+  };
+  for (const type of ['mousedown', 'mouseup']) target.addEventListener(type, side);
+  return () => {
+    for (const type of ['mousedown', 'mouseup']) target.removeEventListener(type, side);
+  };
 }
 
 const NAMES: Record<Place, string> = {
@@ -151,7 +178,6 @@ export function useBackLabel(): string {
 /** The keys and mouse buttons that work on every screen. Once, for the whole app. */
 export function useNavigationKeys(quit: () => void): void {
   useEffect(() => {
-    const modal = () => overlays.top()?.kind === 'modal'; // it owns the keyboard
     const stop = installKeyRouter(window, {
       scopes: () => (here() === 'book' ? ['app'] : ['panel', 'library', 'app']),
       bindings: () => useSettings.getState().settings.keybindings,
@@ -173,6 +199,9 @@ export function useNavigationKeys(quit: () => void): void {
             if (here() === 'settings') back();
             else openSettings();
             return true;
+          case 'fullscreen.toggle':
+            setFullscreen(!isFullscreen());
+            return true;
           case 'app.quit':
             quit();
             return true;
@@ -181,21 +210,11 @@ export function useNavigationKeys(quit: () => void): void {
         }
       },
     });
-    // The side buttons of the mouse: Back as above, and never through the WebView's own history. In
-    // a book they go through its places (ReaderSession).
-    const side = (e: MouseEvent) => {
-      if (e.button !== 3 && e.button !== 4) return;
-      e.preventDefault();
-      if (here() === 'book') return;
-      e.stopImmediatePropagation(); // Settings goes, and the book under it must not go back as well
-      if (e.type === 'mouseup' && e.button === 3 && !modal()) back();
-    };
-    window.addEventListener('mousedown', side);
-    window.addEventListener('mouseup', side);
-    return () => {
-      stop();
-      window.removeEventListener('mousedown', side);
-      window.removeEventListener('mouseup', side);
-    };
+    const stops = [
+      stop,
+      onSideButtons(window),
+      windowState.subscribe(() => undefined), // known on every screen, and from one to the next
+    ];
+    return () => stops.forEach((end) => end());
   }, [quit]);
 }

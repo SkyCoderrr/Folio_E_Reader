@@ -1,6 +1,7 @@
 import { useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { invoke } from '../ipc/commands';
 import { CaptionButtons } from './CaptionButtons';
+import { setFullscreen } from './fullscreen';
 import { IconButton } from './IconButton';
 import { PanelLeftCloseIcon, PanelLeftIcon } from './icons';
 import { NO_DRAG_SELECTOR, dragAction } from './titleBarActions';
@@ -129,7 +130,7 @@ export function TitleBar({
         <button
           type="button"
           className={styles.exitFullscreen}
-          onClick={() => void invoke('window_set_fullscreen', { fullscreen: false }).catch(warn)}
+          onClick={() => setFullscreen(false)}
         >
           Exit full screen
           {fullscreenKey ? <kbd className={styles.kbd}>{fullscreenKey}</kbd> : null}
