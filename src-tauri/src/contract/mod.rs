@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const CONTRACT_VERSION: &str = "0.13.0";
+pub const CONTRACT_VERSION: &str = "0.14.0";
 
 // ───────────── Primitives ─────────────
 // All integer IPC values must be safe integers (unsigned <= 9007199254740991;
@@ -514,6 +514,7 @@ pub struct BookRecord {
     pub added_at: UnixMs,
     pub last_opened_at: Option<UnixMs>,
     pub finished_at: Option<UnixMs>,
+    pub reading_again: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -610,7 +611,7 @@ pub struct BookOpenResult {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct PositionSaveArgs { pub book_id: BookId, pub locator: Locator, pub moved: bool }
+pub struct PositionSaveArgs { pub book_id: BookId, pub locator: Locator, pub read: bool }
 
 // ───────────── TXT (M4, stable) ─────────────
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

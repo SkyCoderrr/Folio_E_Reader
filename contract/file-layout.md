@@ -1,4 +1,4 @@
-# File layout (contract v0.13.0)
+# File layout (contract v0.14.0)
 
 Source: PRD §9.1, §10.2, §12.1, §12.5. Windows 11 only.
 
@@ -33,7 +33,7 @@ profileDir = E_READER_PROFILE_DIR   if the variable is present and valid (isTest
   webview\                         WebView2 user-data folder (cache, cookies; nothing durable is kept here by design)
 ```
 
-- **Copies of the library.** `library.db` holds positions, bookmarks, highlights, notes and statistics, which cannot be made again. The background upkeep after startup makes `library.db.bak-<YYYY-MM-DD>` (local date) with SQLite's backup API, unless that day has one, so at most one a day. It reads through a connection of its own and delays neither startup nor a save. A copy gets its name only once it is complete and `PRAGMA quick_check` finds it sound, and only then the oldest beyond three is deleted. So a damaged library, a full disk or a failed write replaces no earlier copy; the log says why there is no new one. A library without books is not copied. The copies hold no book files, covers or settings.
+- **Copies of the library.** `library.db` holds positions, bookmarks, highlights, notes and statistics, which cannot be made again. The background upkeep makes `library.db.bak-<YYYY-MM-DD>` (local date) with SQLite's backup API, unless that day has one, so at most one a day. It looks right after startup and then about once an hour until Folio closes, so a Folio that is only hidden for days makes one every day. It reads through a connection of its own and delays neither startup nor a save. A copy gets its name only once it is complete and `PRAGMA quick_check` finds it sound, and only then the oldest beyond three is deleted. So a damaged library, a full disk or a failed write replaces no earlier copy; the log says why there is no new one. A library without books is not copied. The copies hold no book files, covers or settings.
 - **Before a migration** the library is copied to `library.db.bak-v<N>-<unixMs>`, a new name each time. Without that copy it is not migrated. The oldest beyond three are deleted once the migration has succeeded. `library.db.bak-v<N>`, without a time, is from a build before 0.13.0: Folio neither replaces nor deletes it.
 - **To put a copy back:**
   1. Quit Folio with Quit in the tray menu; closing the window with the boss key only hides it.

@@ -22,6 +22,7 @@ export const mocks = {
   wheel: vi.fn(),
   unsubscribe: vi.fn(),
   getLocator: vi.fn(),
+  settle: vi.fn(),
   /** Under way until a test reports the arrival (relocate 'goto'), like a section that is loading. */
   goTo: vi.fn<(...args: unknown[]) => Promise<void>>(() => new Promise(() => undefined)),
   /** Characters a page turn moves: how the renderer below measures distances. */
@@ -87,6 +88,7 @@ export const createRendererModule = async (original: Original) => ({
       goToChapterEnd = (...[start, end]: unknown[]) => mocks.chapterEnd(start, end);
       getSectionIndex = () => 1;
       getLocator = mocks.getLocator;
+      settle = mocks.settle;
       on = (name: string, cb: (event: never) => void) => {
         mocks.events.set(name, cb);
         return mocks.unsubscribe;

@@ -289,6 +289,13 @@ export class PaginatorRenderer implements Renderer {
     return this.#locatorAt(this.#anchor());
   }
 
+  /** A page that is still sliding in is reported once it stands. */
+  settle(): void {
+    this.#endWheel();
+    this.#endHold();
+    this.#motion.finish();
+  }
+
   getAnchorCfi(): string | null {
     if (!this.#frames || !this.#style || this.#base < 0) return null;
     return anchorCfi(this.#anchor(), this.#opts.locatorBridge);

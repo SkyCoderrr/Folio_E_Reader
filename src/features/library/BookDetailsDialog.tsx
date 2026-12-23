@@ -36,7 +36,7 @@ export function BookDetailsDialog({
     return () => observer.disconnect();
   }, []);
   const progress = isFinished(book)
-    ? `Finished on ${formatDate(book.finishedAt!)}`
+    ? `Finished on ${formatDate(book.finishedAt!)}${book.readingAgain ? ` · ${progressPercent(book)}% read again` : ''}`
     : isNew(book)
       ? 'Not started'
       : `${progressPercent(book)}%${timeLeft === undefined ? '' : ` · ${formatTimeLeft(timeLeft)} left`}`;

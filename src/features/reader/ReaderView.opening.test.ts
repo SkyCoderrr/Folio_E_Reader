@@ -86,7 +86,7 @@ it('starts in Library, opens through book_open, and returns with Ctrl+W or the r
   expect(mocks.invoke).toHaveBeenCalledWith('position_save', {
     bookId: openExample.result.book.id,
     locator: mocks.current,
-    moved: false,
+    read: false,
   });
   await openBook();
   await act(async () =>

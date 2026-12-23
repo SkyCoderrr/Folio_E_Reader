@@ -38,26 +38,71 @@ it('flushes the old renderer position before a layout switch without waiting for
   expect(mocks.invoke).toHaveBeenCalledWith('position_save', {
     bookId: openExample.result.book.id,
     locator: mocks.current,
-    moved: false,
+    read: false,
   });
   expect(mocks.mount.mock.calls.at(-1)?.[3]).toEqual(mocks.current);
 });
 
-it('says of a saved place whether the reader went there or the layout moved it', async () => {
+/** What was written: how far, and whether the reader read on to it. */
+const places = () =>
+  mocks.invoke.mock.calls.flatMap(([name, args]) => (name === 'position_save' ? [[args.locator.progress, args.read]] : []));
+const save = () => act(async () => saveRef.current!());
+
+it('only reading on counts as reading, not being taken somewhere, turning back or a new layout', async () => {
   await open();
-  const saved = async (at: Partial<Locator>, reason: RendererEventMap['relocate']['reason']) => {
+  const saved = async (progress: number, reason: RendererEventMap['relocate']['reason']) => {
     mocks.invoke.mockClear();
-    await relocate(at, reason);
-    await act(async () => saveRef.current!());
-    return mocks.invoke.mock.calls.flatMap(([name, args]) => (name === 'position_save' ? [args.moved] : []));
+    await relocate({ charOffset: progress * 10_000, progress }, reason);
+    await save();
+    return places();
   };
-  expect(await saved({ charOffset: 700 }, 'mount')).toEqual([false]);
-  expect(await saved({ charOffset: 9000 }, 'resize')).toEqual([false]);
-  expect(await saved({ charOffset: 200 }, 'style')).toEqual([false]);
-  expect(await saved({ charOffset: 210 }, 'scroll')).toEqual([true]);
-  expect(await saved({ charOffset: 5000 }, 'goto')).toEqual([true]);
-  // A taller window shows the end of the book: the same line, reported as scrolling.
-  expect(await saved({ charOffset: 5000, progress: 1 }, 'scroll')).toEqual([false]);
+  expect(await saved(0.3, 'mount')).toEqual([[0.3, false]]);
+  expect(await saved(0.31, 'scroll')).toEqual([[0.31, true]]);
+  expect(await saved(0.3, 'scroll')).toEqual([[0.3, false]]);
+  expect(await saved(0.5, 'goto')).toEqual([[0.5, false]]);
+  expect(await saved(0.52, 'style')).toEqual([[0.52, false]]);
+  expect(await saved(1, 'resize')).toEqual([[1, false]]); // a taller window shows the end
+  await saved(0.9, 'goto');
+  // Ctrl+End glides there when it is close by, and that is reported as scrolling.
+  await key('End', { ctrlKey: true });
+  expect(await saved(1, 'scroll')).toEqual([[1, false]]);
+  await saved(0.9, 'goto');
+  expect(await saved(1, 'scroll')).toEqual([[1, true]]);
+});
+
+it('what is still moving is reported before the place is saved', async () => {
+  await open();
+  await relocate({ charOffset: 5000, progress: 0.5 }, 'goto');
+  await save();
+  const at = { ...mocks.current, charOffset: 5100, progress: 0.51 };
+  mocks.getLocator.mockReturnValue(at);
+  mocks.settle.mockImplementationOnce(() => emit('relocate', { locator: at, reason: 'scroll' }));
+  mocks.invoke.mockClear();
+  await save();
+  expect(places()).toEqual([[0.51, true]]);
+});
+
+it('the end that was read to is saved as such, however soon the reader goes back to the start', async () => {
+  await open();
+  await relocate({ charOffset: 9000, progress: 0.9 }, 'goto');
+  await save();
+  mocks.invoke.mockClear();
+  await relocate({ charOffset: 10_000, progress: 1 });
+  await relocate({ charOffset: 0, progress: 0 }, 'goto');
+  await save();
+  expect(places()).toEqual([[1, true], [0, false]]);
+});
+
+it('a last chapter that was jumped to is read once more is asked for at its end', async () => {
+  let now = 0;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
+  await open();
+  await relocate({ charOffset: 10_000, progress: 1 }, 'goto');
+  await save();
+  now = 1000;
+  await act(async () => emit('pastEnd', null));
+  await save();
+  expect(places().slice(-2)).toEqual([[1, false], [1, true]]);
 });
 
 it('opens TXT through txt_prepare and keeps the global offset when encoding changes', async () => {

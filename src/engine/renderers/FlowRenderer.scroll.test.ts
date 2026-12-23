@@ -230,8 +230,8 @@ it('N1: the bottom tolerates the fractional device-pixel scrollTop of a scaled d
 });
 
 it('the end of the book is not told from estimated heights, and is reported once they are real', () => {
-  const seen: number[] = [];
-  renderer.on('relocate', ({ locator }) => seen.push(locator.progress));
+  const seen: unknown[] = [];
+  renderer.on('relocate', ({ locator, reason }) => seen.push(locator.progress, reason));
   const loaded = (height: number) => {
     state.layout.setContentHeight(2, height, true);
     state.hooks.onLayoutChanged();
@@ -245,7 +245,23 @@ it('the end of the book is not told from estimated heights, and is reported once
   loaded(700);
   expect([renderer.isAtEnd(), seen]).toEqual([false, []]);
   loaded(200);
-  expect([renderer.isAtEnd(), seen]).toEqual([true, [1]]);
+  // Not as scrolling: the reader has not moved.
+  expect([renderer.isAtEnd(), seen]).toEqual([true, [1, 'resize']]);
+});
+
+it('settle reports what was scrolled at once and only once, and nothing at rest', () => {
+  const seen: unknown[] = [];
+  renderer.on('relocate', ({ locator, reason }) => seen.push(locator.progress, reason));
+  renderer.settle();
+  expect(seen).toEqual([]);
+  time = 1;
+  renderer.setScrollTop(5200);
+  renderer.scrollElement!.dispatchEvent(new Event('scroll'));
+  expect(seen).toEqual([]);
+  renderer.settle();
+  expect(seen).toEqual([1, 'scroll']);
+  vi.advanceTimersByTime(1000);
+  expect(seen).toHaveLength(2);
 });
 
 it('going to the end first loads what shares the last screen', async () => {

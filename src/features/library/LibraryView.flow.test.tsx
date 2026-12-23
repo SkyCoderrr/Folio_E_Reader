@@ -41,6 +41,7 @@ const many = Array.from({ length: 400 }, (_, i): BookRecord => ({
   title: `Book ${String(i).padStart(3, '0')}${i % 2 ? ' odd' : ''}`,
   lastOpenedAt: null,
   finishedAt: null,
+  readingAgain: false,
   progress: 0,
 }));
 

@@ -84,6 +84,10 @@
 .finished > svg {
   color: var(--accent);
 }
+/* Being read again: where the other books have it. */
+.again {
+  margin-left: auto;
+}
 .missing {
   color: var(--danger-text);
 }

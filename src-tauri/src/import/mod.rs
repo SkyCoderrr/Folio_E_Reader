@@ -17,7 +17,11 @@ use std::{
         atomic::{AtomicBool, Ordering},
         mpsc,
     },
+    time::Duration,
 };
+
+/// How often a running Folio looks whether today has a copy of the library yet.
+const COPY_EVERY: Duration = Duration::from_secs(60 * 60);
 
 pub enum ImportEvent {
     Item(Box<ImportItemPayload>),
@@ -45,6 +49,16 @@ pub struct Library {
 }
 impl Library {
     pub fn start(db: Database, emit: impl Fn(ImportEvent) + Send + Sync + 'static) -> Self {
+        let today = || chrono::Local::now().date_naive();
+        Self::start_with(db, emit, COPY_EVERY, today)
+    }
+    /// `today`: asked for every time the library may need a copy, at the start and then `every` so often.
+    fn start_with(
+        db: Database,
+        emit: impl Fn(ImportEvent) + Send + Sync + 'static,
+        every: Duration,
+        today: impl Fn() -> chrono::NaiveDate + Send + 'static,
+    ) -> Self {
         let emit = Arc::new(emit);
         let db = Arc::new(db);
         let access = Arc::new(FileAccess::default());
@@ -83,19 +97,24 @@ impl Library {
                 }
             });
         }
-        // Repairs left over from earlier runs. They can take minutes, so nothing waits for them.
+        // The copy of the day, and repairs left over from earlier runs. They can take minutes, so
+        // nothing waits for them.
         {
+            let pending = pending.clone();
             let (db, access, closing) = (db.clone(), access.clone(), closing.clone());
             let journal = journal.clone();
             std::thread::spawn(move || {
                 if db.available().is_err() {
                     return;
                 }
+                let database = db.profile.database.clone();
+                let copy = || {
+                    if let Err(e) = crate::db::backup::daily(&database, today()) {
+                        log::error!("copy of the library: {e}");
+                    }
+                };
                 // First, because what follows changes the library, and a move can take long.
-                let today = chrono::Local::now().date_naive();
-                if let Err(e) = crate::db::backup::daily(&db.profile.database, today) {
-                    log::error!("copy of the library: {e}");
-                }
+                copy();
                 let mut changed = false;
                 if let Err(e) = crate::library_folder::resume(&db, &access, &closing, &mut changed)
                 {
@@ -117,6 +136,11 @@ impl Library {
                 // Once, after everything: the list may have been read before these changes.
                 if changed {
                     emit(ImportEvent::LibraryChanged);
+                }
+                drop((db, access, emit));
+                // Hidden by the boss key or with the computer asleep, Folio can run for days.
+                while !closes_within(every, &pending, &closing) {
+                    copy();
                 }
             });
         }
@@ -261,6 +285,17 @@ pub fn run_job_until(
 ) {
     run_accepted_job(db, access, journal, args, access.revision(), emit, closing);
 }
+/// Waits for `time`, or until Folio closes: then it is true at once.
+fn closes_within(
+    time: Duration,
+    (count, changed): &(Mutex<usize>, std::sync::Condvar),
+    closing: &AtomicBool,
+) -> bool {
+    let count = count.lock().unwrap_or_else(|e| e.into_inner());
+    let open = |_: &mut usize| !closing.load(Ordering::Acquire);
+    drop(changed.wait_timeout_while(count, time, open));
+    closing.load(Ordering::Acquire)
+}
 fn run_accepted_job(
     db: &Database,
     access: &FileAccess,
@@ -402,6 +437,65 @@ mod upkeep_tests {
         }));
         // Ends when the last thread has let go of the sender.
         receiver.iter().filter(|changed| *changed).count()
+    }
+
+    #[test]
+    fn a_library_left_running_is_copied_every_day_until_it_closes() {
+        let temp = tempfile::tempdir().unwrap();
+        let profile = crate::profile::Profile::resolve(
+            Some(temp.path().join("profile").into_os_string()),
+            || panic!(),
+        )
+        .unwrap();
+        let start = |every, today: &Arc<Mutex<chrono::NaiveDate>>| {
+            let db = Database::open(profile.clone(), profile.root.join("library"));
+            let today = today.clone();
+            Library::start_with(db, |_| {}, every, move || *today.lock().unwrap())
+        };
+        let soon = |what: &str, done: &dyn Fn() -> bool| {
+            let since = std::time::Instant::now();
+            while !done() {
+                assert!(since.elapsed() < Duration::from_secs(10), "{what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            since.elapsed()
+        };
+        let copied = |day: &str| {
+            let copy = profile.root.join(format!("library.db.bak-{day}"));
+            soon(day, &|| copy.exists());
+        };
+        Database::open(profile.clone(), profile.root.join("library"))
+            .insert(&crate::db::NewBook {
+                id: "0123456789abcdef0123456789abcdef".into(),
+                format: "txt".into(),
+                title: "Kept".into(),
+                author: None,
+                language: None,
+                file_name: "kept.txt".into(),
+                file_size: 4,
+                cover: false,
+                metadata: serde_json::json!({}),
+            })
+            .unwrap();
+        let today = Arc::new(Mutex::new("2026-12-23".parse().unwrap()));
+        // Looks often: the days go by while it runs.
+        let library = start(Duration::from_millis(10), &today);
+        copied("2026-12-23");
+        for day in ["2026-12-24", "2026-12-25"] {
+            *today.lock().unwrap() = day.parse().unwrap();
+            copied(day);
+        }
+        library.close();
+        soon("stopped", &|| Arc::strong_count(&today) == 1);
+        // Looks once an hour: closing does not wait for that, and there is no copy after it.
+        *today.lock().unwrap() = "2026-12-26".parse().unwrap();
+        let library = start(COPY_EVERY, &today);
+        copied("2026-12-26");
+        *today.lock().unwrap() = "2026-12-27".parse().unwrap();
+        library.close();
+        let waited = soon("stopped at once", &|| Arc::strong_count(&today) == 1);
+        assert!(waited < Duration::from_secs(2), "{waited:?}");
+        assert!(!profile.root.join("library.db.bak-2026-12-27").exists());
     }
 
     #[test]

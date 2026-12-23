@@ -1,4 +1,4 @@
-# Commands, UI → backend (contract v0.13.0)
+# Commands, UI → backend (contract v0.14.0)
 
 Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (Rust). Errors are in [`errors.md`](errors.md), events in [`events.md`](events.md). Every M0–M8 command has an example file `examples/<command>.json` (`{ "args": …, "result": … }`) that the UI's IPC mock harness and Codex's contract tests both use. The inline examples below are identical to those files.
 
@@ -112,7 +112,7 @@ Example (`examples/app_info.json`):
   "args": {},
   "result": {
     "appVersion": "0.1.0",
-    "contractVersion": "0.13.0",
+    "contractVersion": "0.14.0",
     "profileDir": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01",
     "libraryDir": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library",
     "libraryOffline": false,
@@ -368,7 +368,7 @@ Example (`examples/library_import.json`):
 - **Errors:** `DB_ERROR`, `DB_VERSION_UNSUPPORTED`.
 - **Side effects:** none. `fileMissing` and `filePath` are computed against the current library folder on each call, here and wherever else a `BookRecord` is returned. `fileMissing` is true when `filePath` is not a file that can be opened and has at least `fileSize` bytes (a shorter copy lost its end; importing the book again repairs it).
 - **Waiting books:** `fileMissing` is false while nothing is at `filePath` but an unfinished folder move (file-layout.md §2) still has a complete copy (at least `fileSize` bytes) in an old folder that can be reached, and the current folder exists. `book_open` moves that book first.
-- **UI:** fetch on startup and each time the Library view is shown. Apply `import://item` books in between. Status rules: **unread** = `lastOpenedAt === null` (shows "New"); **finished** = `finishedAt !== null`, whatever the progress; otherwise **reading**.
+- **UI:** fetch on startup and each time the Library view is shown. Apply `import://item` books in between. Status rules: **unread** = `lastOpenedAt === null` (shows "New"); **finished** = `finishedAt !== null`, whatever the progress; otherwise **reading**. A finished book with `readingAgain` is both finished and being read: it keeps its mark, and is in Continue reading and in both filters.
 
 Example (`examples/library_list.json`):
 ```json
@@ -390,7 +390,8 @@ Example (`examples/library_list.json`):
       "progress": 0.1834,
       "addedAt": 1794211200000,
       "lastOpenedAt": 1794225600000,
-      "finishedAt": null
+      "finishedAt": null,
+      "readingAgain": false
     },
     {
       "id": "9b1e47c2a0d35f8e6c7b2a1d0e9f8a7b",
@@ -407,7 +408,8 @@ Example (`examples/library_list.json`):
       "progress": 0,
       "addedAt": 1794211260000,
       "lastOpenedAt": null,
-      "finishedAt": null
+      "finishedAt": null,
+      "readingAgain": false
     }
   ]
 }
@@ -436,7 +438,8 @@ Example (`examples/book_get.json`):
     "progress": 0.1834,
     "addedAt": 1794211200000,
     "lastOpenedAt": 1794225600000,
-    "finishedAt": null
+    "finishedAt": null,
+    "readingAgain": false
   }
 }
 ```
@@ -487,7 +490,8 @@ Example (`examples/book_open.json`):
       "progress": 0.1834,
       "addedAt": 1794211200000,
       "lastOpenedAt": 1794240000000,
-      "finishedAt": null
+      "finishedAt": null,
+      "readingAgain": false
     },
     "locator": {
       "sectionIndex": 5,
@@ -537,14 +541,15 @@ Example (`examples/position_get.json`):
 ```
 
 ### `position_save` · M3 · stable
-- **Args:** `{ bookId, locator: Locator, moved: boolean }`. `moved`: the reader went on or elsewhere since the last save that was written (scrolling, a page turn, a jump). False when only the layout made the place another one: opening the book, a new size, style or page view, or measuring the text. Validation: `sectionIndex`, `charOffset` and `globalCharOffset` are integers ≥ 0; `progress` is finite and in 0..1; all integer values obey safe-integer bounds; `snippet` ≤ 200 Unicode scalars; `cfi` ≤ 4096 Unicode scalars. Raw validation requires every Locator key, including nullable `cfi`/`globalCharOffset`. Offsets use UTF-16 code units.
+- **Args:** `{ bookId, locator: Locator, read: boolean }`. `read`: the reader read on to this place, forward, by scrolling, a page turn or auto-scroll, or they asked for more at the end of the book. False when they were taken there (contents, search, a highlight, a link, the progress bar, Back, an end of the book), when they turned back, and when only the layout made the place another one: opening the book, a new size, style or page view, or measuring the text. Validation: `sectionIndex`, `charOffset` and `globalCharOffset` are integers ≥ 0; `progress` is finite and in 0..1; all integer values obey safe-integer bounds; `snippet` ≤ 200 Unicode scalars; `cfi` ≤ 4096 Unicode scalars. Raw validation requires every Locator key, including nullable `cfi`/`globalCharOffset`. Offsets use UTF-16 code units.
 - **Returns:** `null`.
 - **Errors:** `INVALID_ARGUMENT`, `BOOK_NOT_FOUND`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`.
 - **Side effects, in one transaction:** upsert `positions` (`locator_json` = the locator as serialized by Rust, `updated_at` = now); `books.progress` = `locator.progress`; `finished_at` follows the rule below. No events.
-- **Finished rule** (compares with the position stored before this save):
-  - Set `finished_at` = now, if it is null, only when progress **crosses** 0.995: the stored progress was below it, or there was no stored position, and the new progress is at or above it. Saving again at the end does not mark a book the user has marked as not finished.
-  - Clear `finished_at` when `moved` is true and the new progress is below 0.95 (the reader only peeked at the end, or is reading the book again).
-  - Otherwise leave it alone. Rust does not judge from the distance whether the reader moved.
+- **Finished rule.** Only reading counts; being taken somewhere is not reading, in either direction. With `read` true:
+  - progress at or above 0.995 sets `finished_at` = now, if it is null. It ends reading again (below).
+  - progress below 0.95 notes the time, as `readOnAt` (db-schema.md). `BookRecord.readingAgain` is true while a finished book was read on in after `finishedAt` and its progress is below 0.995. Turning back a page at the end and forward again is no new reading, hence the gap.
+  - `finished_at` is never cleared here, only by `book_set_finished`.
+- **Order:** a place that was read to and is not written yet is written before one the reader is taken to, so that a book read to its end is finished also when they leave the end at once.
 - **UI (NAV-01):** save 1 s after scrolling settles, on mode switch, on book close, on `boss://hidden` and before `app_quit`. At most one save in flight per book.
 
 Example (`examples/position_save.json`):
@@ -560,7 +565,7 @@ Example (`examples/position_save.json`):
       "progress": 0.2011,
       "snippet": "The Mail Coach. It was the Dover"
     },
-    "moved": true
+    "read": true
   },
   "result": null
 }
@@ -569,7 +574,7 @@ Example (`examples/position_save.json`):
 ### `book_set_finished` · M3 · stable
 - **Args:** `{ bookId, finished: boolean, finishedAt?: UnixMs }`. `finishedAt` goes only with `finished: true`, and is a safe integer (`INVALID_ARGUMENT` otherwise). **Returns:** the updated `BookRecord`.
 - **Errors:** `INVALID_ARGUMENT`, `BOOK_NOT_FOUND`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`.
-- **Side effects:** `true` sets `finishedAt` = the given time, or now without one, if it is null (an existing time is kept); `false` sets it to null. Progress, position and `lastOpenedAt` do not change. No events. Reading on can change the status again (`position_save`, finished rule).
+- **Side effects:** `true` sets `finishedAt` = the given time, or now without one, if it is null (an existing time is kept); `false` sets it to null. Progress, position and `lastOpenedAt` do not change. No events. Reading on to the end finishes the book again (`position_save`, finished rule). A mark set now is later than any reading before it, so `readingAgain` is false after it.
 - **UI:** "Mark as finished" / "Mark as not finished". Undo of the second gives back the time the book had.
 
 Example (`examples/book_set_finished.json`):
@@ -591,7 +596,8 @@ Example (`examples/book_set_finished.json`):
     "progress": 0.1834,
     "addedAt": 1794211200000,
     "lastOpenedAt": 1794225600000,
-    "finishedAt": 1794312000000
+    "finishedAt": 1794312000000,
+    "readingAgain": false
   }
 }
 ```

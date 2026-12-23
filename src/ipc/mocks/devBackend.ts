@@ -53,12 +53,6 @@ function fillDefaults(value: Record<string, unknown>, fallback: Record<string, u
   return out;
 }
 
-/** Same rule as Rust (commands.md, position_save). */
-function finishedAfter(b: BookRecord, from: Locator | undefined, to: Locator, moved: boolean): number | null {
-  if (to.progress >= 0.995) return !from || from.progress < 0.995 ? (b.finishedAt ?? Date.now()) : b.finishedAt;
-  return moved && to.progress < 0.95 ? null : b.finishedAt;
-}
-
 const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const localDay = (ms: number) => {
   const d = new Date(ms);
@@ -78,7 +72,7 @@ export function installDevBackend() {
     return {
       id, format, title, author, language, fileName, filePath, fileSize,
       fileMissing: false, coverPath: null, totalChars: null,
-      progress: 0, addedAt: now - (i + 1) * DAY, lastOpenedAt: null, finishedAt: null,
+      progress: 0, addedAt: now - (i + 1) * DAY, lastOpenedAt: null, finishedAt: null, readingAgain: false,
     };
   });
   if (!flags.has('few'))
@@ -93,6 +87,8 @@ export function installDevBackend() {
     profileDefaults,
   ) as unknown as Settings;
   const positions = new Map<string, Locator>();
+  /** When each book was last read on in, before its end. */
+  const readOnAt = new Map<string, number>();
   const readChapters = new Map<string, string[]>();
   const metrics = new Map<string, EpubSectionChars>();
   const prefs = new Map<string, TxtBookPrefs>();
@@ -124,7 +120,12 @@ export function installDevBackend() {
   const book = (id: unknown) =>
     books.find((b) => b.id === id) ?? fail('BOOK_NOT_FOUND', 'No such book', { bookId: id });
   const updateBook = (id: unknown, patch: Partial<BookRecord>) => {
-    books = books.map((b) => (b.id === id ? { ...b, ...patch } : b));
+    books = books.map((b) => {
+      if (b.id !== id) return b;
+      const next = { ...b, ...patch };
+      const again = next.finishedAt !== null && (readOnAt.get(b.id) ?? 0) > next.finishedAt && next.progress < 0.995;
+      return { ...next, readingAgain: again };
+    });
     return book(id);
   };
   const defaultPrefs = (): TxtBookPrefs => ({
@@ -284,11 +285,17 @@ export function installDevBackend() {
       };
     },
     position_get: ({ bookId }) => positions.get(String(bookId)) ?? null,
-    position_save: ({ bookId, locator, moved }) => {
+    // Same rule as Rust (commands.md, position_save).
+    position_save: ({ bookId, locator, read }) => {
       const at = locator as Locator;
-      const finishedAt = finishedAfter(book(bookId), positions.get(String(bookId)), at, moved === true);
-      positions.set(String(bookId), at);
-      updateBook(bookId, { progress: at.progress, finishedAt });
+      const id = String(bookId);
+      let { finishedAt } = book(id);
+      if (read && at.progress >= 0.995) {
+        finishedAt ??= Date.now();
+        readOnAt.delete(id);
+      } else if (read && at.progress < 0.95) readOnAt.set(id, Date.now());
+      positions.set(id, at);
+      updateBook(id, { progress: at.progress, finishedAt });
       return null;
     },
     book_set_finished: ({ bookId, finished, finishedAt }) => {

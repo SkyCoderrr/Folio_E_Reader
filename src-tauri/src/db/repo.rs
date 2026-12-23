@@ -13,12 +13,14 @@ pub struct NewBook {
     pub cover: bool,
     pub metadata: serde_json::Value,
 }
-const COLUMNS: &str = "id,format,title,author,language,file_name,file_rel_path,file_size,cover_rel_path,total_chars,progress,added_at,last_opened_at,finished_at";
+/// The last column: a finished book was read on in since, and is not at its end now (position_save).
+const COLUMNS: &str = "id,format,title,author,language,file_name,file_rel_path,file_size,cover_rel_path,total_chars,progress,added_at,last_opened_at,finished_at,coalesce(json_extract(meta_json,'$.readOnAt')>finished_at,0)";
 fn row(row: &rusqlite::Row<'_>, db: &Database) -> rusqlite::Result<Result<BookRecord, AppError>> {
     let id: String = row.get(0)?;
     let format: String = row.get(1)?;
     let rel: String = row.get(6)?;
     let cover: Option<String> = row.get(8)?;
+    let progress = row.get(10)?;
     let record = BookRecord {
         id: id.clone(),
         format: if format == "epub" {
@@ -46,10 +48,11 @@ fn row(row: &rusqlite::Row<'_>, db: &Database) -> rusqlite::Result<Result<BookRe
                     .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(9, v))
             })
             .transpose()?,
-        progress: row.get(10)?,
+        progress,
         added_at: row.get(11)?,
         last_opened_at: row.get(12)?,
         finished_at: row.get(13)?,
+        reading_again: progress < super::positions::FINISHED && row.get(14)?,
     };
     Ok((|| {
         validate_id(&id).map_err(db_error)?;

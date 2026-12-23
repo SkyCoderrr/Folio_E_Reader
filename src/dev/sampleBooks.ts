@@ -61,6 +61,7 @@ export function sampleBooks(now: number = Date.now()): BookRecord[] {
       addedAt: now - (40 - i) * DAY,
       lastOpenedAt: opened,
       finishedAt: kind === 2 ? (opened ?? now) : null,
+      readingAgain: false,
     };
   });
 }

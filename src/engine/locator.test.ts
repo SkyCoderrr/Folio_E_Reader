@@ -87,23 +87,31 @@ describe('locator serialization and resolution (jsdom has no line layout)', () =
     expect(set).toHaveBeenCalledTimes(2);
     expect(set.mock.calls[1]?.[1]).toEqual(position(3));
   });
-  it('a move by the reader counts until it is on disk, whatever the layout reports after it', async () => {
-    const set = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('disk')).mockResolvedValue(undefined);
-    const store = new PositionPersistence('pos:moved', { get: async () => null, set });
-    const moves = () => set.mock.calls.map(([, at, moved]) => [at.charOffset, moved]);
+  it('a place that was read to is written before one the reader is taken to, also after a failure', async () => {
+    const set = vi.fn().mockRejectedValueOnce(new Error('disk')).mockResolvedValue(undefined);
+    const open = () => new PositionPersistence('pos:read', { get: async () => null, set });
+    const written = () => set.mock.calls.splice(0).map(([, at, read]) => [at.charOffset, read]);
+    const store = open();
     store.schedule(position(1), true);
-    store.schedule(position(2));
-    await store.flush(position(3));
-    store.schedule(position(4), true);
+    store.schedule(position(2), true);
+    store.schedule(position(3));
+    store.schedule(position(4));
     await expect(store.flush()).rejects.toThrow('disk');
-    await store.flush(position(5));
-    await store.flush(position(6));
-    expect(moves()).toEqual([[3, true], [4, true], [5, true], [6, false]]);
-    store.schedule(position(7), true);
-    const again = new PositionPersistence('pos:moved', { get: async () => null, set });
-    await again.restore();
+    expect(written()).toEqual([[2, true]]);
+    // The book is opened again: at the latest place, and nothing is lost.
+    const again = open();
+    expect(await again.restore()).toEqual(position(4));
     await again.flush();
-    expect(moves().at(-1)).toEqual([7, true]);
+    expect(written()).toEqual([[2, true], [4, false]]);
+    // The same place once more, as leaving saves it, is no other step; asked for more there, it was read.
+    again.schedule(position(5), true);
+    await again.flush(position(5));
+    again.schedule(position(6));
+    again.schedule(position(6), true);
+    await again.flush();
+    expect(written()).toEqual([[5, true], [6, true]]);
+    await again.flush();
+    expect(written()).toEqual([]);
   });
   it('flushes immediately for close and retries failed writes', async () => {
     const set = vi.fn().mockRejectedValueOnce(new Error('disk')).mockResolvedValue(undefined);

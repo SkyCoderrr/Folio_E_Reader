@@ -11,6 +11,7 @@ import {
   searchBooks,
   sortBooks,
   sortByColumn,
+  statusText,
 } from './libraryModel';
 
 function book(o: Partial<BookRecord> & { id: string }): BookRecord {
@@ -29,6 +30,7 @@ function book(o: Partial<BookRecord> & { id: string }): BookRecord {
     addedAt: 0,
     lastOpenedAt: null,
     finishedAt: null,
+    readingAgain: false,
     ...o,
   };
 }
@@ -121,6 +123,15 @@ it('an opened book at 0% is being read, not unread (contract: library_list)', ()
   const bs = [book({ id: 'opened', lastOpenedAt: 1 }), book({ id: 'new' })];
   expect(ids(filterBooks(bs, 'unread', 'all'))).toEqual(['new']);
   expect(ids(filterBooks(bs, 'reading', 'all'))).toEqual(['opened']);
+});
+
+it('a finished book that is read again is in both filters and in Continue reading', () => {
+  const again = book({ id: 'again', lastOpenedAt: 9, finishedAt: 5, progress: 0.3, readingAgain: true });
+  const bs = [again, book({ id: 'looked', lastOpenedAt: 8, finishedAt: 5, progress: 0.3 })];
+  expect(ids(filterBooks(bs, 'finished', 'all'))).toEqual(['again', 'looked']);
+  expect(ids(filterBooks(bs, 'reading', 'all'))).toEqual(['again']);
+  expect(ids(continueReading(bs, 5))).toEqual(['again']);
+  expect(bs.map(statusText)).toEqual(['finished, 30% read again', 'finished']);
 });
 
 it('continues with the latest unfinished books that can be opened', () => {
