@@ -45,7 +45,7 @@ it.each([
   await go();
   mocks.goTo.mockClear();
   await act(async () => (resolve(), void (await new Promise((r) => setTimeout(r, 200)))));
-  expect(container.querySelectorAll('[data-hit]')).toHaveLength(3);
+  expect(container.querySelectorAll('[data-row]')).toHaveLength(3);
   expect(mocks.goTo).toHaveBeenCalledTimes(opened);
 });
 
@@ -56,7 +56,7 @@ it('F3 goes on through the matches after one was clicked, wherever the focus is,
   await key('F3', { key: 'F3' });
   await key('KeyF', { ctrlKey: true });
   await typeQuery('fox');
-  await act(async () => container.querySelectorAll<HTMLElement>('[data-hit]')[0]!.click());
+  await act(async () => container.querySelectorAll<HTMLElement>('[data-row]')[0]!.click());
   expect(sidebar().getAttribute('data-open')).toBe('false');
   const places = () => mocks.goTo.mock.calls.map(([to]) => (to as Locator).sectionIndex);
   expect(places()).toEqual([0]);

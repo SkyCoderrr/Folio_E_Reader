@@ -386,7 +386,7 @@ interface Asked {
 const asked = new Set<Asked>();
 /** What the messages about a highlight are about; and where it is in the list, once it is back. */
 const subject = (id: string) => `note-${id}`;
-const rowOf = ({ id }: Annotation) => `[data-note-row="${id}"]`;
+const rowOf = ({ id }: Annotation) => `[data-row="${id}"]`;
 /** Undo. What it brings back is nowhere else, so when it fails it can be tried again, and again. */
 const undo = (id: string, what: string, work: () => Promise<string | void>) => {
   const one: Asked = { id, shown: false, run: () => void run() };

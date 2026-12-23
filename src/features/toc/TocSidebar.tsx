@@ -12,7 +12,7 @@ import {
 import { flushSync } from 'react-dom';
 import { ChevronDown, ChevronRight, Trash2 } from 'lucide-react';
 import type { TocItem } from '../../engine/book/BookSource';
-import { moveInRows, rowFor, rowInView } from '../../ui/listKeys';
+import { enterList, moveInRows, rowFor, rowsIn } from '../../ui/listKeys';
 import { ListPlaces, useListPlace } from '../../ui/listPlaces';
 import { useShortcut } from '../../ui/useShortcut';
 import { useVirtualRows } from '../../ui/useVirtualRows';
@@ -90,11 +90,8 @@ export const TocSidebar = memo(function TocSidebar(p: TocSidebarProps) {
   const tabs = (Object.keys(TAB_LABELS) as SidebarTabId[]).filter((t) => (t !== 'search' && t !== 'notes') || p[t] !== undefined);
   useEffect(() => {
     if (!focusStamp) return;
-    const panel = root.current?.querySelector('[role="tabpanel"]');
-    const rows = panel?.querySelectorAll<HTMLElement>('[role="treeitem"][tabindex="0"], li > button:first-child');
-    (
-      rowInView([...(rows ?? [])]) ?? root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-    )?.focus();
+    if (!enterList(root.current))
+      root.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
   }, [focusStamp]);
   return (
     <aside
@@ -328,6 +325,7 @@ function Contents({
               aria-selected={isCur}
               aria-disabled={(dead && !r.hasChildren) || undefined}
               tabIndex={r.key === focusKey ? 0 : -1}
+              data-row={r.key === focusKey ? '' : undefined} // the one place where a key gets in
               className={styles.item}
               data-current={isCur}
               data-read={isRead}
@@ -376,10 +374,6 @@ function Contents({
   );
 }
 
-const bookmarksIn = (list: HTMLElement | null) => [
-  ...(list?.querySelectorAll<HTMLElement>('li > button:first-child') ?? []),
-];
-
 function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarProps) {
   const addKey = useShortcut('bookmark.toggle');
   const list = useListPlace<HTMLUListElement>({ name: 'bookmarks', of: bookmarks.length ? 'some' : 'none' });
@@ -392,7 +386,7 @@ function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarPr
     deleted.current = null;
     const active = document.activeElement;
     if (active && active !== document.body) return; // focus is somewhere on purpose
-    const rows = bookmarksIn(list.current);
+    const rows = rowsIn(list.current);
     (rows[Math.min(index, rows.length - 1)] ?? document.getElementById('toc-tab-bookmarks'))?.focus();
   }, [list, bookmarks]);
   const remove = (id: string, index: number, keyboard: boolean) => {
@@ -412,14 +406,14 @@ function Bookmarks({ bookmarks, onBookmarkOpen, onBookmarkDelete }: TocSidebarPr
       ref={list}
       className={`${styles.scroller} ${styles.bmList}`}
       aria-label="Bookmarks"
-      onKeyDown={(e) => void moveInRows(e, bookmarksIn(list.current))}
+      onKeyDown={(e) => void moveInRows(e, list.current)}
     >
       {bookmarks.map((b, i) => (
         <li key={b.id} className={styles.bmRow}>
           <button
             type="button"
             className={styles.bmMain}
-            data-bookmark-row={b.id}
+            data-row={b.id}
             onClick={() => onBookmarkOpen(b.id)}
             onKeyDown={(e) => {
               if (e.key === 'Delete') {

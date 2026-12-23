@@ -2,6 +2,7 @@ import { useMemo, useRef, useSyncExternalStore } from 'react';
 import { Ellipsis } from 'lucide-react';
 import type { Annotation } from '@contract/types';
 import { Button } from '../../ui/Button';
+import { enterList } from '../../ui/listKeys';
 import { Menu } from '../../ui/Menu';
 import { useShortcut } from '../../ui/useShortcut';
 import { copyNotes, exportNotes } from '../notes/exportNotes';
@@ -98,7 +99,7 @@ export function NotesTab({ session }: { session: ReaderSession }) {
         filter={filter}
         onChange={setFilter}
         field={field}
-        onDown={() => panel.current?.querySelector<HTMLElement>('[data-note-row]')?.focus()}
+        onDown={() => enterList(panel.current)}
         onEscape={() => session.panels.close(true)}
       >
         <span className={styles.count} role="status">
@@ -131,6 +132,7 @@ export function NotesTab({ session }: { session: ReaderSession }) {
       <NoteList
         className={styles.list}
         groups={groups}
+        of={JSON.stringify(filter)}
         current={opened}
         onLeaveUp={() => field.current?.focus()}
         onOpen={(row) => session.openNote(row.id)}

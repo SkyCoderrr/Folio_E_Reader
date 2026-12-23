@@ -1040,7 +1040,7 @@ export class ReaderSession {
         toast.error('The bookmark could not be restored.', { id: 'bookmark-undo' });
       }
     }));
-    if (first) return `[data-bookmark-row="${first.id}"]`;
+    if (first) return `[data-row="${first.id}"]`;
   }
 
   deleteBookmark = (id: string): void =>

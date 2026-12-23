@@ -33,6 +33,7 @@ it('shows all of a passage or note that is cut off, with a button or with Right'
     root.render(
       createElement(NoteList, {
         groups: [{ key: 'a', title: 'A', rows }],
+        of: '',
         current: null,
         onOpen: none,
         onEdit: none,
@@ -44,7 +45,7 @@ it('shows all of a passage or note that is cut off, with a button or with Right'
   await act(async () => more()[0]!.click());
   expect(more()[0]!.textContent).toBe('Show less');
   expect(document.querySelectorAll('li[data-whole]')).toHaveLength(1);
-  const [first, second] = document.querySelectorAll('[data-note-row]');
+  const [first, second] = document.querySelectorAll('[data-row]');
   await key(first!, 'ArrowLeft');
   expect(document.querySelectorAll('li[data-whole]')).toHaveLength(0);
   await key(first!, 'ArrowRight');

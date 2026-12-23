@@ -9,7 +9,7 @@ import { returnFocus } from './returnFocus';
 export const UNDO_MS = 10_000;
 
 export interface UndoToastOptions {
-  /** Takes it back. What it returns selects what came back, as `[data-note-row="…"]`. */
+  /** Takes it back. What it returns selects what came back, as `[data-row="…"]`. */
   undo?: () => unknown;
   /** Of the button that does it. */
   label?: string;

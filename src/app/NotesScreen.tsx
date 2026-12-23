@@ -18,6 +18,7 @@ import { useSlowOpening } from '../features/library/useSlowOpening';
 import { openBookFrom, useScreenKeys, type NotesPlace } from '../state/navigation';
 import { BackButton } from '../ui/BackButton';
 import { Button } from '../ui/kit';
+import { enterList } from '../ui/listKeys';
 import { Menu } from '../ui/Menu';
 import { returnFocus } from '../ui/returnFocus';
 import { TitleBar } from '../ui/TitleBar';
@@ -193,7 +194,7 @@ export function NotesScreen({
                 filter={filter}
                 onChange={setFilter}
                 field={field}
-                onDown={() => page.current?.querySelector<HTMLElement>('[data-note-row]')?.focus()}
+                onDown={() => enterList(scroller.current)}
               >
                 <span className={list.count} role="status">
                   {narrowed ? `${count.toLocaleString()} of ${total.toLocaleString()}` : ''}
@@ -237,7 +238,8 @@ export function NotesScreen({
               groups={groups}
               current={kept?.row ?? null}
               home={scroller}
-              top={kept?.top}
+              top={kept?.filter === filter && kept.scope === scope ? kept.top : 0}
+              of={JSON.stringify([scope, filter])}
               opening={opening?.noteId}
               onLeaveUp={toField}
               onOpen={(row) => {
