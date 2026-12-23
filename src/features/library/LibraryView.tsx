@@ -12,7 +12,7 @@ import { useKeepFocus } from '../../ui/useKeepFocus';
 import { Tooltip } from '../../ui/Tooltip';
 import { useShortcuts } from '../../ui/useShortcut';
 import { useSettings } from '../../state/settingsStore';
-import { useScreenKeys } from '../../state/navigation';
+import { here, useScreenKeys } from '../../state/navigation';
 import { overlays } from '../../state/overlayStore';
 import { installKeyRouter } from '../../engine/input/keyRouter';
 import { effectiveKeymap, eventChord } from '../../engine/input/keymap';
@@ -288,7 +288,7 @@ export function LibraryView(props: LibraryViewProps) {
   useEffect(
     () =>
       installKeyRouter(window, {
-        scopes: () => (overlays.any() ? [] : ['library']), // #13: Settings, dialogs, menus own the keys
+        scopes: () => (here() !== 'library' || overlays.any() ? [] : ['library']), // #13: dialogs and menus own the keys
         bindings: () => useSettings.getState().settings.keybindings,
         handle: (action, phase, event) => {
           if (phase === 'up') return true;

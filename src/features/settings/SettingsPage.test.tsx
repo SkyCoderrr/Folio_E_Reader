@@ -8,8 +8,8 @@ import { AppearancePanel } from '../appearance/AppearancePanel';
 vi.mock('../../ipc/commands', async (original) => ({ ...(await original<typeof import('../../ipc/commands')>()), invoke: vi.fn(async () => []) }));
 const said = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn() }));
 vi.mock('sonner', () => ({ toast: said }));
-import { overlays } from '../../state/overlayStore';
 import { useSettings } from '../../state/settingsStore';
+import { here, openSettings, useNavigationKeys } from '../../state/navigation';
 import { SettingsPage, type SettingsPageProps } from './SettingsPage';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -44,6 +44,12 @@ const keymap: SettingsPageProps['keymap'] = [
   },
 ];
 
+const quit = vi.fn();
+/** MainApp has the keys of every screen. */
+function App(props: SettingsPageProps) {
+  useNavigationKeys(quit);
+  return <SettingsPage {...props} />;
+}
 function mount(over: Partial<SettingsPageProps> = {}) {
   const props: SettingsPageProps = {
     settings: structuredClone(defaults) as unknown as Settings,
@@ -65,7 +71,7 @@ function mount(over: Partial<SettingsPageProps> = {}) {
     onResetAllBindings: vi.fn(),
     ...over,
   };
-  act(() => root.render(<SettingsPage {...props} />));
+  act(() => root.render(<App {...props} />));
   return props;
 }
 const click = (el: Element | null | undefined) => act(() => void (el as HTMLElement).click());
@@ -422,15 +428,19 @@ it('whatever else the reader turns to ends recording', () => {
 });
 
 it('Escape answers a question with Cancel, wherever the focus is', () => {
+  openSettings();
   const p = mount();
   click(byLabel('Add shortcut for Contents'));
   press({ code: 'KeyM' });
   (document.activeElement as HTMLElement).blur();
-  act(() => void overlays.dismissTop()); // what Escape does in the app
+  press({ code: 'Escape' });
   expect(button('Replace')).toBeUndefined();
   expect(document.activeElement).toBe(byLabel('Add shortcut for Contents'));
   expect(p.onRebind).not.toHaveBeenCalled();
-  expect(overlays.snapshot()).toEqual([]); // the next one leaves Settings
+  expect(here()).toBe('settings');
+  act(() => void window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Escape' })));
+  press({ code: 'Escape' }); // the next one leaves
+  expect(here()).toBe('library');
 });
 
 it('resetting an own chapter pattern can be taken back; the default says nothing', () => {

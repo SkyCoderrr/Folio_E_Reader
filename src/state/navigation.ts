@@ -74,6 +74,7 @@ const go = (to: Partial<{ screen: Screen; settings: boolean }>) => {
   commitDraft(document.activeElement);
   useLibrary.getState().cancelOpen();
   useNavigation.setState(to);
+  overlays.cover(useNavigation.getState().settings);
 };
 
 export const openScreen = (screen: Screen): void => go({ screen });
@@ -127,8 +128,7 @@ export const leaveScreens = (): void => go({ screen: LIBRARY, settings: false })
 /** Escape outside a book, one thing per press; full screen comes last (useFullscreenKeys). */
 function escape(): boolean {
   if (useLibrary.getState().cancelOpen()) return true;
-  const top = overlays.top();
-  if (top && top.kind !== 'screen') return overlays.dismissTop();
+  if (overlays.dismissTop()) return true;
   if (here() !== 'settings' && front?.current.escape?.()) return true;
   return back();
 }

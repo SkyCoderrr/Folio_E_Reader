@@ -89,7 +89,7 @@ export class ReaderPanels {
     if (this.#hooks.ready('goto')) act();
     else this.#asked = act;
   }
-  /** Escape before the text is there. True when something was waiting. */
+  /** Escape, or Settings, before the text is there. True when something was waiting. */
   callOff(): boolean {
     const waiting = !!this.#asked;
     this.#asked = null;

@@ -1,5 +1,5 @@
 /** What the ReaderView test files share: a fresh app around the reader for every test, and helpers. */
-import { act, createElement } from 'react';
+import { act, createElement, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, vi } from 'vitest';
 import openExample from '../../../contract/examples/book_open.json';
@@ -12,7 +12,7 @@ import type { Settings, SettingsPatch } from '@contract/types';
 import defaults from '../../../contract/settings.defaults.json';
 import { ReaderView } from './ReaderView';
 import { useLibrary } from '../../state/libraryStore';
-import { useNavigation } from '../../state/navigation';
+import { useNavigation, useNavigationKeys } from '../../state/navigation';
 import { epubSource } from '../../engine/book/epubSource';
 import { overlays } from '../../state/overlayStore';
 import { closedHistories } from './session/jumpHistory';
@@ -91,17 +91,15 @@ afterEach(async () => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+/** The reader in the app: MainApp has the keys of every screen, and says when Settings covers the book. */
+function App(props: ComponentProps<typeof ReaderView>) {
+  useNavigationKeys(quit);
+  return createElement(ReaderView, { ...props, suspended: useNavigation().settings });
+}
 export async function open() {
-  await act(async () => {
-    root.render(
-      createElement(ReaderView, {
-        book: openExample.result.book as BookRecord,
-        onBack: back,
-        onQuit: quit,
-        saveRef,
-      }),
-    );
-  });
+  const book = openExample.result.book as BookRecord;
+  useLibrary.setState({ opened: book });
+  await act(async () => root.render(createElement(App, { book, onBack: back, onQuit: quit, saveRef })));
 }
 export async function key(code: string, extra = {}) {
   await act(async () => {

@@ -1,8 +1,8 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useRef } from 'react';
 import type { SurfacePress } from '../engine/input/pressArbiter';
 
 /**
- * What is open on top of the current screen (#13). Each thing that opens registers here once, with
+ * What is open on the current screen (#13); which screen that is, navigation.ts knows. Each thing that opens registers here once, with
  * its nature and its close(), and this store alone decides what a press on the text, Escape, another
  * thing that opens, or a book that moves closes. No DOM queries, no observers.
  *  - 'modal': a menu or a dialog. It has the keyboard to itself. A menu passes a close() and is
@@ -12,9 +12,8 @@ import type { SurfacePress } from '../engine/input/pressArbiter';
  *  - 'bar': the small bar at a passage. Temporary, and it takes no keys at all.
  *  - 'panel': beside or over the text (Appearance, Contents, a kept passage, a note). Reading keys
  *    work while the focus is not in it. Temporary, unless it is `kept`.
- *  - 'screen': a full-window screen over the app (Settings).
  */
-export type OverlayKind = 'modal' | 'popover' | 'bar' | 'panel' | 'screen';
+export type OverlayKind = 'modal' | 'popover' | 'bar' | 'panel';
 export type CloseReason = 'escape' | 'press' | 'opener' | 'move';
 
 export interface Overlay {
@@ -32,6 +31,8 @@ export interface Overlay {
 }
 
 let stack: readonly Overlay[] = [];
+/** The panels of the screen that Settings covers: out of reach, and back when it goes (null: none is covered). */
+let covered: readonly Overlay[] | null = null;
 const listeners = new Set<() => void>();
 const publish = (next: readonly Overlay[]) => {
   stack = next;
@@ -39,7 +40,7 @@ const publish = (next: readonly Overlay[]) => {
 };
 
 const isTemporary = (o: Overlay): boolean =>
-  o.kind === 'panel' ? !o.kept?.() : o.kind !== 'screen' && o.close !== undefined;
+  o.kind === 'panel' ? !o.kept?.() : o.close !== undefined;
 /**
  * One temporary thing at a time. A menu, a popover or a bar goes whatever opens; a panel only for
  * something else that wants its place: a menu is just passing, and what is kept has its own room.
@@ -62,12 +63,29 @@ function closeAll(which: (o: Overlay) => boolean, reason: CloseReason, opening?:
 export const overlays = {
   /** Something opens, or is asked for again: it comes on top, and what has to make way closes. */
   open(overlay: Overlay): void {
+    // Settings has no panel or bar: this one is the book's, which got other room under it.
+    if (covered && (overlay.kind === 'panel' || overlay.kind === 'bar'))
+      return void (covered = [...covered.filter((o) => o.id !== overlay.id), overlay]);
     stack = stack.filter((o) => o.id !== overlay.id);
     closeAll((o) => makesWay(o, overlay), 'opener', overlay);
   },
   /** It has closed. */
   close(id: string): void {
+    covered &&= covered.filter((o) => o.id !== id);
     if (stack.some((o) => o.id === id)) publish(stack.filter((o) => o.id !== id));
+  },
+  /** Settings covers the screen, or no longer does. */
+  cover(by: boolean): void {
+    if (by === !!covered) return;
+    if (by) {
+      overlays.makeWay();
+      covered = stack;
+      publish([]);
+    } else {
+      const back = covered!;
+      covered = null;
+      back.forEach((o) => overlays.open(o));
+    }
   },
   /**
    * A press on the text or its margin, with any button, closes all that is temporary. The answer is
@@ -120,6 +138,7 @@ export const overlays = {
   },
   /** Tests. */
   reset(): void {
+    covered = null;
     publish([]);
   },
 };
@@ -149,8 +168,4 @@ export function useOverlay(
     });
     return () => overlays.close(id);
   }, [id, kind, open]); // eslint-disable-line react-hooks/exhaustive-deps
-}
-
-export function useOverlays(): readonly Overlay[] {
-  return useSyncExternalStore(overlays.subscribe, overlays.snapshot);
 }

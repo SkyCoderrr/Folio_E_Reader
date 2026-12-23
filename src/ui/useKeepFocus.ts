@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { here } from '../state/navigation';
 import { overlays } from '../state/overlayStore';
 
 /**
@@ -18,7 +19,7 @@ export function useKeepFocus(home: () => HTMLElement | null | undefined): void {
       // Later: a closing dialog or menu gives the focus back to its opener first.
       timer = setTimeout(() => {
         const at = document.activeElement;
-        if (overlays.covering() || (at && at !== document.body)) return;
+        if (overlays.covering() || here() === 'settings' || (at && at !== document.body)) return;
         homeRef.current()?.focus({ preventScroll: true });
       });
     };

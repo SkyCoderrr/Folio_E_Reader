@@ -451,7 +451,10 @@ export class ReaderSession {
   setSuspended(suspended: boolean): void {
     if (this.#suspended === suspended) return;
     this.#suspended = suspended;
-    if (suspended) this.#auto?.pause();
+    if (suspended) {
+      this.#auto?.pause();
+      this.panels.callOff();
+    }
     this.#visibility();
     this.#visitChapter();
     if (!suspended) this.#applyTxtIfDirty(); // N9: a global TXT change made in Settings, once
@@ -1164,7 +1167,7 @@ export class ReaderSession {
    * Space/Enter; anywhere else the reading keys work, whether or not a panel is open.
    */
   #scopes = (e: KeyboardEvent): Scope[] => {
-    if (this.#suspended || overlays.has('modal') || overlays.has('screen')) return [];
+    if (this.#suspended || overlays.has('modal')) return [];
     const owner = keyOwner(e.target);
     if (overlays.has('popover') || owner === 'entry' || owner === 'navigation' || (owner === 'activator' && isActivationKey(e)))
       return ['panel'];

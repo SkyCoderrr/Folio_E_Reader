@@ -205,7 +205,7 @@ export function KeyboardPane(p: KeyboardPaneProps) {
     if (yes) notice.replace();
     setNotice(null);
   };
-  useOverlay(useId(), 'screen', !!notice?.replace, () => answer(false));
+  useOverlay(useId(), 'popover', !!notice?.replace, () => answer(false));
 
   // Capture the next chord. Esc cancels recording, so Esc is bound by Reset, not by recording. So
   // does whatever else the reader turns to: a press outside the row, or another window.
