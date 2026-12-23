@@ -40,6 +40,7 @@ import { useSettings, loadSettings, flushSettings } from '../../../state/setting
 import { notifySettingsError } from '../../../state/settingsNotice';
 import { onSideButtons } from '../../../state/navigation';
 import { overlays } from '../../../state/overlayStore';
+import { giveKeyboard } from '../../../ui/focusHome';
 import { undoToast } from '../../../ui/undoToast';
 import type { BookSearch } from '../../search/searchController';
 import { hitInView } from '../../search/showHit';
@@ -889,7 +890,7 @@ export class ReaderSession {
   goToPassage = (target: GoToTarget): void => {
     if ('href' in target) this.navigate(target);
     else this.#navigator.toPassage(target);
-    this.panels.focusText();
+    giveKeyboard();
   };
   /**
    * A row of the Notes tab. A TXT that was just divided anew is looked through first: the place that
@@ -1175,7 +1176,7 @@ export class ReaderSession {
 
   /**
    * G0: a pointer click on a chrome button, link, tab or TOC entry hands keyboard focus back to the
-   * text, so the reading keys work without another click. Keyboard activation (click detail 0) keeps
+   * text, or to the note that is being written, so the keys go on there without another click. Keyboard activation (click detail 0) keeps
    * focus where the user put it; a value control (field, slider, select) keeps it too; a menu, popover
    * or dialog that opened takes focus itself (it is then covering).
    */
@@ -1189,7 +1190,7 @@ export class ReaderSession {
     const focused = document.activeElement;
     // The click opened a field that has the cursor by now (the Search tab, Clear search).
     if (keyOwner(focused) === 'entry' && !path.includes(focused!)) return;
-    this.panels.focusText();
+    giveKeyboard();
   };
 
   /**
@@ -1209,7 +1210,7 @@ export class ReaderSession {
     // From a control of the bar or footer back to the text.
     () => {
       const at = document.activeElement;
-      return keyOwner(at) !== null && !this.#host.contains(at) && (this.panels.focusText(), true);
+      return keyOwner(at) !== null && !this.#host.contains(at) && (giveKeyboard(), true);
     },
   ];
   escape = (): boolean => this.#escapes.some((step) => step());

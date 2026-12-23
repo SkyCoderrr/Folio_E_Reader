@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { SurfacePress } from '../engine/input/pressArbiter';
-import { focusHome, giveBack, origin, type Origin } from '../ui/focusHome';
+import { focusHome, giveBack, origin, watchWriting, type Origin } from '../ui/focusHome';
 
 /**
  * What is open on the current screen (#13); which screen that is, navigation.ts knows. Each thing that
@@ -52,6 +52,9 @@ const publish = (next: readonly Open[]) => {
   stack = next;
   listeners.forEach((fn) => fn());
 };
+
+// Settings covers the note with the rest of its screen: it is over it, all of it.
+watchWriting((el) => covered !== null || stack.some((o) => o.holds?.(el)));
 
 const isTemporary = (o: Overlay): boolean =>
   o.kind === 'panel' ? !o.kept?.() : o.close !== undefined;

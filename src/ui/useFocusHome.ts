@@ -1,13 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { overlays } from '../state/overlayStore';
-import { addScreen, focusHome, giveBack, nobodyHasFocus, origin, type Origin, type Screen } from './focusHome';
+import { addScreen, giveBack, giveKeyboard, nobodyHasFocus, origin, type Origin, type Screen } from './focusHome';
 
 /**
  * Declares where the focus of this screen belongs, and keeps it from being left on <body>, where the
  * arrow keys do nothing. The focused control can go with what it did (Clear search, the last book of
  * a filter), and a press on an empty part of the screen drops the focus. So after every update of the
  * screen, when an overlay closes, and when a press or the focus itself ends, focus that nobody holds
- * goes `home`. (null: not there yet.)
+ * goes `home`, or on to a note that is being written. (null: not there yet.)
  */
 export function useFocusHome(home: Screen['home'], reading = false): void {
   const latest = useRef(home);
@@ -22,7 +22,7 @@ export function useFocusHome(home: Screen['home'], reading = false): void {
       clearTimeout(timer);
       // Later: a focus that moves is nowhere for a moment, and what opens takes it in a moment.
       timer = setTimeout(() => {
-        if (nobodyHasFocus() && !overlays.has('modal') && !overlays.has('popover')) focusHome();
+        if (nobodyHasFocus() && !overlays.has('modal') && !overlays.has('popover')) giveKeyboard();
       });
     };
     const again = () => check.current();

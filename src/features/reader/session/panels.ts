@@ -6,6 +6,7 @@
 import type { TextPoint } from '../../../engine/search';
 import { overlays } from '../../../state/overlayStore';
 import { useSettings } from '../../../state/settingsStore';
+import { giveKeyboard } from '../../../ui/focusHome';
 import type { ReferenceShelf } from '../../passages/reference';
 import { APPEARANCE } from '../../appearance/panelMode';
 import { selectedOnPage } from '../../reader-parts/readerContext';
@@ -58,7 +59,7 @@ export class ReaderPanels {
   #asked: (() => void) | null = null;
   #width = window.innerWidth;
 
-  /** `host`: the text, which has the keyboard when no panel wants it. */
+  /** `host`: the text. */
   constructor(host: HTMLElement, hooks: PanelsHooks) {
     this.#host = host;
     this.#hooks = hooks;
@@ -66,13 +67,6 @@ export class ReaderPanels {
   dispose(): void {
     overlays.close(SIDEBAR);
     overlays.close(APPEARANCE);
-  }
-
-  /** Hands the keyboard back to the text. */
-  focusText = (): void => this.#host.focus({ preventScroll: true });
-  /** A place was chosen: the text has the reader's attention, unless they are writing a note. */
-  #arrived(): void {
-    if (!focused()?.closest('[data-note-card]')) this.focusText();
   }
 
   /** Now, or as soon as the text is there. Another panel that is asked for meanwhile comes instead. */
@@ -206,7 +200,7 @@ export class ReaderPanels {
   closeFloating(): void {
     if (!this.#hooks.state().sidebar.open || !this.#floats()) return;
     this.#hide(false);
-    this.#arrived();
+    giveKeyboard(); // a place was chosen: the text has the reader's attention, or the note they write
   }
   /** The focus is in the sidebar. */
   get focusInside(): boolean {
@@ -243,7 +237,7 @@ export class ReaderPanels {
   /** A place was chosen in it. */
   leaveGoto = (): void => {
     overlays.makeWay();
-    this.#arrived();
+    giveKeyboard();
   };
 
   /** The passage kept beside the page, where it has to lie over the text. */
