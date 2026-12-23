@@ -160,17 +160,16 @@ export class SectionFrame {
     on('keyup', (e) => this.#hooks.onKey(e), { capture: true });
     // Passive: plain wheel scrolling bubbles natively to the parent scroller (compositor path).
     on('wheel', (e) => this.#hooks.onWheel(e), { passive: true, capture: true });
-    on(
-      'click',
-      (e) => {
-        const t = e.target as Element | null;
-        const a = t && typeof t.closest === 'function' ? t.closest('a[href], area[href]') : null;
-        if (!a) return;
-        e.preventDefault();
-        this.#hooks.onLink(this, a.getAttribute('href') ?? '');
-      },
-      { capture: true },
-    );
+    // The browser follows no link by itself. A middle click ('auxclick') would open a window.
+    const onLink = (e: Event): void => {
+      const t = e.target as Element | null;
+      const a = t && typeof t.closest === 'function' ? t.closest('a[href], area[href]') : null;
+      if (!a) return;
+      e.preventDefault();
+      if (e.type === 'click') this.#hooks.onLink(this, a.getAttribute('href') ?? '');
+    };
+    on('click', onLink, { capture: true });
+    on('auxclick', onLink, { capture: true });
 
     this.#ro = new ResizeObserver(() => this.#onResize());
     this.#ro.observe(root);

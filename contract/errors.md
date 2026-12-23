@@ -1,4 +1,4 @@
-# Errors (contract v0.11.0)
+# Errors (contract v0.12.0)
 
 ## Shape
 

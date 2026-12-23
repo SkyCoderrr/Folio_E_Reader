@@ -28,7 +28,7 @@ import { compileStyle } from '../../../engine/style/compileStyle';
 import { installKeyRouter, isActivationKey, keyOwner } from '../../../engine/input/keyRouter';
 import { effectiveKeymap, type Scope } from '../../../engine/input/keymap';
 import { AutoScroller, type AutoScrollState } from '../../../engine/input/autoScroller';
-import { SmoothScroller } from '../../../engine/input/smoothScroller';
+import { SmoothScroller, type HoldUnit } from '../../../engine/input/smoothScroller';
 import { pauseReading, subscribeReadingPause } from '../../../engine/input/pauseBus';
 import { SessionTracker } from '../../../engine/sessionTracker';
 import { sortBookmarks } from '../../../engine/bookmarks';
@@ -64,6 +64,7 @@ import { ArrivalCue, sameCue, type Cue } from './arrivalCue';
 import { bookmarksInView, samePlace } from './bookmarksInView';
 import { EndOfBook } from './endOfBook';
 import { watchFrames } from './frameWatch';
+import { watchPointer } from './idleCursor';
 import { closedHistories, JumpHistory, type JumpHistoryView } from './jumpHistory';
 import { placeOnNewPages } from './newPages';
 import { CLOSED, ReaderPanels, type PanelsState } from './panels';
@@ -115,7 +116,6 @@ export interface ReaderState extends PanelsState {
   sizeLabel: { px: number | null; stamp: number };
   /** The search in this book; null until it is first opened. It lives on while the sidebar is closed. */
   search: BookSearch | null;
-  pinned: boolean;
   /** The end-of-book panel, with the time spent in this book (null: not tracked). */
   end: { readMs: number | null } | null;
   /** Open/mount failure (the only fatal panel, #10). User copy, never a backend message. */
@@ -135,6 +135,14 @@ const ACTIVITY_EVENTS = ['keydown', 'pointerdown', 'pointermove', 'wheel', 'touc
 /** Leaving a book waits this long for its last writes, never longer (the same bound as quitting). */
 const LEAVE_MS = 1500;
 const AUTO_PILL_MS = 1500;
+const TICK_MS = 1000;
+/** Keys that go on for as long as they are held: where to, and by what. */
+const HELD: Partial<Record<ActionId, [1 | -1, HoldUnit]>> = {
+  'scroll.down': [1, 'line'],
+  'scroll.up': [-1, 'line'],
+  'page.next': [1, 'page'],
+  'page.prev': [-1, 'page'],
+};
 
 const chapterReadApi: ChapterReadApi = {
   get: async (bookId) => (await invoke('chapters_read_get', { bookId })).chapterKeys,
@@ -313,7 +321,6 @@ export class ReaderSession {
       sizeLabel: { px: null, stamp: 0 },
       ...CLOSED,
       search: null,
-      pinned: false,
       end: null,
       fatal: null,
     };
@@ -577,6 +584,7 @@ export class ReaderSession {
           ? createTxtLocatorBridge(this.#manifest)
           : createLocatorBridge(source.sections.length, () => this.#sectionChars, contentsAnchors(source)),
         pageOverlapLines: settings.scroll.pageOverlapLines,
+        barsStay: this.#barsStay,
         minSpreadWidthPx: settings.layout.minSpreadWidthPx,
       },
     );
@@ -591,6 +599,7 @@ export class ReaderSession {
         this.#cb.onSection?.(event, source);
       }),
       renderer.on('pastEnd', () => this.#end.asked() && this.showEnd()),
+      renderer.on('layout', this.#scheduleMarks),
       renderer.on('spread', ({ pagesPerView }) => this.#set({ effectivePages: pagesPerView })),
     ];
     try {
@@ -619,6 +628,7 @@ export class ReaderSession {
     this.#visibility();
     this.#scheduleMarks();
     this.#focusIfNobodyHas();
+    this.panels.textReady();
     // Settings that changed while mounting are applied by the queued transitions they scheduled.
   }
 
@@ -1192,7 +1202,15 @@ export class ReaderSession {
 
   setSearchQuery = (query: string): void => this.#search.setQuery(query);
   setSearchScope = (scope: SearchScope): void => this.#search.setScope(scope);
-  setPinned = (pinned: boolean): void => this.#set({ pinned });
+
+  /** H, "Keep toolbar visible": for every book, until it is turned off. */
+  #togglePinned(): void {
+    const { settings, patch } = useSettings.getState();
+    patch({ chrome: { pinned: !settings.chrome.pinned } });
+  }
+  /** The bars lie over the text for as long as it is read (ReaderView keeps them up for both panels). */
+  #barsStay = (): boolean =>
+    useSettings.getState().settings.chrome.pinned || this.#state.sidebar.open || this.#state.appearance.open;
 
   // ───────────── layout, font, window ─────────────
 
@@ -1267,13 +1285,14 @@ export class ReaderSession {
    * leaves the book. (A note with the focus in it, and a dialog, answer it themselves.)
    */
   readonly #escapes: readonly (() => boolean | void)[] = [
+    () => this.panels.callOff(),
     // The sidebar that has the focus, whatever was opened after it.
     () => this.panels.focusInside && !overlays.covering() && (this.panels.close(true), true),
     () => overlays.dismissTop(true),
     () => this.notes.hasSelection && (this.notes.deselect(), true),
     () => overlays.dismissTop(),
     () => this.#search.dismissMark(this.#hitOnPage),
-    () => !!this.#auto && this.#auto.state !== 'off' && (this.#auto.stop(), true),
+    () => this.stopAuto(),
     // From a control of the bar or footer back to the text.
     () => {
       const at = document.activeElement;
@@ -1286,7 +1305,7 @@ export class ReaderSession {
     if (this.#suspended) return false;
     switch (action) {
       case 'search.open':
-        if (phase === 'down') this.panels.openSearch(true);
+        if (phase === 'down') this.panels.onceReady(() => this.panels.openSearch(true));
         return true;
       case 'history.back':
       case 'history.forward':
@@ -1294,9 +1313,12 @@ export class ReaderSession {
         if (phase === 'down') this.stepHistory(action === 'history.back' ? 'back' : 'forward');
         return true;
       case 'position.goto':
-        if (phase === 'down') this.panels.setGoto(!this.#state.goto, true);
+        if (phase === 'down') this.panels.onceReady(() => this.panels.setGoto(!this.#state.goto, true));
         return true;
       // Chrome actions (also while opening and with a panel open).
+      case 'bookmark.toggle': // the text goes on: marking a place in passing never pauses auto-scroll
+        if (phase === 'down') this.toggleBookmark();
+        return true;
       case 'book.close':
         if (phase === 'down') this.back();
         return true;
@@ -1316,7 +1338,7 @@ export class ReaderSession {
         if (phase === 'down') this.panels.toggleAppearance(true);
         return true;
       case 'chrome.toggle':
-        if (phase === 'down') this.setPinned(!this.#state.pinned);
+        if (phase === 'down') this.#togglePinned();
         return true;
       case 'fullscreen.toggle':
         if (phase === 'down') this.toggleFullscreen();
@@ -1339,8 +1361,7 @@ export class ReaderSession {
     if (action.startsWith('autoscroll.')) {
       const auto = this.#auto;
       if (phase === 'up' || !auto) return true;
-      if (action === 'autoscroll.toggle' && auto.state !== 'off') auto.stop();
-      else {
+      if (action !== 'autoscroll.toggle' || !this.stopAuto()) {
         this.#takeOver();
         scroller.stop();
         if (renderer.kind === 'continuous') renderer.cancelScrollAnimation();
@@ -1355,23 +1376,18 @@ export class ReaderSession {
     }
     if (phase === 'down') this.#auto?.pause();
     if (phase === 'down' && /^(page|scroll)\./.test(action)) this.#takeOver();
-    // Page targets (ADR-005): page keys are held like arrows (the filmstrip glides while held).
-    const held =
-      action === 'scroll.down' ||
-      action === 'scroll.up' ||
-      (renderer.kind === 'paged' && (action === 'page.next' || action === 'page.prev'));
+    const held = HELD[action];
     if (held) {
-      if (renderer.kind === 'continuous') renderer.cancelScrollAnimation();
-      const direction = action === 'scroll.down' || action === 'page.next' ? 1 : -1;
-      if (phase === 'down') scroller.press(direction);
-      else scroller.release(direction);
+      const [direction, unit] = held;
+      if (phase === 'up') scroller.release(direction, unit);
+      else {
+        if (unit === 'line' && renderer.kind === 'continuous') renderer.cancelScrollAnimation();
+        scroller.press(direction, unit);
+      }
       return true;
     }
     if (phase === 'up') return true;
     switch (action) {
-      case 'bookmark.toggle':
-        this.toggleBookmark();
-        break;
       case 'annotation.highlight':
         void this.notes.highlight();
         break;
@@ -1383,11 +1399,6 @@ export class ReaderSession {
         break;
       case 'layout.togglePages':
         this.setPages(this.#layout.pagesPerView === 1 ? 2 : 1);
-        break;
-      case 'page.next':
-      case 'page.prev':
-        scroller.stop();
-        renderer.page(action === 'page.next' ? 1 : -1);
         break;
       case 'chapter.start':
       case 'chapter.end':
@@ -1402,6 +1413,13 @@ export class ReaderSession {
       default:
         return false;
     }
+    return true;
+  };
+
+  /** Auto-scroll ends and its controls go. False when it was not on. */
+  stopAuto = (): boolean => {
+    if (!this.#auto || this.#auto.state === 'off') return false;
+    this.#auto.stop();
     return true;
   };
 
@@ -1432,16 +1450,15 @@ export class ReaderSession {
 
   // ───────────── stats ─────────────
 
-  #visibility = (): void => {
-    this.#tracker.visibility(
-      this.#ready &&
-        this.#focused &&
-        !document.hidden &&
-        !this.#bossHidden &&
-        !this.#suspended &&
-        !overlays.covering(), // a pinned Contents panel still counts as reading
-    );
-  };
+  /** The text is in front of the reader. A panel beside it, or over a part of it, changes nothing. */
+  #inFront = (): boolean =>
+    this.#ready &&
+    this.#focused &&
+    !document.hidden &&
+    !this.#bossHidden &&
+    !this.#suspended &&
+    !overlays.covering();
+  #visibility = (): void => this.#tracker.visibility(this.#inFront());
 
   #tick(): void {
     const stats = useSettings.getState().settings.stats;
@@ -1508,7 +1525,10 @@ export class ReaderSession {
       this.#auto?.pause();
       void this.#tracker.flush().catch(() => undefined);
     });
-    const timer = setInterval(() => this.#tick(), 1000);
+    const timer = setInterval(() => {
+      this.#tick();
+      if (this.#inFront()) this.#history.stayed(TICK_MS);
+    }, TICK_MS);
     this.#stops.push(() => clearInterval(timer));
     // Manual input pauses auto-scroll. Within a panel beside the text (Tab, the wheel over a list)
     // it does not move the reader.
@@ -1617,23 +1637,15 @@ export class ReaderSession {
       e.preventDefault();
       if (e.type === 'mouseup' && !this.#suspended && !overlays.covering()) this.stepHistory(e.button === 3 ? 'back' : 'forward');
     };
-    let at = '';
-    const moved = (e: PointerEvent) => {
-      const now = `${e.screenX},${e.screenY}`;
-      if (now !== at) this.#showAutoPill(); // text moving under a resting pointer is not a movement
-      at = now;
-    };
     for (const type of ['mousedown', 'mouseup']) on(window, type, side as EventListener);
-    on(window, 'pointermove', moved as EventListener);
     this.#stops.push(
+      watchPointer(this.#host, () => this.#showAutoPill()),
       watchFrames(this.#host, (doc) => {
         doc.addEventListener('mousedown', side);
         doc.addEventListener('mouseup', side);
-        doc.addEventListener('pointermove', moved);
         return () => {
           doc.removeEventListener('mousedown', side);
           doc.removeEventListener('mouseup', side);
-          doc.removeEventListener('pointermove', moved);
         };
       }),
     );

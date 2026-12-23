@@ -48,6 +48,8 @@ const state = vi.hoisted(() => ({
   retries: [] as number[],
   hooks: null as unknown as PagedFramesHooks,
   selected: false,
+  /** The selection is on a page that is not shown. */
+  elsewhere: false,
   rectCalls: [] as Array<{ frameAt: (i: number) => unknown; viewport: unknown; columns: unknown }>,
   frames: null as unknown as {
     geometry: PagedGeometry;
@@ -158,11 +160,11 @@ vi.mock('./paged/pagedFrames', async () => {
       isPlaceholder(i: number) {
         return this.#mounted.has(i) && state.broken.has(i);
       }
-      hasSelection() {
-        return state.selected;
+      showsSelection() {
+        return state.selected && !state.elsewhere;
       }
       clearSelection() {
-        state.selected = false;
+        state.selected = state.elsewhere = false;
       }
       ensureMounted(i: number, retry = false) {
         if (retry && this.isPlaceholder(i)) state.retries.push(i);
@@ -609,6 +611,16 @@ describe('page turn slide, paged + 1 (t20u #5)', () => {
     expect(state.selected).toBe(false);
     expect(pos(r).column).toBe(0);
     click(r, 1590);
+    expect(pos(r).column).toBe(1);
+  });
+
+  it('a selection out of sight goes with the press and costs no click; Shift can still extend it', async () => {
+    const { r } = await mount(1);
+    state.selected = state.elsewhere = true;
+    r.scrollElement!.dispatchEvent(new MouseEvent('pointerdown', { shiftKey: true }));
+    expect(state.selected).toBe(true);
+    click(r, 1590);
+    expect(state.selected).toBe(false);
     expect(pos(r).column).toBe(1);
   });
 

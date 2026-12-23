@@ -43,6 +43,7 @@ import {
   rememberedPlace,
   type PageSize,
 } from '../../../engine/book/txtPlaces';
+import { isEditing } from '../../../engine/input/keyRouter';
 import type { LoadEvent } from '../../../engine/renderers/Renderer';
 import {
   buildSectionText,
@@ -213,6 +214,8 @@ export class ReaderNotes {
       noteStore.subscribe(this.#follow),
       noteEditor.subscribe(() => this.paint()),
     ];
+    document.addEventListener('copy', this.#onCopy);
+    this.#stops.push(() => document.removeEventListener('copy', this.#onCopy));
     this.#stops.push(
       selectWithKeys(surface, {
         sections: () =>
@@ -345,6 +348,7 @@ export class ReaderNotes {
     };
     this.#prune();
     this.#docs.set(index, entry);
+    doc.addEventListener('copy', this.#onCopy);
     let frame = 0;
     doc.addEventListener('pointermove', (e) => {
       if (frame || (!entry.spans.length && !doc.documentElement.hasAttribute(POINTED))) return;
@@ -759,6 +763,20 @@ export class ReaderNotes {
     }
     return null;
   }
+  /**
+   * The browser copies what is selected in the document that has the focus. After a menu or a panel
+   * was closed that is the app's own, and the text the reader sees selected is in another.
+   */
+  #onCopy = (e: ClipboardEvent): void => {
+    const target = e.target as HTMLInputElement;
+    if (e.defaultPrevented || !e.clipboardData) return;
+    if (!(target.ownerDocument.getSelection()?.isCollapsed ?? true)) return;
+    if (isEditing(target) && target.selectionStart !== target.selectionEnd) return;
+    const text = this.#selected()?.doc.getSelection()?.toString().trim();
+    if (!text) return;
+    e.preventDefault();
+    e.clipboardData.setData('text/plain', text);
+  };
   /** The match of a search on the page: marked, and as good as selected. */
   #match(): Marked | null {
     const hit = this.#hooks.match();

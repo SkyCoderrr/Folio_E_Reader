@@ -1,4 +1,4 @@
-# Database (contract v0.11.0)
+# Database (contract v0.12.0)
 
 Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v5, from PRD §9.3, with CHECK constraints added).
 

@@ -67,6 +67,8 @@ export class ReaderPanels {
   /** The tab beside the text that a search was opened over: it is only borrowed. */
   #under: SidebarTab | null = null;
   #fieldStamp = 0;
+  /** Search or Go to, asked for before there was a text to use it on. The last request counts. */
+  #asked: (() => void) | null = null;
   #width = window.innerWidth;
 
   /** `host`: the text, which has the keyboard when no panel wants it. */
@@ -81,6 +83,23 @@ export class ReaderPanels {
 
   /** Hands the keyboard back to the text. */
   focusText = (): void => this.#host.focus({ preventScroll: true });
+
+  /** Now, or as soon as the text is there. Another panel that is asked for meanwhile comes instead. */
+  onceReady(act: () => void): void {
+    if (this.#hooks.ready('goto')) act();
+    else this.#asked = act;
+  }
+  /** Escape before the text is there. True when something was waiting. */
+  callOff(): boolean {
+    const waiting = !!this.#asked;
+    this.#asked = null;
+    return waiting;
+  }
+  textReady(): void {
+    const asked = this.#asked;
+    this.#asked = null;
+    if (!overlays.covering()) asked?.();
+  }
 
   // ───────────── the sidebar ─────────────
 
@@ -142,6 +161,7 @@ export class ReaderPanels {
 
   /** `toggle`: asked for again, the tab that is shown closes. */
   show = (tab: SidebarTab, byKey: boolean, toggle = false): void => {
+    this.#asked = null;
     const { open, tab: shown, focus } = this.#hooks.state().sidebar;
     if (toggle && open && shown === tab) return this.close(byKey);
     if (byKey) this.#enter(true);
@@ -208,6 +228,7 @@ export class ReaderPanels {
   // ───────────── Appearance, Go to, the kept passage ─────────────
 
   toggleAppearance = (byKey: boolean): void => {
+    this.#asked = null;
     if (this.#hooks.state().appearance.open) return this.closeAppearance(byKey);
     this.#hooks.set({ appearance: { open: true, byKey } });
     overlays.open({ id: APPEARANCE, kind: 'panel', close: (reason) => this.closeAppearance(reason === 'escape') });

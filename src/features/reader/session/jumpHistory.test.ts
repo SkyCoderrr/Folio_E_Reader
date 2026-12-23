@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Locator } from '@contract/types';
-import { JumpHistory, type JumpSnapshot } from './jumpHistory';
+import { JumpHistory, READ_MS, type JumpSnapshot } from './jumpHistory';
 
 /** Places are given in characters; the book has 100 000. */
 const at = (chars: number): Locator => ({
@@ -97,6 +97,40 @@ describe('JumpHistory', () => {
     for (const to of [68_000, 40_000, 90_000]) r.jump(to);
     r.move(200); // a nudge, not a page
     r.jump(30_000);
+    expect(r.step('back')).toBe(12_000);
+    expect(r.history.view().back).toBeNull();
+  });
+
+  it('staying on the page it landed on is reading there too, and leaves the pill as it is', () => {
+    const r = reader(1000, 2, 12_000);
+    r.jump(40_000);
+    r.history.stayed(READ_MS);
+    expect(r.history.view()).toEqual({ back: 0.12, forward: null, offer: true });
+    r.jump(80_000);
+    expect(r.step('back')).toBe(40_000);
+    expect(r.step('back')).toBe(12_000);
+  });
+
+  it('the time of one stop is not counted for the next', () => {
+    const r = reader(1000, 1, 12_000);
+    for (const to of [30_000, 50_000, 70_000]) {
+      r.jump(to);
+      r.history.stayed(READ_MS * 0.6);
+    }
+    expect(r.step('back')).toBe(12_000);
+    expect(r.history.view().back).toBeNull();
+  });
+
+  it('a chapter read from its first page is where a search leads back to; so is a match read at length', () => {
+    const r = reader(1000, 1, 12_000);
+    r.jump(40_000);
+    r.history.stayed(READ_MS);
+    r.match(60_000);
+    r.match(70_000);
+    r.history.stayed(READ_MS);
+    r.match(90_000);
+    expect(r.step('back')).toBe(70_000);
+    expect(r.step('back')).toBe(40_000);
     expect(r.step('back')).toBe(12_000);
     expect(r.history.view().back).toBeNull();
   });

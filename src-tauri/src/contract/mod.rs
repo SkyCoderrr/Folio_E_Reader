@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-pub const CONTRACT_VERSION: &str = "0.11.0";
+pub const CONTRACT_VERSION: &str = "0.12.0";
 
 // ───────────── Primitives ─────────────
 // All integer IPC values must be safe integers (unsigned <= 9007199254740991;
@@ -388,7 +388,7 @@ pub enum FooterProgress { Off, Percent, Chapter, Both }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ChromeSettings { pub auto_hide_delay_ms: u32, pub footer_progress: FooterProgress }
+pub struct ChromeSettings { pub auto_hide_delay_ms: u32, pub footer_progress: FooterProgress, pub pinned: bool }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

@@ -44,6 +44,8 @@ export interface RendererEventMap {
   section: SectionEvent;
   load: LoadEvent;
   spread: SpreadEvent;
+  /** The text stands elsewhere in the view while the position may be the same (width, style, reflow). */
+  layout: null;
   /** A next page was asked for (key, click, wheel) where the book ends. */
   pastEnd: null;
 }

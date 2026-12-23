@@ -4,7 +4,7 @@
 export const MIN_COLUMN_PX = 160;
 
 /**
- * PgDn/PgUp distance in scroll flow (LM-06): viewport − overlapLines × lineHeight, so the lines
+ * PgDn/PgUp distance in scroll flow (LM-06): height that can be read − overlapLines × lineHeight, so the lines
  * that were at the bottom end up at the top. Never less than one line; integer px.
  */
 export function pageStep(viewportPx: number, lineHeightPx: number, overlapLines: number): number {
@@ -25,6 +25,7 @@ export const READER_BAR_PX = 40;
 
 /** Height of the reader's footer, drawn over the text in the same way (--reader-footer-h). */
 const READER_FOOTER_PX = 48;
+export const READER_BARS_PX = READER_BAR_PX + READER_FOOTER_PX;
 /** Below the last line of a chapter: the footer, and the way back that floats above it. */
 export const CHAPTER_END_PX = READER_FOOTER_PX + 56;
 

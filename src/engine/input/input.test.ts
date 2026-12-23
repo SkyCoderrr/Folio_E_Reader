@@ -38,6 +38,8 @@ function rig(hz = 60, options = {}, scale = 0, reducedMotion = false, regularFra
   };
   const target = {
     kind: 'continuous' as const,
+    page: (dir: number) => target.scrollBy(dir * 700),
+    canPage: (dir: number) => (dir < 0 ? top > 0 : top < 100000),
     scrollBy: (n: number) => {
       if (scale) position.by(element, n, scale);
       else top = Math.max(0, Math.min(100000, top + n));
@@ -189,6 +191,41 @@ describe('held-arrow physics', () => {
   });
 });
 
+describe('a held page key in a view scrolled by pixels', () => {
+  it('goes on screen by screen after the key delay, and stops with the key', () => {
+    const r = rig();
+    r.scroller.press(1, 'page');
+    r.advance(450);
+    expect(r.top()).toBe(10700); // a slow press is one screen
+    r.advance(550);
+    expect(r.top()).toBe(10000 + 700 * 4);
+    r.scroller.release(1, 'page');
+    r.advance(1000);
+    expect(r.top()).toBe(10000 + 700 * 4);
+    r.scroller.press(-1, 'page');
+    r.scroller.release(-1, 'page');
+    expect(r.top()).toBe(10000 + 700 * 3);
+  });
+  it('asks for no page past the end of the book', () => {
+    const r = rig();
+    r.target.scrollBy(100000 - 10000 - 1000);
+    const asked = vi.spyOn(r.target, 'page');
+    r.scroller.press(1, 'page');
+    r.advance(3000);
+    expect(r.top()).toBe(100000);
+    expect(asked).toHaveBeenCalledTimes(2);
+  });
+  it('takes over from a held arrow of the same direction, whose release then changes nothing', () => {
+    const r = rig();
+    r.scroller.press(1);
+    r.advance(100);
+    const at = r.top();
+    r.scroller.press(1, 'page');
+    r.scroller.release(1);
+    r.advance(700);
+    expect(r.top()).toBe(at + 700 * 2);
+  });
+});
 describe('scroll feel with a fake frame clock', () => {
   it.each([300, 600, 1000])('release curve preserves %i px/s and pending position', (velocity) => {
     const r = rig(240);

@@ -31,6 +31,8 @@ const samePlace = (a: Locator, b: Locator): boolean =>
 const A_PAGE = 0.75;
 /** Turning this many pages on from where a jump landed settles it: the pill goes. */
 const PILL_PAGES = 1.75;
+/** The page a jump landed on has been read, not looked at, when it was in front of the reader this long. */
+export const READ_MS = 12_000;
 
 /**
  * Where the reader jumped from (Contents, bookmarks, links in the text, Home/End, the scrubber, go
@@ -43,10 +45,11 @@ const PILL_PAGES = 1.75;
  *
  * Hopping from place to place without reading in between (looking for a chapter in Contents) keeps
  * one entry, the page the reader left, so one step back always returns to it. Reading is turning a
- * page away from where the jump landed.
+ * page away from where the jump landed, or staying there for READ_MS.
  *
  * Going from match to match in a search is one jump, however many there are and however close
- * together: all of them start from the page the reader was on before the first.
+ * together: all of them start from the page the reader was on before the first, or from the match
+ * they last read on at.
  */
 export class JumpHistory {
   #back: Locator[] = [];
@@ -60,8 +63,10 @@ export class JumpHistory {
   #trail: { from: Locator; at: Locator } | null = null;
   /** Where the last jump arrived, until the reader is well past it. */
   #landed: Locator | null = null;
-  /** They turned a page there: it is a place to come back to, not one passed through. */
+  /** They read there: it is a place to come back to, not one passed through. */
   #read = false;
+  /** How long the text has been in front of the reader since then. */
+  #stayedMs = 0;
   #offer = false;
   #view: JumpView;
 
@@ -100,7 +105,8 @@ export class JumpHistory {
     this.#step = null;
     this.#gliding = false;
     if (!match) this.#trail = null;
-    else if (!this.#trail || this.#view.pagesAway(this.#trail.at) >= A_PAGE) this.#trail = { from, at: from };
+    else if (!this.#trail || (this.#landed && this.#read) || this.#view.pagesAway(this.#trail.at) >= A_PAGE)
+      this.#trail = { from, at: from };
     this.#pending ??= this.#trail?.from ?? from;
   }
 
@@ -155,6 +161,12 @@ export class JumpHistory {
     this.#commit(from, at);
   }
 
+  /** The text was in front of the reader for this much longer. */
+  stayed(ms: number): void {
+    this.#stayedMs += ms;
+    if (this.#landed && this.#stayedMs >= READ_MS) this.#read = true;
+  }
+
   /** The reader put the pill away; Alt+Left still works. */
   dismiss(): void {
     this.#offer = false;
@@ -203,7 +215,7 @@ export class JumpHistory {
         // The search came round to the page it was started from: nothing to undo.
         this.#back.pop();
         this.#settle();
-      } else if (this.#landed && !this.#read) this.#landed = at;
+      } else if (this.#landed && !this.#read) this.#land(at);
       return;
     }
     const passingThrough = this.#landed !== null && !this.#read;
@@ -215,9 +227,14 @@ export class JumpHistory {
       this.#back.pop();
       return this.#settle();
     }
+    this.#land(at);
+    this.#offer = true;
+  }
+
+  #land(at: Locator): void {
     this.#landed = at;
     this.#read = false;
-    this.#offer = true;
+    this.#stayedMs = 0;
   }
 }
 

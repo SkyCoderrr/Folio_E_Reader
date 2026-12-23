@@ -37,6 +37,7 @@ import { useBookParts } from './useBookParts';
 import { useGoToPlaces } from './goto/useGoToPlaces';
 import { useSlow } from './useSlow';
 import chromeStyles from './ReaderChrome.module.css';
+import { hideIdleCursor } from './session/idleCursor';
 import { chapterTicks } from './session/places';
 import { NO_TIME_LEFT } from './session/timeLeft';
 import { ReaderSession, type ReaderSessionCallbacks, type ReaderState } from './session/ReaderSession';
@@ -136,41 +137,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
     return () => window.removeEventListener('resize', onResize);
   }, []);
   useEffect(() => {
-    const mount = host.current;
-    if (!mount) return;
-    let timer: ReturnType<typeof setTimeout>;
-    const cursor = (hidden: boolean) => {
-      mount.style.cursor = hidden ? 'none' : '';
-      mount.querySelectorAll('iframe').forEach((frame) => {
-        const doc = frame.contentDocument;
-        if (!doc?.head) return;
-        doc.getElementById('er-idle-cursor')?.remove();
-        if (hidden) {
-          const style = doc.createElement('style');
-          style.id = 'er-idle-cursor';
-          style.textContent = '* { cursor: none !important; }';
-          doc.head.append(style);
-        }
-      });
-    };
-    const reveal = () => {
-      clearTimeout(timer);
-      cursor(false);
-      if (cursorDelay && !suspended) timer = setTimeout(() => cursor(true), cursorDelay);
-    };
-    mount.addEventListener('reader-pointer-activity', reveal);
-    mount.addEventListener('load', reveal, true);
-    window.addEventListener('pointermove', reveal);
-    window.addEventListener('keydown', reveal);
-    reveal();
-    return () => {
-      clearTimeout(timer);
-      cursor(false);
-      mount.removeEventListener('reader-pointer-activity', reveal);
-      mount.removeEventListener('load', reveal, true);
-      window.removeEventListener('pointermove', reveal);
-      window.removeEventListener('keydown', reveal);
-    };
+    if (host.current && cursorDelay && !suspended) return hideIdleCursor(host.current, cursorDelay);
   }, [cursorDelay, suspended]);
 
   // Chrome props are memoised so a position or stats update does not rebuild the bar (#1).
@@ -189,7 +156,7 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
         : undefined,
     [session, pagesSetting, flowSetting, effectivePages],
   );
-  const pinned = state?.pinned ?? false;
+  const pinned = useSettings((s) => s.settings.chrome.pinned);
   const autoActive = !!state && state.auto.state !== 'off';
   const ready = state?.ready ?? false;
   const bookmarked = state?.bookmarked ?? false;
@@ -398,18 +365,15 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
     >
       <div ref={host} className="reader-mount" data-reading-surface="" tabIndex={-1} style={mountShift} />
       <SizeLabel px={state?.sizeLabel.px ?? null} stamp={state?.sizeLabel.stamp ?? 0} />
-      {state &&
-        !suspended &&
-        !sidebarOpen &&
-        !appearanceOpen &&
-        !txtMode &&
-        <div data-bookmark-marks="" style={{ '--accent': 'var(--page-accent)' } as CSSProperties}>
+      {state && !suspended && (
+        <div className={chromeStyles.marks} data-bookmark-marks="" style={{ ...mountShift, '--accent': 'var(--page-accent)' } as CSSProperties}>
           {state.marks.map((mark) => (
-            <div key={mark.id} style={{ position: 'absolute', left: mark.left, top: mark.top }}>
+            <div key={mark.id} style={{ left: mark.left, top: mark.top }}>
               <BookmarkMark onClick={() => session?.deleteBookmark(mark.id)} />
             </div>
           ))}
-        </div>}
+        </div>
+      )}
       {state?.cue && !suspended && <ArrivalTick cue={state.cue} shift={mountShift} />}
       {session && state && ready && (
         <div className={chromeStyles.dock} style={mountShift} data-over-text="">

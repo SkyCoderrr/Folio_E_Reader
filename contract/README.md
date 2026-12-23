@@ -1,6 +1,6 @@
 # E_Reader contract
 
-**Version: 0.11.0** · Status: amended for Dany_PM, 2026-12-22 · Source of truth: [PRD v1.0](../docs/PRD.md), [USER_STORIES v1.0](../docs/USER_STORIES.md)
+**Version: 0.12.0** · Status: amended for Dany_PM, 2026-12-22 · Source of truth: [PRD v1.0](../docs/PRD.md), [USER_STORIES v1.0](../docs/USER_STORIES.md)
 
 ## Purpose
 
@@ -12,7 +12,7 @@ This folder is the **only** interface between the Rust/Tauri backend (Codex) and
 - **Change process:**
   1. An agent that needs a change proposes it in `.agent-logs/conversation.md` (what, why, and which commands, events or types are affected).
   2. Dany_PM edits `contract/`, bumps the version and adds a changelog entry below.
-  3. Both lanes adopt the new version and cite it in their status notes ("contract 0.11.0").
+  3. Both lanes adopt the new version and cite it in their status notes ("contract 0.12.0").
 - A feature that needs a new command starts only after the command is in the contract (PRD §12.2).
 
 ## Versioning
@@ -144,3 +144,6 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 - DB schema 5 (migration 005): table `annotations`. Existing tables are untouched. Rust never moves an annotation and never rewrites its quote; a change based on an old `updatedAt` is refused. Annotation writes run with `synchronous = FULL` (db-schema.md).
 - A default chord gives way to a chord the user set for another action (settings.md §9).
 - `library_remove` also deletes the annotations of the books. Wording: the database headings said v3 while the schema was 4.
+
+### 0.12.0 - 2026-12-23
+- Owner-authorised: `chrome.pinned` (bool, default false), the toolbar kept visible in every book and after a restart. Existing settings files default the missing key; the settings schema version stays 1.
