@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('sonner', () => ({ toast: mocks.toast, Toaster: () => null }));
 vi.mock('../../ipc/commands', () => ({ invoke: mocks.invoke }));
+vi.mock('../../ui/returnFocus', () => ({ returnFocus: () => undefined }));
 
 import { BUILTIN_PRESETS } from '../../engine/style/readingStyle';
 import { useSettings } from '../../state/settingsStore';
@@ -96,18 +97,11 @@ it('Undo that ends an edit says so and offers the edit back', () => {
   api().selectPreset('Paper');
   api().patchStyle({ colors: { background: '#FFFFFF' } });
   selectTheme(preset('builtin.dark'));
-  const undo = () => {
-    const [, options] = mocks.toast.mock.lastCall as [
-      string,
-      { action: { onClick(e: { preventDefault(): void }): void } },
-    ];
-    const event = { preventDefault: vi.fn() };
-    options.action.onClick(event);
-    return event.preventDefault;
-  };
+  const undo = () =>
+    (mocks.toast.mock.lastCall as [string, { action: { onClick(): void } }])[1].action.onClick();
   api().startEdit('Evening');
   api().patchStyle({ colors: { text: '#FF0000' } });
-  expect(undo()).toHaveBeenCalled(); // the message is not closed by the press
+  undo();
   expect(api().settings.activePresetId).toBe('Paper');
   expect(said().at(-1)).toBe('You are no longer editing “Evening”.');
   undo();

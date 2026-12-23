@@ -2,13 +2,13 @@
  * The passage kept beside the page: one at a time, for as long as the book is open. It is a copy in
  * plain values, so it stays readable whatever happens to the page it was taken from.
  */
-import { toast } from 'sonner';
 import type { Locator } from '@contract/types';
 import type { BookSource } from '../../engine/book/BookSource';
 import type { GoToTarget } from '../../engine/renderers/Renderer';
 import type { Excerpt } from '../../engine/search';
 import type { NoteNode } from '../reader-parts/footnotes';
 import { relocate, remember, type Remembered } from './relocate';
+import { dropToast, undoToast } from '../../ui/undoToast';
 
 export interface Reference {
   /** "Note 3"; a passage is named by its place. */
@@ -90,16 +90,13 @@ export class ReferenceShelf {
     }
     this.#put(item);
     if (before && JSON.stringify(before.text) !== JSON.stringify(item.text))
-      toast('Reference replaced', {
-        id: TOAST,
-        action: { label: 'Undo', onClick: () => this.#put(before) },
-      });
+      undoToast(TOAST, 'Reference replaced', { undo: () => this.#put(before) });
     else if (this.#state.inBar)
       // Nothing of it is on the page: say where it went.
-      toast('Kept as a reference', { id: TOAST, action: { label: 'Show', onClick: this.#show } });
+      undoToast(TOAST, 'Kept as a reference', { action: { label: 'Show', onClick: this.#show } });
   };
   close = (): void => {
-    toast.dismiss(TOAST); // its Undo would bring back something else than what was closed
+    dropToast(TOAST); // its Undo would bring back something else than what was closed
     this.#put(null);
   };
   setOpen = (open: boolean, byKey = false): void => {
@@ -118,7 +115,7 @@ export class ReferenceShelf {
   dispose(): void {
     this.#abort?.abort();
     this.#source = null;
-    toast.dismiss(TOAST);
+    dropToast(TOAST);
     this.#listeners.clear();
   }
 

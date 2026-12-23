@@ -86,7 +86,7 @@ it('ArrowRight expands a collapsed row', () => {
 
 it('bookmark delete button calls onBookmarkDelete', () => {
   const p = render({ tab: 'bookmarks' });
-  act(() => host.querySelector<HTMLButtonElement>('button[aria-label^="Delete bookmark"]')!.click());
+  act(() => host.querySelector<HTMLButtonElement>('button[aria-label^="Remove bookmark"]')!.click());
   expect(p.onBookmarkDelete).toHaveBeenCalledWith('1');
 });
 

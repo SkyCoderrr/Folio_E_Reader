@@ -14,6 +14,7 @@ const { ipc, toast } = vi.hoisted(() => ({
 }));
 vi.mock('../../ipc/commands', async (original) => ({ ...(await original<object>()), ...ipc }));
 vi.mock('sonner', () => ({ toast }));
+vi.mock('../../ui/returnFocus', () => ({ returnFocus: () => undefined }));
 
 const news: NoteChange[] = [];
 beforeEach(async () => {

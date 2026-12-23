@@ -21,7 +21,7 @@ const { ipc, toast, painted } = vi.hoisted(() => ({
     annotationsReplace: vi.fn(),
     annotationsList: vi.fn(),
   },
-  toast: Object.assign(vi.fn(), { error: vi.fn() }),
+  toast: Object.assign(vi.fn(), { error: vi.fn(), dismiss: vi.fn() }),
   painted: [] as { title: string; ids: string[] }[],
 }));
 vi.mock('../../../ipc/commands', async (original) => ({ ...(await original<object>()), ...ipc }));

@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { Settings, SettingsPatch } from '@contract/types';
 import { Button, Segmented, Select, Switch } from '../../ui/kit';
+import { undoToast } from '../../ui/undoToast';
 import defaultsJson from '../../../contract/settings.defaults.json';
 import { AppearanceGroup } from './AppearanceGroup';
 import { Group, NumSetting, Row } from './controls';
@@ -468,6 +469,12 @@ export function TxtPane({
               setErr(null);
               setEdit(null);
               onPatch({ txt: { chapterRegex: null } });
+              // What was typed is saved by now, unless it cannot be.
+              const own = edit === null ? draft : s.txt.chapterRegex;
+              if (own !== D.txt.chapterRegex)
+                undoToast('chapter-pattern', 'Pattern reset', {
+                  undo: () => onPatch({ txt: { chapterRegex: own } }),
+                });
             }}
           >
             Reset to default

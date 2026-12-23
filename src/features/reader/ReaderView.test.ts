@@ -733,7 +733,7 @@ it('lists, toggles, opens, deletes and undoes bookmarks using IPC', async () => 
   expect(rows).toHaveLength(1);
   await act(async () =>
     (
-      container.querySelector('button[aria-label="Delete bookmark: Second chapter"]') as HTMLElement
+      container.querySelector('button[aria-label="Remove bookmark: Second chapter"]') as HTMLElement
     ).click(),
   );
   expect(rows).toHaveLength(0);
@@ -1276,7 +1276,7 @@ it('coalesces bookmark positions on scroll/relocate and removes a margin mark wi
   expect(mocks.invoke).toHaveBeenCalledWith('bookmark_remove', { bookmarkId: '1' });
   expect(container.querySelector('button[aria-label="Remove bookmark"]')).toBeNull();
   expect(mocks.toast).toHaveBeenCalledWith(
-    'Bookmark deleted',
+    'Bookmark removed',
     expect.objectContaining({ action: expect.objectContaining({ label: 'Undo' }) }),
   );
 });
@@ -2058,7 +2058,17 @@ it('Ctrl+D on a page that shows a bookmark removes it instead of stacking anothe
   await key('KeyD', { ctrlKey: true });
   const sent = mocks.invoke.mock.calls.filter(([c]) => String(c).startsWith('bookmark_'));
   expect(sent).toEqual([['bookmark_remove', { bookmarkId: '1' }], ['bookmark_remove', { bookmarkId: '2' }]]);
-  expect(mocks.toast).toHaveBeenLastCalledWith('2 bookmarks deleted', expect.anything());
+  expect(mocks.toast).toHaveBeenLastCalledWith('2 bookmarks removed', expect.anything());
+});
+it('Undo adds no second bookmark to a place that has one again', async () => {
+  const left = bookmarkStore([mark('1', 42)]);
+  await open();
+  await key('KeyB', { ctrlKey: true });
+  await act(async () => container.querySelector<HTMLElement>('button[aria-label^="Remove bookmark"]')!.click());
+  await key('KeyD', { ctrlKey: true });
+  expect(left()).toEqual([42]);
+  await act(async () => undos()[0]![1].action!.onClick());
+  expect(left()).toEqual([42]);
 });
 it('deleting bookmarks by key keeps the focus in the list', async () => {
   withBookmarks([mark('1', 1), mark('2', 2)]);
@@ -2301,7 +2311,7 @@ it('every deleted bookmark keeps its own Undo, also after another bookmark is ad
   await open();
   await key('KeyB', { ctrlKey: true });
   for (let i = 0; i < 2; i++)
-    await act(async () => container.querySelector<HTMLElement>('button[aria-label^="Delete bookmark"]')!.click());
+    await act(async () => container.querySelector<HTMLElement>('button[aria-label^="Remove bookmark"]')!.click());
   await key('KeyD', { ctrlKey: true });
   expect(left()).toEqual([42]);
   const ids = (mocks.toast.mock.calls as unknown as Toast[]).map(([, o]) => o.id);
@@ -2325,7 +2335,7 @@ it('when a later removal fails, the ones already removed can still be brought ba
   await open();
   await key('KeyD', { ctrlKey: true });
   expect(mocks.toast.error).toHaveBeenCalledOnce();
-  expect(undos().map(([text]) => text)).toEqual(['Bookmark deleted']);
+  expect(undos().map(([text]) => text)).toEqual(['Bookmark removed']);
   await act(async () => undos()[0]![1].action!.onClick());
   expect(left()).toEqual([50, 60]);
 });

@@ -37,6 +37,7 @@ vi.mock('../ipc/events', () => ({
     return ipc.stop;
   },
 }));
+vi.mock('../ui/returnFocus', () => ({ returnFocus: () => undefined }));
 vi.mock('sonner', () => ({
   toast: Object.assign(ipc.toast, { error: ipc.error, loading: ipc.loading, dismiss: ipc.dismiss }),
 }));
@@ -349,6 +350,24 @@ it('marks books as finished one by one with the record the backend returns', asy
   }));
   await store.getState().setFinished([book.id, other.id], true);
   expect(store.getState().books.map((b) => b.finishedAt)).toEqual([5, 5]);
+});
+
+it('says so, with Undo, when a finished book leaves the filter that is on; not when it stays', async () => {
+  const start = { ...book, finishedAt: null, progress: 0.1 };
+  store.setState({ books: [start], filter: 'all' });
+  ipc.invoke.mockImplementation(async (_n: string, a: { finished: boolean }) => ({
+    ...start,
+    finishedAt: a.finished ? 5 : null,
+  }));
+  await store.getState().setFinished([book.id], true);
+  expect(ipc.toast).not.toHaveBeenCalled();
+  store.setState({ books: [start], filter: 'reading' });
+  await store.getState().setFinished([book.id], true);
+  expect(ipc.toast).toHaveBeenCalledExactlyOnceWith('Marked as finished', expect.anything());
+  ipc.toast.mock.lastCall![1].action.onClick();
+  await vi.waitFor(() => expect(store.getState().selection).toEqual([book.id]));
+  expect(store.getState().books[0]!.finishedAt).toBeNull();
+  expect(ipc.toast).toHaveBeenCalledOnce();
 });
 
 it('names the books whose files could not be deleted', async () => {

@@ -6,6 +6,7 @@ import { ReferenceShelf, textLocator, type Reference } from './reference';
 
 const { toast } = vi.hoisted(() => ({ toast: Object.assign(vi.fn(), { dismiss: vi.fn() }) }));
 vi.mock('sonner', () => ({ toast }));
+vi.mock('../../ui/returnFocus', () => ({ returnFocus: () => undefined }));
 beforeEach(() => vi.clearAllMocks());
 
 const bookOf = (...bodies: string[]) =>
@@ -45,9 +46,11 @@ it('keeps the same passage again without a word, and closes for good', () => {
   shelf.keep(passage('a'));
   shelf.keep(passage('a'));
   expect(toast).not.toHaveBeenCalled();
+  shelf.keep(passage('b'));
   shelf.close();
   expect(shelf.getState().item).toBeNull();
-  expect(toast.dismiss).toHaveBeenCalled();
+  // Its Undo would bring back something else than what was closed.
+  expect(toast.dismiss).toHaveBeenCalledWith(toast.mock.lastCall![1].id);
 });
 
 it('finds the passage again when the text was divided anew', async () => {
