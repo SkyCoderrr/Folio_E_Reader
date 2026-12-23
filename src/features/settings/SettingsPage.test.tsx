@@ -6,6 +6,9 @@ import type { Settings, SettingsPane } from '@contract/types';
 import defaults from '../../../contract/settings.defaults.json';
 import { AppearancePanel } from '../appearance/AppearancePanel';
 vi.mock('../../ipc/commands', async (original) => ({ ...(await original<typeof import('../../ipc/commands')>()), invoke: vi.fn(async () => []) }));
+const said = vi.hoisted(() => Object.assign(vi.fn(), { dismiss: vi.fn() }));
+vi.mock('sonner', () => ({ toast: said }));
+import { overlays } from '../../state/overlayStore';
 import { useSettings } from '../../state/settingsStore';
 import { SettingsPage, type SettingsPageProps } from './SettingsPage';
 
@@ -399,4 +402,45 @@ it('a saved theme is edited here too: its colours stand in the place of the them
   expect(byLabel('Themes')).not.toBeNull();
   expect(byLabel('Background')).toBeNull();
   act(() => void api.deletePreset(id));
+});
+
+it('whatever else the reader turns to ends recording', () => {
+  mount();
+  const recording = () => host.querySelector('[data-recording]');
+  const start = () => click(byLabel('Add shortcut for Contents'));
+  const down = (at: Element) =>
+    act(() => void at.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true })));
+  start();
+  down(recording()!.querySelector('button')!); // a control of its own row
+  expect(recording()).not.toBeNull();
+  down(byLabel('Add shortcut for Scroll down')!);
+  expect(recording()).toBeNull();
+  start();
+  act(() => void window.dispatchEvent(new Event('blur')));
+  expect(recording()).toBeNull();
+});
+
+it('Escape answers a question with Cancel, wherever the focus is', () => {
+  const p = mount();
+  click(byLabel('Add shortcut for Contents'));
+  press({ code: 'KeyM' });
+  (document.activeElement as HTMLElement).blur();
+  act(() => void overlays.dismissTop()); // what Escape does in the app
+  expect(button('Replace')).toBeUndefined();
+  expect(document.activeElement).toBe(byLabel('Add shortcut for Contents'));
+  expect(p.onRebind).not.toHaveBeenCalled();
+  expect(overlays.snapshot()).toEqual([]); // the next one leaves Settings
+});
+
+it('resetting an own chapter pattern can be taken back; the default says nothing', () => {
+  const settings = structuredClone(defaults) as unknown as Settings;
+  mount({ pane: 'txtCjk', settings });
+  click(button('Reset to default'));
+  expect(said).not.toHaveBeenCalled();
+  settings.txt.chapterRegex = '^Scene';
+  const p = mount({ pane: 'txtCjk', settings: { ...settings } });
+  click(button('Reset to default'));
+  expect(said).toHaveBeenCalledExactlyOnceWith('Pattern reset', expect.anything());
+  act(() => said.mock.lastCall![1].action.onClick());
+  expect(p.onPatch).toHaveBeenLastCalledWith({ txt: { chapterRegex: '^Scene' } });
 });
