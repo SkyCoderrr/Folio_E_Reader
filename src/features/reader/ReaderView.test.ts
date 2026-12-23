@@ -1307,7 +1307,7 @@ it('uses reduced-motion line steps and updates the preference at runtime', async
   await frame(100);
   expect(mocks.scrollBy).toHaveBeenLastCalledWith(4);
 });
-it('uses paced page turns in paged mode and pauses at book end', async () => {
+it('uses paced page turns in paged mode and is over at the end of the book', async () => {
   const frame = controlledFrames();
   disk.reader.flow = 'paged';
   disk.autoscroll.speed = 400;
@@ -1320,10 +1320,22 @@ it('uses paced page turns in paged mode and pauses at book end', async () => {
   expect(mocks.scrollBy).not.toHaveBeenCalled();
   mocks.atEnd = true;
   await frame(16);
-  expect(container.textContent).toContain('Paused');
+  expect(container.querySelector('[aria-label="Auto-scroll controls"]')).toBeNull();
   mocks.page.mockClear();
   await frame(2000);
   expect(mocks.page).not.toHaveBeenCalled();
+it('Ctrl+D marks the place in passing: auto-scroll goes on', async () => {
+  const frame = controlledFrames();
+  await open();
+  await key('KeyS');
+  await key('KeyD', { ctrlKey: true });
+  expect(mocks.invoke).toHaveBeenCalledWith('bookmark_add', expect.anything());
+  await frame(1000);
+  expect(mocks.scrollBy).toHaveBeenLastCalledWith(40);
+});
+  await key('Space'); // the reader's again: it asks for the end panel
+  expect(mocks.page).toHaveBeenCalledWith(1);
+});
 it('H keeps the bars for every book and after a restart, and a screen is then what is left between them', async () => {
   const { ReaderChrome } = await import('./ReaderChrome');
   const pinned = () => vi.mocked(ReaderChrome).mock.calls.at(-1)![0].pinned;

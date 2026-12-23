@@ -1468,6 +1468,9 @@ export class ReaderSession {
         return true;
       case 'appearance.toggle':
         if (phase === 'down') this.toggleAppearance(true);
+      case 'bookmark.toggle': // the text goes on: marking a place in passing never pauses auto-scroll
+        if (phase === 'down') this.toggleBookmark();
+        return true;
         return true;
       case 'chrome.toggle':
         if (phase === 'down') this.#togglePinned();
@@ -1493,8 +1496,7 @@ export class ReaderSession {
     if (action.startsWith('autoscroll.')) {
       const auto = this.#auto;
       if (phase === 'up' || !auto) return true;
-      if (action === 'autoscroll.toggle' && auto.state !== 'off') auto.stop();
-      else {
+      if (action !== 'autoscroll.toggle' || !this.stopAuto()) {
         this.#takeOver();
         scroller.stop();
         if (renderer.kind === 'continuous') renderer.cancelScrollAnimation();
@@ -1521,9 +1523,6 @@ export class ReaderSession {
     }
     if (phase === 'up') return true;
     switch (action) {
-      case 'bookmark.toggle':
-        this.toggleBookmark();
-        break;
       case 'annotation.highlight':
         void this.notes.highlight();
         break;
@@ -1569,6 +1568,13 @@ export class ReaderSession {
     const visible = auto.state !== 'off';
     if (!visible) this.#pillHeld = false;
     if (visible !== auto.visible) this.#set({ auto: { ...auto, visible } });
+  /** Auto-scroll ends and its controls go. False when it was not on. */
+  stopAuto = (): boolean => {
+    if (!this.#auto || this.#auto.state === 'off') return false;
+    this.#auto.stop();
+    return true;
+  };
+
     if (auto.state === 'running' && !this.#pillHeld)
       this.#pillTimer = setTimeout(() => this.#set({ auto: { ...this.#state.auto, visible: false } }), AUTO_PILL_MS);
   }

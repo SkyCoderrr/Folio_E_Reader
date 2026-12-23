@@ -59,7 +59,9 @@ export class AutoScroller {
     this.changed(this.state);
     return this.settings.speed;
   }
+  /** At the end of the book there is nothing to scroll: it is off, and its keys are the reader's. */
   private resume() {
+    if (this.target.isAtEnd()) return this.stop();
     this.last = this.clock.now();
     this.pending = 0;
     this.setState('running');
@@ -73,10 +75,7 @@ export class AutoScroller {
   }
   private tick = (time: number) => {
     this.frame = 0;
-    if (this.target.isAtEnd()) {
-      this.pause();
-      return;
-    }
+    if (this.target.isAtEnd()) return this.stop();
     this.pending +=
       (Math.max(0, time - this.last) * Math.min(400, Math.max(5, this.settings.speed))) / 1000;
     this.last = time;
@@ -97,7 +96,7 @@ export class AutoScroller {
       this.target.scrollBy(this.pending);
       this.pending = 0;
     }
-    if (this.target.isAtEnd()) this.pause();
+    if (this.target.isAtEnd()) this.stop();
     else if (this.state === 'running') this.frame = this.clock.request(this.tick);
   };
 }

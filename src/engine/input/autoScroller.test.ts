@@ -135,13 +135,23 @@ describe('AutoScroller shared frame integration', () => {
     expect(r.pages()).toBe(2);
     expect(r.writes).toEqual([]);
   });
-  it.each([false, true])('pauses at book end (paged=%s) and cancels future frames', (paged) => {
+  it.each([false, true])('is over at the end of the book, and does not start there (paged=%s)', (paged) => {
     const r = rig(60, paged);
     r.auto.toggle();
     r.end();
     r.advance(1000);
-    expect(r.auto.state).toBe('paused');
+    expect(r.auto.state).toBe('off');
+    r.auto.toggle();
+    expect(r.auto.state).toBe('off');
     expect(r.frames.size).toBe(0);
     expect(r.writes).toEqual([]);
+  });
+  it('resumed where the reader scrolled to the end, it is over too', () => {
+    const r = rig();
+    r.auto.toggle();
+    r.auto.pause();
+    r.end();
+    r.auto.togglePause();
+    expect(r.auto.state).toBe('off');
   });
 });
