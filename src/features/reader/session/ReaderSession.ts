@@ -1200,7 +1200,8 @@ export class ReaderSession {
 
   /**
    * Escape does the first of these that there is something to do for, one with each press, and leaves
-   * full screen when there is none (navigation.ts). It never leaves the book. (A note with the focus in it, and a dialog, answer it themselves.)
+   * full screen when there is none (navigation.ts). It never leaves the book. (A note with the focus
+   * in it, and a dialog, answer it themselves.)
    */
   readonly #escapes: readonly (() => boolean | void)[] = [
     () => this.panels.callOff(),
