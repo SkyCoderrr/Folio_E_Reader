@@ -3,9 +3,16 @@ import defaults from '../../../contract/settings.defaults.json';
 import { browserClock, minStep, ScrollAnimation, type FrameClock } from './scrollAnimation';
 export type { FrameClock } from './scrollAnimation';
 
-/** A view scrolled by pixels (FlowRenderer): held keys glide, release decelerates. */
-export interface ContinuousTarget {
+interface Pages {
+  /** There is a page in this direction (false at the start / end of the book). */
+  canPage(direction: 1 | -1): boolean;
+}
+
+/** A view scrolled by pixels (FlowRenderer): held arrows glide, release decelerates. */
+export interface ContinuousTarget extends Pages {
   readonly kind: 'continuous';
+  /** One screen on or back. */
+  page(direction: 1 | -1): void;
   scrollBy(px: number): void;
   getScrollTop(): number;
   getMaxScroll(): number;
@@ -21,16 +28,16 @@ export interface ContinuousTarget {
  * book edge; holdEnd (release, stop, edge) settles on a page. A view that does not follow the key
  * turns page after page while it is held (PAGE_REPEAT_*), as long as canPage says there is one.
  */
-export interface PagedTarget {
+export interface PagedTarget extends Pages {
   readonly kind: 'paged';
   holdStart(direction: 1 | -1): boolean;
   holdMove(px: number): boolean;
   holdEnd(): void;
-  /** There is a page in this direction (false at the start / end of the book). */
-  canPage(direction: 1 | -1): boolean;
 }
 
 export type ScrollTarget = ContinuousTarget | PagedTarget;
+/** What a held key moves by. A view of whole pages knows only pages. */
+export type HoldUnit = 'line' | 'page';
 
 /** Velocity the key-down ramp starts from: >= 1 px per frame at every refresh rate up to 240 Hz. */
 export const START_FLOOR_PX_S = 240;
@@ -41,7 +48,7 @@ export const START_FLOOR_PX_S = 240;
  */
 export const PRESS_LEAD_PX = 1;
 /**
- * A held key on a view that turns whole pages: the first repeat waits long enough that a slow press
+ * A held key that moves by whole pages: the first repeat waits long enough that a slow press
  * stays one page (the Windows default key delay), then a page as soon as the last slide is done.
  */
 export const PAGE_REPEAT_DELAY_MS = 500;
@@ -52,6 +59,7 @@ const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 export class SmoothScroller {
   private frame = 0;
   private direction: 1 | -1 | 0 = 0;
+  private unit: HoldUnit = 'line';
   private started = 0;
   private last = 0;
   private velocity = 0;
@@ -73,8 +81,8 @@ export class SmoothScroller {
     this.reducedMotion = value;
     if (value) this.stop();
   }
-  press(direction: 1 | -1) {
-    if (direction === this.direction) return;
+  press(direction: 1 | -1, unit: HoldUnit = 'line') {
+    if (direction === this.direction && this.unitOf(unit) === this.unit) return;
     const previousVelocity = this.velocity;
     this.stop();
     // PRD 11: the ease-in must not start at ~0 velocity, or the integer scroll position hides the
@@ -82,12 +90,13 @@ export class SmoothScroller {
     this.initialVelocity =
       previousVelocity * direction >= START_FLOOR_PX_S ? previousVelocity : direction * START_FLOOR_PX_S;
     this.direction = direction;
+    this.unit = this.unitOf(unit);
     this.started = this.last = this.clock.now();
     this.lastFrame = -Infinity;
     this.travelled = 0;
     const target = this.target;
-    if (target.kind === 'paged') {
-      if (!target.holdStart(direction) || this.reducedMotion) {
+    if (target.kind === 'paged' || unit === 'page') {
+      if (!this.turn(direction) || this.reducedMotion) {
         this.nextPage = this.started + PAGE_REPEAT_DELAY_MS;
         this.frame = this.clock.request(this.repeatPage);
         return;
@@ -102,19 +111,20 @@ export class SmoothScroller {
     }
     this.frame = this.clock.request(this.tick);
   }
-  release(direction: 1 | -1) {
-    if (this.direction !== direction) return;
+  release(direction: 1 | -1, unit: HoldUnit = 'line') {
+    if (this.direction !== direction || this.unitOf(unit) !== this.unit) return;
+    const target = this.target;
+    // No glide: the page that is turning ends its turn (a page target settles in holdEnd).
+    if (target.kind === 'paged' || unit === 'page') return this.stop();
     const now = this.clock.now();
     // Integrate the interval since the last paint before changing trajectories.
     // It is delivered by the next glide frame, never as a keyup-time write.
     const velocity = this.heldVelocity(now);
     const pending = this.integrate(this.last, now);
     const travelled = this.travelled + Math.abs(pending);
-    const target = this.target;
-    const at = target.kind === 'continuous' ? target.getScrollTop() : 0;
+    const at = target.getScrollTop();
     this.stop();
-    // A page target settled in stop() (holdEnd): it has no release glide.
-    if (this.reducedMotion || target.kind === 'paged' || !this.glide) return;
+    if (this.reducedMotion || !this.glide) return;
     if (now - this.started < 120) {
       const remaining = Math.max(0, this.settings.tapLines * target.getLineHeight() - travelled);
       // Deliver the pending held interval once, outside the release curve.
@@ -137,6 +147,15 @@ export class SmoothScroller {
     if (this.direction !== 0 && this.target.kind === 'paged') this.target.holdEnd();
     this.direction = 0;
     this.velocity = 0;
+  }
+  private unitOf(asked: HoldUnit): HoldUnit {
+    return this.target.kind === 'paged' ? 'page' : asked;
+  }
+  /** One page now; true when the view follows the held key from there (PagedTarget). */
+  private turn(direction: 1 | -1): boolean {
+    if (this.target.kind === 'paged') return this.target.holdStart(direction);
+    this.target.page(direction);
+    return false;
   }
   private atEdge(direction: 1 | -1): boolean {
     const t = this.target as ContinuousTarget;
@@ -170,13 +189,12 @@ export class SmoothScroller {
   }
   /** The OS repeat never reaches the scroller (keyRouter drops it), so a held key repeats here. */
   private repeatPage = (time: number) => {
-    const target = this.target as PagedTarget;
     const direction = this.direction as 1 | -1;
     this.frame = 0;
-    if (!target.canPage(direction)) return;
+    if (!this.target.canPage(direction)) return;
     if (time >= this.nextPage) {
       this.nextPage = time + PAGE_REPEAT_MS;
-      target.holdStart(direction);
+      this.turn(direction);
     }
     this.frame = this.clock.request(this.repeatPage);
   };

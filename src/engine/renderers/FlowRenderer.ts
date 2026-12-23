@@ -26,7 +26,7 @@ import {
   type LocatorBridge,
   type Placement,
 } from './flow/flowAnchor';
-import { CHAPTER_END_PX, clamp, pageStep, ScrollVelocity, startInset } from './flow/flowMath';
+import { CHAPTER_END_PX, clamp, pageStep, READER_BARS_PX, ScrollVelocity, startInset } from './flow/flowMath';
 import { FlowSlots, type AnchorStats } from './flow/flowSlots';
 import type { SectionFrame } from './flow/sectionFrame';
 import { positionBox, rangeTop, targetTop } from './flow/sectionText';
@@ -47,6 +47,8 @@ export { isForwardedEvent } from './flow/eventForward';
 export interface FlowRendererOptions {
   /** scroll.pageOverlapLines (LM-06). Default 2. */
   pageOverlapLines?: number;
+  /** The reader's bars lie over the text for as long as it is read (pinned, a panel open). Default never. */
+  barsStay?: () => boolean;
   /** Max mounted sections (LM-01). Default 5. */
   maxMounted?: number;
   /** CFI / TXT global offsets (locator.ts, M1.5b). Without it, cfi and globalCharOffset are null. */
@@ -116,6 +118,7 @@ export class FlowRenderer implements Renderer {
   constructor(options: FlowRendererOptions = {}) {
     this.#opts = {
       pageOverlapLines: 2,
+      barsStay: () => false,
       maxMounted: 5,
       settleMs: 150,
       nativeAnchoring: false,
@@ -196,12 +199,10 @@ export class FlowRenderer implements Renderer {
   }
   pagesAway(locator: Locator): number {
     const slots = this.#slots;
-    const style = this.#style;
     const place = slots && locatorRange(locator, (i) => slots.frameAt(i), this.#opts.locatorBridge);
-    if (!place || !style) return Infinity;
+    if (!place) return Infinity;
     const y = slots.layout.contentTop(place.frame.index) + ((place.range && rangeTop(place.range)) ?? 0);
-    const step = pageStep(slots.scroller.clientHeight, style.lineHeightPx, this.#opts.pageOverlapLines);
-    return Math.abs(y - slots.scroller.scrollTop) / step;
+    return Math.abs(y - slots.scroller.scrollTop) / this.#screen();
   }
   isAtEnd(): boolean {
     const top = this.getScrollTop();
@@ -234,18 +235,24 @@ export class FlowRenderer implements Renderer {
     this.#position.by(sc, px, undefined, this.getMaxScroll());
   }
 
-  /** PgDn/PgUp/Space (LM-06): 200ms ease-out, viewport minus overlap lines. */
+  /** One screen, for everything that moves or counts by screens: what can be read between the bars. */
+  #screen(): number {
+    const seen = this.getViewportHeight() - (this.#opts.barsStay() ? READER_BARS_PX : 0);
+    return pageStep(seen, this.getLineHeight(), this.#opts.pageOverlapLines);
+  }
+
+  canPage(dir: 1 | -1): boolean {
+    return dir > 0 ? !this.isAtEnd() : this.getScrollTop() > 0;
+  }
+  /** PgDn/PgUp/Space (LM-06): one screen, 200ms ease-out. */
   page(dir: 1 | -1): void {
     const sc = this.#slots?.scroller;
-    if (!sc || !this.#style) return;
+    if (!sc) return;
     if (dir > 0 && this.isAtEnd()) return this.#emit('pastEnd', null);
     this.#nav++;
     const fromRest = !this.#motion.active;
     const base = fromRest ? sc.scrollTop : this.#motion.destination;
-    this.#motion.to(
-      base + dir * pageStep(sc.clientHeight, this.#style.lineHeightPx, this.#opts.pageOverlapLines),
-      this.#reducedMotion(),
-    );
+    this.#motion.to(base + dir * this.#screen(), this.#reducedMotion());
     // Start moving on the key press itself, so the first painted frame already shows motion.
     if (fromRest) this.#motion.lead();
   }

@@ -66,6 +66,7 @@ let time: number;
 let id: number;
 let frames: Map<number, FrameRequestCallback>;
 let renderer: FlowRenderer;
+let barsStay: boolean;
 beforeEach(async () => {
   time = id = 0;
   frames = new Map();
@@ -88,7 +89,8 @@ beforeEach(async () => {
       disconnect() {}
     },
   );
-  renderer = new FlowRenderer();
+  barsStay = false;
+  renderer = new FlowRenderer({ barsStay: () => barsStay });
   const host = document.createElement('div');
   document.body.append(host);
   await renderer.mount(
@@ -129,6 +131,23 @@ it('pages by the overlap-preserving target, moves on the key press, and retarget
   vi.advanceTimersByTime(1000);
   advance(500);
   expect(renderer.getScrollTop()).toBe(1460);
+});
+
+it('one screen is what can be read between bars that stay, for every key and for the way back', () => {
+  const step = (dir: 1 | -1) => {
+    const from = renderer.getScrollTop();
+    renderer.page(dir);
+    advance(300);
+    return renderer.getScrollTop() - from;
+  };
+  expect(step(1)).toBe(730);
+  barsStay = true;
+  expect(step(1)).toBe(730 - 40 - 48);
+  expect(step(-1)).toBe(-(730 - 40 - 48));
+  expect(step(-1)).toBe(-(730 - 40 - 48));
+  expect(renderer.canPage(-1)).toBe(true);
+  expect(step(-1)).toBe(-88);
+  expect([renderer.canPage(-1), renderer.canPage(1)]).toEqual([false, true]);
 });
 
 it('G-PM4: PgDn moves on every frame from the keydown to the end of its ease-out', () => {

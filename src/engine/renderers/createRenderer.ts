@@ -62,10 +62,12 @@ export interface CreateRendererOptions {
   onExternalLink?: (href: string) => void;
   /** scroll.pageOverlapLines (flow only; the paginator moves whole pages). */
   pageOverlapLines?: number;
+  /** The reader's bars stay over the text (flow only; the margins of a page have room for them). */
+  barsStay?: () => boolean;
   /** layout.minSpreadWidthPx (default 1000): two-page layouts show one page below this width. */
   minSpreadWidthPx?: number;
   /** Extra FlowRenderer options (spike switches). */
-  flow?: Omit<FlowRendererOptions, 'locatorBridge' | 'keyTarget' | 'onExternalLink' | 'pageOverlapLines'>;
+  flow?: Omit<FlowRendererOptions, 'locatorBridge' | 'keyTarget' | 'onExternalLink' | 'pageOverlapLines' | 'barsStay'>;
 }
 
 export interface CreatedRenderer {
@@ -85,7 +87,7 @@ export function createRenderer(layout: ReaderLayout, o: CreateRendererOptions = 
   const minSpreadWidthPx = o.minSpreadWidthPx ?? DEFAULT_MIN_SPREAD_WIDTH_PX;
   const renderer: ScrollRenderer =
     kind === 'flow'
-      ? new FlowRenderer(defined({ ...o.flow, ...common, pageOverlapLines: o.pageOverlapLines }))
+      ? new FlowRenderer(defined({ ...o.flow, ...common, pageOverlapLines: o.pageOverlapLines, barsStay: o.barsStay }))
       : new PaginatorRenderer(
           defined({
             ...common,

@@ -28,7 +28,7 @@ import { compileStyle } from '../../../engine/style/compileStyle';
 import { installKeyRouter, isActivationKey, keyOwner } from '../../../engine/input/keyRouter';
 import { effectiveKeymap, type Scope } from '../../../engine/input/keymap';
 import { AutoScroller, type AutoScrollState } from '../../../engine/input/autoScroller';
-import { SmoothScroller } from '../../../engine/input/smoothScroller';
+import { SmoothScroller, type HoldUnit } from '../../../engine/input/smoothScroller';
 import { pauseReading, subscribeReadingPause } from '../../../engine/input/pauseBus';
 import { SessionTracker } from '../../../engine/sessionTracker';
 import { sortBookmarks } from '../../../engine/bookmarks';
@@ -145,6 +145,13 @@ const APPEARANCE = 'reader.appearance';
 const LEAVE_MS = 1500;
 const AUTO_PILL_MS = 1500;
 
+/** Keys that go on for as long as they are held: where to, and by what. */
+const HELD: Partial<Record<ActionId, [1 | -1, HoldUnit]>> = {
+  'scroll.down': [1, 'line'],
+  'scroll.up': [-1, 'line'],
+  'page.next': [1, 'page'],
+  'page.prev': [-1, 'page'],
+};
 const chapterReadApi: ChapterReadApi = {
   get: async (bookId) => (await invoke('chapters_read_get', { bookId })).chapterKeys,
   mark: async (bookId, chapterKey) => (await invoke('chapter_mark_read', { bookId, chapterKey })).chapterKeys,
@@ -593,6 +600,7 @@ export class ReaderSession {
       },
     );
     this.#renderer = renderer;
+        barsStay: this.#barsStay,
     this.#styleDirty = false;
     this.#rendererStops = [
       renderer.on('relocate', ({ locator, reason }) => this.#relocated(locator, reason)),
@@ -1357,6 +1365,9 @@ export class ReaderSession {
     if (pagesPerView === 1) this.setFlow(flow === 'scroll' ? 'paged' : 'scroll');
     else toast(`${TWO_PAGES_TURN} Choose one page to scroll.`, { id: 'flow', duration: 4000 });
   }
+  /** The bars lie over the text for as long as it is read (ReaderView keeps them up for both panels). */
+  #barsStay = (): boolean =>
+    useSettings.getState().settings.chrome.pinned || this.#state.sidebar.open || this.#state.appearance.open;
   setPages = (pages: 1 | 2): void => useSettings.getState().setReader({ reader: { pagesPerView: pages } });
 
   #changeFont(size: number): void {
@@ -1498,16 +1509,14 @@ export class ReaderSession {
     }
     if (phase === 'down') this.#auto?.pause();
     if (phase === 'down' && /^(page|scroll)\./.test(action)) this.#takeOver();
-    // Page targets (ADR-005): page keys are held like arrows (the filmstrip glides while held).
-    const held =
-      action === 'scroll.down' ||
-      action === 'scroll.up' ||
-      (renderer.kind === 'paged' && (action === 'page.next' || action === 'page.prev'));
+    const held = HELD[action];
     if (held) {
-      if (renderer.kind === 'continuous') renderer.cancelScrollAnimation();
-      const direction = action === 'scroll.down' || action === 'page.next' ? 1 : -1;
-      if (phase === 'down') scroller.press(direction);
-      else scroller.release(direction);
+      const [direction, unit] = held;
+      if (phase === 'up') scroller.release(direction, unit);
+      else {
+        if (unit === 'line' && renderer.kind === 'continuous') renderer.cancelScrollAnimation();
+        scroller.press(direction, unit);
+      }
       return true;
     }
     if (phase === 'up') return true;
@@ -1526,11 +1535,6 @@ export class ReaderSession {
         break;
       case 'layout.togglePages':
         this.setPages(this.#layout.pagesPerView === 1 ? 2 : 1);
-        break;
-      case 'page.next':
-      case 'page.prev':
-        scroller.stop();
-        renderer.page(action === 'page.next' ? 1 : -1);
         break;
       case 'chapter.start':
       case 'chapter.end':

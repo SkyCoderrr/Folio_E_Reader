@@ -31,6 +31,7 @@ function rig(hz = 60, paged = false, reduced = false) {
       }
     : {
         kind: 'continuous' as const,
+        canPage: () => true,
         scrollBy: (px: number) => {
           top += px;
           writes.push(px);

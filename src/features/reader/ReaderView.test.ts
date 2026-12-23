@@ -127,9 +127,13 @@ vi.mock('../../engine/renderers/createRenderer', async (original) => ({
 }));
 vi.mock('../../engine/input/smoothScroller', () => ({
   SmoothScroller: class {
-    constructor(...args: unknown[]) {
+    #target: { page(direction: 1 | -1): void };
+    constructor(...args: [{ page(direction: 1 | -1): void }, ...unknown[]]) {
+      this.#target = args[0];
       mocks.scroller(...args);
     }
+    press = (direction: 1 | -1, unit: string) => unit === 'page' && this.#target.page(direction);
+    release = vi.fn();
     set settings(value: unknown) {
       mocks.scrollerSettings(value);
     }
@@ -1320,6 +1324,25 @@ it('uses paced page turns in paged mode and pauses at book end', async () => {
   mocks.page.mockClear();
   await frame(2000);
   expect(mocks.page).not.toHaveBeenCalled();
+it('H keeps the bars for every book and after a restart, and a screen is then what is left between them', async () => {
+  const { ReaderChrome } = await import('./ReaderChrome');
+  const pinned = () => vi.mocked(ReaderChrome).mock.calls.at(-1)![0].pinned;
+  const barsStay = () => vi.mocked(createRenderer).mock.calls.at(-1)![1]!.barsStay!();
+  await open();
+  expect([pinned(), barsStay()]).toEqual([false, false]);
+  await key('KeyH');
+  expect([pinned(), barsStay()]).toEqual([true, true]);
+  await act(async () => useSettings.getState().flush());
+  expect(disk.chrome.pinned).toBe(true);
+  await act(async () => root.render(null));
+  useSettings.setState({ loaded: false });
+  await open();
+  expect([pinned(), barsStay()]).toEqual([true, true]);
+  await key('KeyH');
+  expect([pinned(), barsStay()]).toEqual([false, false]);
+  await key('KeyT');
+  expect(barsStay()).toBe(true); // they stay with an open panel too
+});
 });
 
 it('preserves the locator after four PageDowns across M and two-page switches', async () => {
