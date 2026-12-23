@@ -37,11 +37,18 @@ vi.mock('../features/reader/ReaderView', () => ({
 }));
 vi.mock('./SettingsScreen', () => ({ SettingsScreen: () => <button>pane</button> }));
 vi.mock('./StatsScreen', () => ({
-  StatsScreen: ({ onBack }: { onBack(): void }) => <button onClick={onBack}>stats</button>,
+  StatsScreen: () => <button onClick={back}>stats</button>,
 }));
 vi.mock('./NotesScreen', () => ({
-  NotesScreen: ({ bookId, onOpen }: { bookId: string | null; onOpen(row: unknown): Promise<boolean> }) => (
-    <button onClick={() => void onOpen({ id: '7', bookId: books[1]!.id })}>notes of {bookId ?? 'all'}</button>
+  NotesScreen: ({ bookId, kept }: { bookId: string | null; kept?: NotesPlace }) => (
+    <button
+      onClick={() =>
+        openBookFrom({ kind: 'notes', bookId, kept: { scope: null, filter: NO_FILTER, row: '7', top: 9 } }, books[1]!.id, '7')
+      }
+    >
+      notes of {bookId ?? 'all'}
+      {kept && ` at ${kept.top}`}
+    </button>
   ),
 }));
 
@@ -50,7 +57,9 @@ import { noteEditor } from '../features/notes/noteEditor';
 import { noteStore, removeWithUndo } from '../features/notes/noteStore';
 import { takeNoteVisit } from '../features/notes/noteVisit';
 import { noteRow } from '../features/notes/testRows';
+import { NO_FILTER } from '../features/notes/noteText';
 import { useLibrary } from '../state/libraryStore';
+import { back, closeBook, here, openBookFrom, useNavigation, type NotesPlace } from '../state/navigation';
 import { overlays } from '../state/overlayStore';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -95,6 +104,7 @@ afterEach(async () => {
   document.body.innerHTML = '';
   overlays.reset();
   useLibrary.setState(useLibrary.getInitialState());
+  useNavigation.setState(useNavigation.getInitialState());
 });
 const settle = () => act(async () => new Promise((r) => setTimeout(r, 20)));
 const start = async () => {
@@ -159,15 +169,6 @@ it('a file opened from Explorer saves the open book and replaces it, above Setti
   expect(document.querySelector('[data-settings-screen]')).toBeNull();
 });
 
-it('Settings gives the focus back to the button that opened it', async () => {
-  await start();
-  button('Settings').focus();
-  await act(async () => button('Settings').click());
-  (document.activeElement as HTMLElement).blur(); // the browser does, when the library turns inert
-  await act(async () => void overlays.dismissTop());
-  expect(document.activeElement).toBe(button('Settings'));
-});
-
 it('an empty library takes the focus when the statistics close', async () => {
   const invoke = ipc.invoke.getMockImplementation()!;
   ipc.invoke.mockImplementation(async (name: string, args: Record<string, unknown>) =>
@@ -182,6 +183,7 @@ it('an empty library takes the focus when the statistics close', async () => {
 });
 
 it('the library keeps its place while a book is open', async () => {
+  vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(5000); // all is in view
   await start();
   const box = () =>
     document.querySelector<HTMLElement>('[role=listbox]')!.parentElement!.parentElement!;
@@ -226,9 +228,8 @@ it('hands the library the books that were added while the statistics were open, 
   await act(async () => useLibrary.setState({ reveal: { ids: [books[4]!.id] } }));
   await act(async () => useLibrary.getState().setSelection([books[4]!.id]));
   expect(useLibrary.getState().reveal).not.toBeNull();
-  await act(async () => root.unmount());
-  root = createRoot(host);
-  await start();
+  await act(async () => button('stats').click());
+  await settle();
   expect(useLibrary.getState().reveal).toBeNull();
 });
 
@@ -293,6 +294,100 @@ it('takes over the value that is being typed before it quits', async () => {
   expect(seen).toEqual(['27']);
   expect(ipc.invoke).toHaveBeenCalledWith('app_quit', {});
   field.remove();
+});
+
+const press = (code: string, init: KeyboardEventInit = {}) =>
+  act(async () => {
+    for (const type of ['keydown', 'keyup'])
+      (document.activeElement ?? document.body).dispatchEvent(
+        new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true, ...init }),
+      );
+  });
+const side = async (button: number) => {
+  const e = new MouseEvent('mouseup', { button, bubbles: true, cancelable: true });
+  await act(async () => void document.body.dispatchEvent(e));
+  return e.defaultPrevented;
+};
+
+it('Back leads from a book to the screen it was opened from, as that was, and then to the library', async () => {
+  await start();
+  await act(async () => button('Notes').click());
+  await act(async () => button('notes of all').click());
+  await settle();
+  expect(here()).toBe('book');
+  await act(async () => (closeBook(), closeBook())); // a double click on the arrow is one step
+  expect(host.textContent).toContain('notes of all at 9');
+  await press('KeyW', { ctrlKey: true });
+  expect(here()).toBe('library');
+  await act(async () => button('Notes').click());
+  expect(host.textContent).not.toContain(' at 9');
+});
+
+it('every way back does the same on every screen, and nothing in the library', async () => {
+  await start();
+  for (const name of ['Notes', 'Reading stats', 'Settings'])
+    for (const go of [
+      () => press('KeyW', { ctrlKey: true }),
+      () => press('ArrowLeft', { altKey: true }),
+      () => press('Escape'),
+      () => side(3),
+    ]) {
+      await act(async () => button(name).click());
+      expect(here()).not.toBe('library');
+      await go();
+      expect(here()).toBe('library');
+    }
+  expect(await side(3)).toBe(true); // never to the browser
+  expect(await side(4)).toBe(true);
+  expect(here()).toBe('library');
+});
+
+it('Ctrl+, opens Settings and closes it, back to where it was opened', async () => {
+  await start();
+  await act(async () => button('Notes').click());
+  await press('Comma', { ctrlKey: true });
+  expect(here()).toBe('settings');
+  await act(async () => overlays.open({ id: 'dialog', kind: 'modal' }));
+  await press('Comma', { ctrlKey: true });
+  await press('KeyW', { ctrlKey: true });
+  await side(3);
+  expect(here()).toBe('settings');
+  await act(async () => overlays.close('dialog'));
+  await press('Comma', { ctrlKey: true });
+  expect(here()).toBe('notes');
+});
+
+it('a book is not wanted any more after Escape, another screen or a dialog', async () => {
+  await start();
+  const respond = ipc.invoke.getMockImplementation()!;
+  let answer: (() => void) | undefined;
+  ipc.invoke.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+    if (name === 'book_open') await new Promise<void>((resolve) => (answer = resolve));
+    return respond(name, args);
+  });
+  const instead: [string, () => unknown][] = [
+    ['library', () => press('Escape')],
+    ['stats', () => button('Reading stats').click()],
+    ['settings', () => button('Settings').click()],
+    ['library', () => overlays.open({ id: 'dialog', kind: 'modal' })],
+  ];
+  for (const [place, act_] of instead) {
+    await act(async () => void document.querySelector<HTMLElement>('[data-continue]')!.click());
+    expect(useLibrary.getState().opening).not.toBeNull();
+    await act(async () => void (await act_()));
+    await act(async () => answer!());
+    await settle();
+    expect(here()).toBe(place);
+    await act(async () => overlays.close('dialog'));
+    if (place !== 'library') await press('Escape');
+  }
+  // What was open before is no reason, and its closing is none either.
+  await act(async () => overlays.open({ id: 'menu', kind: 'modal' }));
+  await act(async () => void document.querySelector<HTMLElement>('[data-continue]')!.click());
+  await act(async () => overlays.close('menu'));
+  await act(async () => answer!());
+  await settle();
+  expect(here()).toBe('book');
 });
 
 it('makes no highlight of a note card that is still empty when it quits', async () => {

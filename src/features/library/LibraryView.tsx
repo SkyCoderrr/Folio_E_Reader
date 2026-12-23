@@ -1,14 +1,18 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, MouseEvent } from 'react';
-import { Search, Settings as SettingsIcon } from 'lucide-react';
+import { Settings as SettingsIcon } from 'lucide-react';
 import type { BookRecord, LibrarySort } from '@contract/types';
 import { Button } from '../../ui/kit';
 import type { MenuEntry } from '../../ui/Menu';
 import { IconButton } from '../../ui/IconButton';
 import { TitleBar } from '../../ui/TitleBar';
+import { quietFocus } from '../../ui/quietFocus';
+import { SearchField } from '../../ui/SearchField';
+import { useKeepFocus } from '../../ui/useKeepFocus';
 import { Tooltip } from '../../ui/Tooltip';
 import { useShortcuts } from '../../ui/useShortcut';
 import { useSettings } from '../../state/settingsStore';
+import { useScreenKeys } from '../../state/navigation';
 import { overlays } from '../../state/overlayStore';
 import { installKeyRouter } from '../../engine/input/keyRouter';
 import { effectiveKeymap, eventChord } from '../../engine/input/keymap';
@@ -35,9 +39,6 @@ import {
   type SortDir,
   type SortKey,
 } from './libraryModel';
-import { quietFocus } from './quietFocus';
-import { useKeepFocus } from './useKeepFocus';
-import { useSlow } from '../reader/useSlow';
 import { useVirtualRows, useWidth } from '../../ui/useVirtualRows';
 import styles from './LibraryView.module.css';
 
@@ -61,12 +62,12 @@ export interface LibraryViewProps {
   query: string;
   selection: string[];
   /** Books to scroll to, once: `onRevealed` drops it. */
-  reveal?: { ids: string[] } | null;
+  reveal?: { ids: string[]; asked?: boolean } | null;
   onRevealed?(): void;
   /** Where the list was left; restored when the library is shown again. */
   scrollTop?: number;
   importing: { done: number; total: number } | null;
-  /** The book that is being opened: its card says so once that takes a while. */
+  /** The book that takes a while to open: its card says so. */
   opening?: string | null;
   coverUrl(book: BookRecord): string | null;
   onViewChange(view: 'grid' | 'list'): void;
@@ -152,6 +153,7 @@ export function LibraryView(props: LibraryViewProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const addRef = useRef<HTMLButtonElement>(null);
   const anchor = useRef<string | null>(null);
   const typed = useRef({ text: '', at: 0 });
   const [menu, setMenu] = useState({
@@ -164,7 +166,7 @@ export function LibraryView(props: LibraryViewProps) {
   const menuFrom = useRef<HTMLElement | null>(null);
   const [removing, setRemoving] = useState<string[] | null>(null);
   const [details, setDetails] = useState<string | null>(null);
-  const openingSlowly = useSlow(!!props.opening) ? props.opening : null;
+  const openingSlowly = props.opening ?? null;
   const shortcut = useShortcuts();
 
   const empty = status === 'ready' && books.length === 0;
@@ -271,6 +273,10 @@ export function LibraryView(props: LibraryViewProps) {
       .map((id) => latest.current.indexOf.get(id))
       .filter((i) => i !== undefined);
     if (at.length) latest.current.scrollToIndex(Math.min(...at));
+    // They were added with the button: the keyboard goes on with them. Focus put elsewhere stays.
+    const focused = document.activeElement;
+    if (reveal.asked || !focused || focused === document.body || focused === addRef.current)
+      listRef.current?.focus({ preventScroll: true });
     latest.current.props.onRevealed?.();
   }, [reveal, laidOut]);
 
@@ -291,10 +297,6 @@ export function LibraryView(props: LibraryViewProps) {
           const onBooks =
             !target || target === document.body || !!listRef.current?.contains(target);
           switch (action) {
-            case 'library.search':
-              searchRef.current?.focus();
-              searchRef.current?.select();
-              return true;
             case 'library.viewGrid':
               latest.current.changeView('grid');
               return true;
@@ -322,6 +324,21 @@ export function LibraryView(props: LibraryViewProps) {
       }),
     [onAddBooks, active, onOpen, chosen, selected, onSelectionChange, shown],
   );
+
+  useScreenKeys({
+    search: () => {
+      searchRef.current?.focus();
+      searchRef.current?.select();
+    },
+    escape: () => {
+      const inField = document.activeElement === searchRef.current;
+      if (!inField && chosen.length) onSelectionChange([]);
+      else if (query) onQueryChange('');
+      else if (inField) listRef.current?.focus({ preventScroll: true });
+      else return false;
+      return true;
+    },
+  });
 
   const select = (id: string, extend: boolean) => {
     setCursor({ id, index: indexOf.get(id) ?? 0, listing });
@@ -390,8 +407,6 @@ export function LibraryView(props: LibraryViewProps) {
         return;
       case 'End':
         return go(shown.length - 1);
-      case 'Escape':
-        return onSelectionChange([]);
       case 'ContextMenu':
       case 'F10': {
         if ((e.key === 'F10' && !e.shiftKey) || !chosen.length) return;
@@ -425,7 +440,7 @@ export function LibraryView(props: LibraryViewProps) {
 
   const onListClick = (e: MouseEvent) => {
     const item = itemOf(e.target);
-    if (!item) return onSelectionChange([]);
+    if (!item) return;
     const id = item.dataset.bookId!;
     const button = (e.target as Element).closest('[data-more]');
     if (button) {
@@ -532,7 +547,15 @@ export function LibraryView(props: LibraryViewProps) {
           </>
         }
       />
-      <main className={styles.main}>
+      <main
+        className={styles.main}
+        // All that is no control and no book is one empty background, as in Explorer.
+        onClick={(e) => {
+          const target = e.target as Element;
+          if (e.currentTarget.contains(target) && !target.closest('button, input, [data-book-id]'))
+            onSelectionChange([]);
+        }}
+      >
         <div className={styles.header}>
           <h1 className={styles.heading}>Library</h1>
           <span className={styles.count} role="status">
@@ -543,37 +566,30 @@ export function LibraryView(props: LibraryViewProps) {
                 : `${shown.length.toLocaleString()} of ${total}`}
           </span>
           {ready && (
-            <div className={styles.search}>
-              <Search size={16} strokeWidth={1.5} className={styles.searchIcon} aria-hidden />
-              <input
-                ref={searchRef}
-                type="search"
-                className={styles.searchInput}
-                placeholder="Title, author or file name"
-                aria-label="Search title, author or file name"
-                aria-keyshortcuts={searchKey}
-                value={query}
-                onChange={(e) => onQueryChange(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return;
-                  if (e.key === 'Escape' && query) onQueryChange('');
-                  else if (e.key === 'Escape' || e.key === 'ArrowDown' || e.key === 'Enter') {
-                    e.preventDefault();
-                    e.stopPropagation(); // Enter here goes to the results, it does not open one yet
-                    if (active && e.key !== 'Escape') {
-                      if (!chosen.length) select(active.id, false);
-                      scrollToIndex(activeIndex);
-                    }
-                    listRef.current?.focus({ preventScroll: true });
-                  }
-                }}
-              />
-              {searchKey ? <span className={styles.searchHint}>{searchKey}</span> : null}
-            </div>
+            <SearchField
+              ref={searchRef}
+              className={styles.search}
+              label="Search title, author or file name"
+              placeholder="Title, author or file name"
+              hint={searchKey}
+              value={query}
+              onChange={onQueryChange}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing || (e.key !== 'ArrowDown' && e.key !== 'Enter')) return;
+                e.preventDefault();
+                e.stopPropagation(); // Enter here goes to the results, it does not open one yet
+                if (active) {
+                  if (!chosen.length) select(active.id, false);
+                  scrollToIndex(activeIndex);
+                }
+                listRef.current?.focus({ preventScroll: true });
+              }}
+            />
           )}
           {ready && (
             <Tooltip label="Add books" shortcut={shortcut('library.import')} align="end">
               <Button
+                ref={addRef}
                 variant="primary"
                 onClick={onAddBooks}
                 aria-keyshortcuts={shortcut('library.import')}
@@ -637,10 +653,6 @@ export function LibraryView(props: LibraryViewProps) {
             className={styles.scroll}
             onScroll={(e) => {
               scrolled.current = e.currentTarget.scrollTop;
-            }}
-            onClick={(e) => {
-              if (e.target === e.currentTarget || e.target === contentRef.current)
-                onSelectionChange([]);
             }}
           >
             <div ref={contentRef} className={styles.content}>

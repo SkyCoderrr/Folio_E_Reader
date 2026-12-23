@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useSlowOpening } from '../features/library/useSlowOpening';
 import { StatsFrame } from '../features/stats/StatsFrame';
 import { StatsReport } from '../features/stats/StatsPage';
 import styles from '../features/stats/StatsPage.module.css';
 import { invoke } from '../ipc/commands';
 import { errorCopy } from '../ipc/errorCopy';
-import { useOverlay } from '../state/overlayStore';
+import { openBookFrom, type StatsPlace } from '../state/navigation';
 import { useSettings } from '../state/settingsStore';
 import { Button } from '../ui/kit';
 import { returnFocus } from '../ui/returnFocus';
@@ -13,19 +14,15 @@ import { statsModel, statsRange } from './statsModel';
 const focusPage = () =>
   document.querySelector<HTMLElement>('[data-stats-page]')?.focus({ preventScroll: true });
 
-export function StatsScreen({
-  onBack,
-  onOpenBook,
-}: {
-  onBack(): void;
-  onOpenBook(id: string): void;
-}) {
+/** `kept`: how it was when a book was opened from it. */
+export function StatsScreen({ kept }: { kept?: StatsPlace }) {
+  const page = useRef<HTMLElement>(null);
+  const opening = useSlowOpening();
   const [model, setModel] = useState<ReturnType<typeof statsModel>>();
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const tracking = useSettings((s) => s.settings.stats.enabled);
   const patch = useSettings((s) => s.patch);
-  useOverlay('app.stats', 'screen', true, onBack); // Escape, as in Settings
   useEffect(() => returnFocus, []);
   useEffect(() => {
     let disposed = false;
@@ -45,6 +42,11 @@ export function StatsScreen({
       disposed = true;
     };
   }, [attempt]);
+  const [top] = useState(kept?.top ?? 0);
+  const shown = !!model;
+  useLayoutEffect(() => {
+    if (shown && page.current) page.current.scrollTop = top;
+  }, [shown, top]);
   const retry = useCallback(() => {
     focusPage(); // the button goes with the message
     setError('');
@@ -55,11 +57,16 @@ export function StatsScreen({
     patch({ stats: { enabled: true } });
   };
   return (
-    <StatsFrame onBack={onBack}>
+    <StatsFrame page={page}>
       {model ? (
         <StatsReport
           {...model}
-          onOpenBook={onOpenBook}
+          kept={kept}
+          opening={opening?.bookId}
+          onOpenBook={(bookId, order) => {
+            const top = page.current?.scrollTop ?? 0;
+            openBookFrom({ kind: 'stats', kept: { order, bookId, top } }, bookId);
+          }}
           emptyHint={tracking ? undefined : 'Turn reading stats on, then open a book and read for a while.'}
           notice={
             tracking ? null : (

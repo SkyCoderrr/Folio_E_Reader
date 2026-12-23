@@ -11,21 +11,18 @@ import {
   filterNotes,
   isFiltered,
   NO_FILTER,
-  type NoteFilter,
 } from '../features/notes/noteText';
 import list from '../features/notes/notes.module.css';
 import { errorCopy } from '../ipc/errorCopy';
-import { useOverlay } from '../state/overlayStore';
-import { IconButton } from '../ui/IconButton';
-import { ArrowLeftIcon } from '../ui/icons';
+import { useSlowOpening } from '../features/library/useSlowOpening';
+import { openBookFrom, useScreenKeys, type NotesPlace } from '../state/navigation';
+import { BackButton } from '../ui/BackButton';
 import { Button } from '../ui/kit';
 import { Menu } from '../ui/Menu';
 import { returnFocus } from '../ui/returnFocus';
 import { TitleBar } from '../ui/TitleBar';
+import { useKeepFocus } from '../ui/useKeepFocus';
 import styles from './NotesScreen.module.css';
-
-/** What the screen was narrowed to when a book was opened from it: the next passage is one step away. */
-let left: { filter: NoteFilter; current: string; scope: string | null } | null = null;
 
 const focusPage = () =>
   document.querySelector<HTMLElement>('[data-notes-page]')?.focus({ preventScroll: true });
@@ -33,17 +30,14 @@ const focusPage = () =>
 /** Highlights and notes of all books, or of the one it was opened for. */
 export function NotesScreen({
   bookId,
-  onBack,
-  onOpen,
+  kept,
 }: {
   /** null: all books. */
   bookId: string | null;
-  onBack(): void;
-  /** Opens the book at the passage; false when the book did not open. */
-  onOpen(row: Annotation): Promise<boolean>;
+  /** How it was when a book was opened from it. */
+  kept?: NotesPlace;
 }) {
-  const [kept] = useState(() => (left && left.scope === bookId ? left : null));
-  const [scope, setScope] = useState(bookId);
+  const [scope, setScope] = useState(kept ? kept.scope : bookId);
   const [filter, setFilter] = useState(kept?.filter ?? NO_FILTER);
   const [books, setBooks] = useState<AnnotatedBook[] | null>(null);
   const [rows, setRows] = useState<Annotation[]>([]);
@@ -51,10 +45,26 @@ export function NotesScreen({
   const [attempt, setAttempt] = useState(0);
   const field = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLElement>(null);
-  useOverlay('app.notes', 'screen', true, onBack); // Escape, as in Settings
+  const scroller = useRef<HTMLDivElement>(null);
+  const opening = useSlowOpening();
+  useScreenKeys({
+    escape: () => {
+      if (filter.text) setFilter({ ...filter, text: '' });
+      return !!filter.text;
+    },
+    search: () => {
+      field.current?.focus();
+      field.current?.select();
+    },
+    leave: () => {
+      const free = noteEditor.close();
+      if (!free) noteEditor.focus(); // it asks about what was typed
+      return free;
+    },
+  });
+  useKeepFocus(() => scroller.current ?? page.current);
   useEffect(() => {
-    left = null;
-    focusPage();
+    if (!scroller.current) focusPage();
     return () => {
       void noteEditor.leave();
       returnFocus();
@@ -133,10 +143,7 @@ export function NotesScreen({
     setError('');
     setAttempt((n) => n + 1);
   }, []);
-  const showAll = () => {
-    setScope(null);
-    focusPage();
-  };
+  const showAll = () => setScope(null);
   const toField = useCallback(() => (field.current ? field.current.focus() : focusPage()), []);
   const scopeTitle = books?.find((b) => b.bookId === scope)?.title;
 
@@ -148,15 +155,11 @@ export function NotesScreen({
             Highlights and notes
           </h1>
         }
-        leading={
-          <IconButton label="Back to library" align="start" onClick={onBack}>
-            <ArrowLeftIcon />
-          </IconButton>
-        }
+        leading={<BackButton />}
       />
       <main
         ref={page}
-        tabIndex={-1}
+        tabIndex={books && total ? undefined : -1} // else the list has the keyboard
         className={styles.page}
         aria-labelledby="notes-title"
         data-notes-page
@@ -191,7 +194,6 @@ export function NotesScreen({
                 onChange={setFilter}
                 field={field}
                 onDown={() => page.current?.querySelector<HTMLElement>('[data-note-row]')?.focus()}
-                onEscape={onBack}
               >
                 <span className={list.count} role="status">
                   {narrowed ? `${count.toLocaleString()} of ${total.toLocaleString()}` : ''}
@@ -233,12 +235,14 @@ export function NotesScreen({
             <NoteList
               className={styles.list}
               groups={groups}
-              current={kept?.current ?? null}
+              current={kept?.row ?? null}
+              home={scroller}
+              top={kept?.top}
+              opening={opening?.noteId}
               onLeaveUp={toField}
               onOpen={(row) => {
-                void onOpen(row).then((ok) => {
-                  if (ok) left = { filter, current: row.id, scope: bookId };
-                });
+                const now = { scope, filter, row: row.id, top: scroller.current?.scrollTop ?? 0 };
+                openBookFrom({ kind: 'notes', bookId, kept: now }, row.bookId, row.id);
               }}
               onEdit={(row, from) =>
                 void noteEditor.open({ row }, [from.closest('li')!.getBoundingClientRect()])

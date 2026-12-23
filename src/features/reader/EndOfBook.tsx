@@ -2,6 +2,7 @@ import { convertFileSrc } from '@tauri-apps/api/core';
 import type { KeyboardEvent } from 'react';
 import type { ActionId, BookRecord } from '@contract/types';
 import { effectiveKeymap, eventChord } from '../../engine/input/keymap';
+import { useBackLabel } from '../../state/navigation';
 import { useSettings } from '../../state/settingsStore';
 import { Button } from '../../ui/Button';
 import { Dialog } from '../../ui/Dialog';
@@ -42,7 +43,7 @@ export function EndOfBook({ book, title, readMs, onClose, onReadAgain, onLibrary
           </Button>
           <Button onClick={onReadAgain}>Read again</Button>
           <Button variant="primary" onClick={onLibrary}>
-            Back to library
+            {useBackLabel()}
           </Button>
         </div>
       }

@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { ArrowDown, ArrowUp, Check } from 'lucide-react';
-import { DEFAULT_ORDER, nextOrder, orderBooks, type BookColumn } from './booksOrder';
+import { quietFocus } from '../../ui/quietFocus';
+import { OpeningMark } from '../library/OpeningMark';
+import { DEFAULT_ORDER, nextOrder, orderBooks, type BookColumn, type BookOrder } from './booksOrder';
 import { formatDay, formatMinutes, formatPercent, formatSpeed, formatTimeLeft } from './format';
 import type { StatsBookVM } from './StatsPage';
 import styles from './BooksTable.module.css';
@@ -15,17 +17,21 @@ const COLUMNS: { id: BookColumn; label: string; wide?: boolean }[] = [
   { id: 'timeLeft', label: 'Time left', wide: true },
 ];
 
-/** Every book with reading time. Narrow windows show speed and time left under the title. */
-export function BooksTable({
-  books,
-  onOpenBook,
-  locale,
-}: {
+export interface BooksTableProps {
   books: StatsBookVM[];
-  onOpenBook: (bookId: string) => void;
+  onOpenBook: (bookId: string, order: BookOrder) => void;
+  /** The order, and the book that was opened from here: the keyboard begins on it. */
+  kept?: { order: BookOrder; bookId: string };
+  /** The book that takes a while to open. */
+  opening?: string | null;
   locale?: string;
-}) {
-  const [order, setOrder] = useState(DEFAULT_ORDER);
+}
+
+/** Every book with reading time. Narrow windows show speed and time left under the title. */
+export function BooksTable({ books, onOpenBook, kept, opening, locale }: BooksTableProps) {
+  const [order, setOrder] = useState(kept?.order ?? DEFAULT_ORDER);
+  const from = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => quietFocus(from.current), []);
   const rows = useMemo(() => orderBooks(books, order), [books, order]);
   const Arrow = order.dir === 'asc' ? ArrowUp : ArrowDown;
   return (
@@ -61,15 +67,13 @@ export function BooksTable({
           const left = formatTimeLeft(b.finished ? null : (b.timeLeftMs ?? null));
           const more = [speed, left === '—' ? left : `${left} left`].filter((v) => v !== '—');
           return (
-            <tr key={b.bookId} onClick={() => onOpenBook(b.bookId)}>
+            <tr key={b.bookId} onClick={() => onOpenBook(b.bookId, order)}>
               <td>
                 <button
                   type="button"
+                  ref={b.bookId === kept?.bookId ? from : undefined}
                   className={styles.link}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onOpenBook(b.bookId);
-                  }}
+                  aria-busy={b.bookId === opening || undefined}
                 >
                   {b.title}
                 </button>
@@ -84,7 +88,9 @@ export function BooksTable({
               <td>{formatDay(b.lastReadAt, locale)}</td>
               <td>{formatMinutes(b.activeMs)}</td>
               <td>
-                {b.finished ? (
+                {b.bookId === opening ? (
+                  <OpeningMark />
+                ) : b.finished ? (
                   <span className={styles.finished}>
                     <Check size={16} strokeWidth={1.5} aria-hidden="true" />
                     Finished

@@ -55,6 +55,10 @@ input {
 .reader-mount .er-grid::-webkit-scrollbar {
   display: none;
 }
+/* Focus that Folio gave by itself (quietFocus): over the rings the parts draw themselves. */
+:root [data-quiet]:focus-visible {
+  outline: none;
+}
 /* A change of theme is complete at once: no colour fades over from the old one (useThemeTokens). */
 [data-theme-switching] :is(*, ::before, ::after) {
   transition: none !important;

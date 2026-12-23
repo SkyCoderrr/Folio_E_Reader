@@ -44,3 +44,19 @@ it('is not shown with another book', async () => {
   );
   expect(document.querySelector('aside')).toBeNull();
 });
+it('keeps the cursor in the note when the card is pressed beside it', async () => {
+  await noteEditor.open({ row: noteRow('1') });
+  await act(async () => root.render(createElement(NoteCard, { focusHome: () => null })));
+  const press = (el: Element) => {
+    const e = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    el.dispatchEvent(e);
+    return e.defaultPrevented; // else the browser takes the focus away
+  };
+  const field = document.querySelector('textarea')!;
+  field.blur();
+  expect(press(card().querySelector('p')!)).toBe(true);
+  expect(document.activeElement).toBe(field);
+  expect(press(card())).toBe(true);
+  expect(press(field)).toBe(false);
+  expect(press(card().querySelector('button')!)).toBe(false);
+});

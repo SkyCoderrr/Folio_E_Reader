@@ -15,6 +15,7 @@ import { ReaderView } from './ReaderView';
 import { createRenderer } from '../../engine/renderers/createRenderer';
 import MainApp from '../../app/MainApp';
 import { useLibrary } from '../../state/libraryStore';
+import { useNavigation } from '../../state/navigation';
 import { epubSource } from '../../engine/book/epubSource';
 import * as epubMeasurements from '../../engine/book/epubMeasurements';
 import { overlays } from '../../state/overlayStore';
@@ -292,6 +293,7 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   overlays.reset();
+  useNavigation.setState(useNavigation.getInitialState());
   container.remove();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -580,7 +582,7 @@ it('starts in Library, opens through book_open, and returns with Ctrl+W or the r
   });
   await openBook();
   await act(async () =>
-    container.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click(),
+    container.querySelector<HTMLButtonElement>('button[aria-label="Back to library"]')!.click(),
   );
   expect(container.querySelector('h1')?.textContent).toBe('Library');
   expect(mocks.mount.mock.calls.at(-1)?.[3]).toEqual(mocks.current);
@@ -2027,7 +2029,7 @@ it.each(['position_save', 'settings_patch', 'stats_session_save'])(
     await key('KeyW', { ctrlKey: true });
     expect(back).toHaveBeenCalledOnce();
     expect(mocks.toast.error).toHaveBeenCalled();
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Back"]')!.click());
+    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Back to library"]')!.click());
     expect(back).toHaveBeenCalledTimes(2);
     await expect(saveRef.current!()).resolves.toBeUndefined(); // the tray and quitting wait for this
   },

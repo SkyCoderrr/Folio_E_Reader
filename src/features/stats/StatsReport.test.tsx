@@ -126,7 +126,7 @@ it('opens a book once, from the row or its title', () => {
   const onOpenBook = vi.fn();
   act(() => root.render(<StatsReport days={days([5])} books={[book('A')]} onOpenBook={onOpenBook} />));
   act(() => host.querySelector<HTMLElement>('tbody button')!.click());
-  expect(onOpenBook).toHaveBeenCalledExactlyOnceWith('A');
+  expect(onOpenBook).toHaveBeenCalledExactlyOnceWith('A', expect.anything());
   act(() => host.querySelector<HTMLElement>('tbody td:last-child')!.click());
   expect(onOpenBook).toHaveBeenCalledTimes(2);
 });

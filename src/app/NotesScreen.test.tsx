@@ -6,6 +6,8 @@ import type { Annotation, AnnotationPatch } from '@contract/types';
 import { noteEditor } from '../features/notes/noteEditor';
 import { noteStore } from '../features/notes/noteStore';
 import { noteRow } from '../features/notes/testRows';
+import { useLibrary } from '../state/libraryStore';
+import { here, useNavigation, useNavigationKeys } from '../state/navigation';
 import { overlays } from '../state/overlayStore';
 import { NotesScreen } from './NotesScreen';
 
@@ -33,14 +35,17 @@ const rows = [
   noteRow('3', { bookId: B, quote: 'Single man' }),
 ];
 const root = createRoot(document.body.appendChild(document.createElement('div')));
-let props: {
-  bookId: string | null;
-  onBack: ReturnType<typeof vi.fn>;
-  onOpen: ReturnType<typeof vi.fn>;
-};
+/** As MainApp shows it, with the keys every screen has. */
+function Shown() {
+  useNavigationKeys(quit);
+  const { screen } = useNavigation();
+  return screen.kind === 'notes' ? createElement(NotesScreen, screen) : null;
+}
+const quit = () => undefined;
+const open = vi.fn<(bookId: string, noteId?: string | null) => Promise<boolean>>();
 const show = (bookId: string | null = null) => {
-  props = { bookId, onBack: vi.fn(), onOpen: vi.fn(async () => true) };
-  return act(async () => root.render(createElement(NotesScreen, props as never)));
+  useNavigation.setState({ screen: { kind: 'notes', bookId } });
+  return act(async () => root.render(createElement(Shown)));
 };
 const quotes = () =>
   [...document.querySelectorAll<HTMLElement>('[data-note-row]')].map((r) => r.dataset.noteRow);
@@ -51,10 +56,12 @@ const named = (name: string) =>
   )!;
 const key = (el: Element, k: string, init: KeyboardEventInit = {}) =>
   act(
-    async () =>
-      void el.dispatchEvent(
-        new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init }),
-      ),
+    async () => {
+      for (const type of ['keydown', 'keyup'])
+        el.dispatchEvent(
+          new KeyboardEvent(type, { key: k, code: k, bubbles: true, cancelable: true, ...init }),
+        );
+    },
   );
 const type = (el: HTMLInputElement | HTMLTextAreaElement, value: string) =>
   act(async () => {
@@ -66,6 +73,9 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
   noteEditor.discard();
+  overlays.reset();
+  open.mockResolvedValue(true);
+  useLibrary.setState({ open });
   ipc.annotationsList.mockResolvedValue({
     annotations: rows,
     books: [
@@ -89,7 +99,7 @@ it('shows the highlights of all books under their titles, and opens a book at on
   ]);
   expect(quotes()).toEqual(['1', '2', '3']);
   await act(async () => row('3').click());
-  expect(props.onOpen).toHaveBeenCalledWith(rows[2]);
+  expect(open).toHaveBeenCalledWith(B, '3');
 });
 it('shows one book, and the others when asked', async () => {
   await show(B);
@@ -109,17 +119,66 @@ it('narrows by text and by colour, and says when nothing is left', async () => {
   expect(quotes()).toEqual(['1', '2', '3']);
   expect(document.activeElement).toBe(field);
 });
-it('is there as it was after a book was opened from it, and new after Back', async () => {
+it('is there as it was after a book was opened from it, with the keyboard on the row', async () => {
   await show();
   await type(document.querySelector<HTMLInputElement>('[role=searchbox]')!, 'rabbit');
   await act(async () => row('1').click());
-  await act(async () => root.render(null));
-  await show();
+  await act(async () => root.render(null)); // the book
+  await act(async () => root.render(createElement(Shown)));
   expect(quotes()).toEqual(['1']);
   expect(row('1').getAttribute('aria-current')).toBe('true');
+  expect(document.activeElement).toBe(row('1'));
   await act(async () => root.render(null));
-  await show();
+  await show(); // from the library
   expect(quotes()).toEqual(['1', '2', '3']);
+});
+it('has the keyboard on the list, and Ctrl+F leads to the search field', async () => {
+  await show();
+  const list = row('1').closest('section')!.parentElement!;
+  expect(document.activeElement).toBe(list);
+  await key(list, 'ArrowDown');
+  expect(document.activeElement).toBe(row('1'));
+  await key(row('1'), 'f', { code: 'KeyF', ctrlKey: true });
+  expect(document.activeElement).toBe(document.querySelector('[role=searchbox]'));
+});
+it('Escape takes the card, the search and the screen, one per press, wherever the focus is', async () => {
+  await show();
+  const field = document.querySelector<HTMLInputElement>('[role=searchbox]')!;
+  await type(field, 'rabbit');
+  await key(row('1'), 'F2');
+  await type(document.querySelector('textarea')!, 'typed');
+  field.focus();
+  await key(field, 'Escape');
+  expect(document.body.textContent).toContain('changes that are not saved');
+  expect(document.activeElement).toBe(document.querySelector('textarea'));
+  await act(async () => named('Discard').click());
+  await key(row('1'), 'Escape');
+  expect(field.value).toBe('');
+  expect(here()).toBe('notes');
+  await key(row('1'), 'Escape');
+  expect(here()).toBe('library');
+});
+it('Back asks about a note that is not saved, by every way', async () => {
+  await show();
+  await key(row('1'), 'F2');
+  await type(document.querySelector('textarea')!, 'typed');
+  row('2').focus();
+  const asks = () => {
+    expect(here()).toBe('notes');
+    expect(document.body.textContent).toContain('changes that are not saved');
+    expect(document.activeElement).toBe(document.querySelector('textarea'));
+    noteEditor.edit({}); // goes on writing
+    row('2').focus();
+  };
+  await key(row('2'), 'w', { code: 'KeyW', ctrlKey: true });
+  asks();
+  await key(row('2'), 'ArrowLeft', { altKey: true });
+  asks();
+  await act(async () => named('Back to library').click());
+  asks();
+  await act(async () => void window.dispatchEvent(new MouseEvent('mouseup', { button: 3, cancelable: true })));
+  asks();
+  await act(async () => named('Discard')?.click());
 });
 it('goes through the rows, removes and edits with the keyboard', async () => {
   await show();
@@ -143,7 +202,7 @@ it('goes through the rows, removes and edits with the keyboard', async () => {
   await type(note, 'too late');
   await key(note, 'Escape');
   expect(document.body.textContent).toContain('changes that are not saved');
-  expect(props.onBack).not.toHaveBeenCalled();
+  expect(here()).toBe('notes');
   await key(note, 'Enter', { ctrlKey: true });
   await act(() => noteStore.settled());
   expect(document.querySelector('textarea')).toBeNull();
@@ -166,8 +225,8 @@ it('has a way on when the list cannot be read, and words for an empty one', asyn
   await act(async () => named('Try again').click());
   expect(document.body.textContent).toContain('No highlights yet');
   expect(document.activeElement).toBe(document.querySelector('[data-notes-page]'));
-  await act(async () => void overlays.dismissTop()); // Escape
-  expect(props.onBack).toHaveBeenCalledOnce();
+  await key(document.activeElement!, 'Escape');
+  expect(here()).toBe('library');
 });
 it('draws only the first rows of a long list, and more when it is scrolled', async () => {
   ipc.annotationsList.mockResolvedValue({

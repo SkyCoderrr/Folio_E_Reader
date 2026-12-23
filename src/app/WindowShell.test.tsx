@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act, useState } from 'react';
-import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AppInfo, BookRecord } from '@contract/types';
@@ -31,10 +30,7 @@ import { WindowShell } from './WindowShell';
 const state = () => ({
   maximized: false, minimized: false, fullscreen: ipc.fullscreen, focused: true, visible: true, scaleFactor: 1,
 });
-/**
- * Clears itself on Escape, like the library's search field. A browser renders that before the key
- * reaches the window; act() would hold it back, hence flushSync.
- */
+/** Clears itself on Escape and takes the key for it, as every field that uses Escape does. */
 function Search() {
   const [query, setQuery] = useState('');
   return (
@@ -43,7 +39,9 @@ function Search() {
       value={query}
       onChange={(e) => setQuery(e.target.value)}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') flushSync(() => setQuery(''));
+        if (e.key !== 'Escape' || !query) return;
+        e.preventDefault();
+        setQuery('');
       }}
     />
   );

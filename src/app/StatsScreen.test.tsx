@@ -5,7 +5,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { StatsScreen } from './StatsScreen';
 import { invoke } from '../ipc/commands';
 import { statsRange } from './statsModel';
-import { overlays } from '../state/overlayStore';
+import { DEFAULT_ORDER } from '../features/stats/booksOrder';
+import { here, useNavigation } from '../state/navigation';
 import { useSettings } from '../state/settingsStore';
 vi.mock('../ipc/commands', async (original) => ({
   ...(await original<typeof import('../ipc/commands')>()),
@@ -47,22 +48,32 @@ it('queries all reading and opens the book from the mapped table', async () => {
           totals: { activeMs: 60000, chars: 200 },
         } as never),
   );
-  const onBack = vi.fn(),
-    onOpenBook = vi.fn();
-  await act(async () => root.render(createElement(StatsScreen, { onBack, onOpenBook })));
+  useNavigation.setState({ screen: { kind: 'stats' } });
+  await act(async () => root.render(createElement(StatsScreen)));
   expect(invoke).toHaveBeenCalledWith('stats_query', statsRange());
   expect(host.querySelectorAll('[data-slot="bar"]')).toHaveLength(30);
   const alice = [...host.querySelectorAll('button')].find((b) => b.textContent === 'Alice')!;
   await act(async () => alice.click());
-  expect(onOpenBook).toHaveBeenCalledWith('alice');
+  expect(invoke).toHaveBeenCalledWith('book_open', { bookId: 'alice' });
+  // Back brings it as it was, with the keyboard on the book.
+  const { screen } = useNavigation.getState();
+  expect(screen).toMatchObject({ kind: 'stats', kept: { bookId: 'alice', order: DEFAULT_ORDER } });
+  document.body.append(host);
+  await act(async () => root.render(null));
+  await act(async () => root.render(createElement(StatsScreen, { kept: { bookId: 'alice', order: { column: 'title', dir: 'asc' }, top: 0 } })));
+  expect(document.activeElement?.textContent).toBe('Alice');
+  expect(host.querySelector('th[aria-sort]')?.textContent).toBe('Title');
+  host.remove();
   await act(async () =>
     (host.querySelector('[aria-label="Back to library"]') as HTMLElement).click(),
   );
-  expect(onBack).toHaveBeenCalledOnce();
+  expect(here()).toBe('library');
 });
 const none = { days: [], books: [], totals: { activeMs: 0, chars: 0 } };
-const render = (onBack = vi.fn()) =>
-  act(async () => root.render(createElement(StatsScreen, { onBack, onOpenBook: vi.fn() })));
+const render = () => {
+  useNavigation.setState({ screen: { kind: 'stats' } });
+  return act(async () => root.render(createElement(StatsScreen)));
+};
 const button = (name: string) =>
   [...host.querySelectorAll('button')].find((b) => b.textContent === name);
 
@@ -73,8 +84,7 @@ it('keeps the title bar while loading and on failure, and can try again', async 
       ? new Promise<never>((_, reject) => (fail = reject))
       : (Promise.resolve([]) as Promise<never>),
   );
-  const onBack = vi.fn();
-  await render(onBack);
+  await render();
   expect(host.querySelector('h1')?.textContent).toBe('Reading stats');
   expect(host.querySelector('[role="status"]')?.textContent).toBe('Loading reading stats…');
   await act(async () => fail(new Error('private detail')));
@@ -88,20 +98,14 @@ it('keeps the title bar while loading and on failure, and can try again', async 
   await act(async () =>
     (host.querySelector('[aria-label="Back to library"]') as HTMLElement).click(),
   );
-  expect(onBack).toHaveBeenCalledOnce();
+  expect(here()).toBe('library');
 });
 
-it('takes focus and closes on Escape like the Settings screen', async () => {
+it('takes focus', async () => {
   document.body.append(host);
   vi.mocked(invoke).mockImplementation(async (cmd: string) => (cmd === 'stats_query' ? none : []) as never);
-  const onBack = vi.fn();
-  await render(onBack);
+  await render();
   expect(document.activeElement?.tagName).toBe('MAIN');
-  expect(overlays.top()).toMatchObject({ id: 'app.stats', kind: 'screen' });
-  overlays.dismissTop();
-  expect(onBack).toHaveBeenCalledOnce();
-  await act(async () => root.render(null));
-  expect(overlays.any()).toBe(false);
   host.remove();
 });
 

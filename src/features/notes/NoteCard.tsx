@@ -145,6 +145,12 @@ function Card({ draft, focusHome, lines, layout }: CardProps & { draft: NoteDraf
       data-note-color={color}
       aria-label={isNew ? 'New note' : 'Note'}
       onKeyDown={onKeyDown}
+      // The card is where the reader writes: a press beside the field stays in it.
+      onMouseDown={(e) => {
+        if ((e.target as Element).closest('button, textarea')) return;
+        e.preventDefault();
+        field.current?.focus({ preventScroll: true });
+      }}
     >
       <p className={styles.cardQuote} dir="auto" title={COLOR_NAMES[color]}>
         {quote}

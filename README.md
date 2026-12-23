@@ -41,9 +41,11 @@ A lean, keyboard-first e-book reader for Windows, built for long reading session
 | M / D | Switch scroll and paged / one and two pages |
 | S | Start or stop auto-scroll |
 | Ctrl++ / Ctrl+- / Ctrl+0 | Larger / smaller / default text |
-| Ctrl+W | Back to the library |
+| Ctrl+W | Leave the book, back to where it was opened: the library, Highlights and notes, or Reading stats |
+| Ctrl+W, Alt+←, mouse Back button | One step back in Highlights and notes, Reading stats and Settings |
 | F11 | Fullscreen |
-| Esc | Close panel or exit fullscreen |
+| Ctrl+, | Open or close Settings |
+| Esc | One step per press: close what is on top, clear the selection or the search, leave the screen, exit fullscreen |
 | Ctrl+Alt+B | Boss key (hide/show) |
 
 Most shortcuts can be changed in Settings, under Keyboard.

@@ -19,7 +19,8 @@
   font: var(--fw-regular) var(--fs-body) / var(--lh-body) var(--font-ui);
 }
 /* Focused by the screen itself, never by Tab. */
-.page:focus-visible {
+.page:focus-visible,
+.list:focus-visible {
   outline: none;
 }
 /* One column that stays readable on a very wide window; the scroll bar is at the window's edge. */

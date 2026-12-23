@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { invoke, isAppError } from '../ipc/commands';
 import { listen } from '../ipc/events';
 import { useSettings } from './settingsStore';
+import { visitNote } from '../features/notes/noteVisit';
 import { bookNames, importSummary, mergeReports, type ImportReport } from './importSummary';
 import { undoToast } from '../ui/undoToast';
 import {
@@ -30,8 +31,8 @@ export interface LibraryState extends Preferences {
   loadError: unknown;
   opened: BookRecord | null;
   openedData: BookOpenResult | null;
-  /** The book `open` is waiting for. */
-  opening: string | null;
+  /** The book `open` is waiting for, and the highlight it is opened at. */
+  opening: Opening | null;
   /** A book that did not open, and why; `libraryOffline` as it was at that moment. */
   openProblem: { book: BookRecord; error: unknown; libraryOffline: boolean } | null;
   /** `libraryOffline` changes while Folio runs (a drive comes and goes): read with every list. */
@@ -40,15 +41,16 @@ export interface LibraryState extends Preferences {
   /** Files that could not be added, until the user has seen them. */
   importReport: ImportReport | null;
   selection: string[];
-  /** Books an import brought, until the library has scrolled to them. */
-  reveal: { ids: string[] } | null;
+  /** Books an import brought, or the one just read, until the library has scrolled to them. */
+  reveal: Reveal | null;
   query: string;
   formatFilter: FormatFilter;
   /** Session-only order, over the persisted `sort`. */
   columnSort: ColumnSort | null;
   /** Where the list was when the library was left. */
   scrollTop: number;
-  connect(): Promise<() => void>;
+  /** `toLibrary`: brings the library to the front; false when another screen has to be answered first. */
+  connect(toLibrary?: () => boolean): Promise<() => void>;
   refresh(): Promise<void>;
   loadInfo(): Promise<AppInfo>;
   /** `onBook`: called with the first book of the job, new or known, as soon as it is in the library. */
@@ -58,8 +60,13 @@ export interface LibraryState extends Preferences {
   takeOpenFiles(onBook: (book: BookRecord) => void): Promise<void>;
   remove(ids: string[]): Promise<void>;
   setFinished(ids: string[], finished: boolean): Promise<void>;
-  /** false when the book did not open (see openProblem) or another one was opened meanwhile. */
-  open(id: string): Promise<boolean>;
+  /**
+   * One at a time: asked for again while it is opened, it is the same opening. false when the book
+   * did not open (see openProblem), or when it was not wanted any more (cancelOpen, another book).
+   */
+  open(bookId: string, noteId?: string | null): Promise<boolean>;
+  /** The book that is being opened stays closed; false when there is none. */
+  cancelOpen(): boolean;
   close(): void;
   setView(view: Preferences['view']): void;
   setSort(sort: LibrarySort, sortDir: Preferences['sortDir']): void;
@@ -68,6 +75,16 @@ export interface LibraryState extends Preferences {
   setFormatFilter(formatFilter: FormatFilter): void;
   setQuery(query: string): void;
   setSelection(selection: string[]): void;
+}
+
+export interface Reveal {
+  ids: string[];
+  /** The reader asked to see them: they get the keyboard, wherever it is. */
+  asked?: boolean;
+}
+export interface Opening {
+  bookId: string;
+  noteId: string | null;
 }
 
 interface Job {
@@ -83,12 +100,16 @@ interface Job {
 
 /** An import can report thousands of files; the list redraws at most this often. */
 const FLUSH_MS = 200;
+/** The message that offers the way to books a filter hides. */
+const SHOW_TOAST = 'library-show';
 
 export function createLibraryStore(settings = useSettings) {
   let revision = 0;
   let request = 0;
   let infoRequest = 0;
-  let opening = 0;
+  /** What the opening in `opening` comes to. */
+  let outcome = Promise.resolve(false);
+  let toLibrary = () => true;
   const jobs = new Map<string, Job>();
   let arrived: BookRecord[] = [];
   let stale = false; // progress or books changed since the last flush
@@ -154,7 +175,7 @@ export function createLibraryStore(settings = useSettings) {
       const arrivals = j.added.length ? j.added : [...j.restored, ...j.known];
       const single = arrivals.length === 1 ? arrivals[0]!.title : undefined;
       const problems = report.failed.length + report.unsupported.length > 0;
-      const reading = get().opened !== null;
+      const reading = get().opened !== null || get().opening !== null;
       const ids = arrivals.map((b) => b.id);
       if (!reading && ids.length && get().selection === j.selection)
         set({ selection: ids, reveal: { ids } });
@@ -178,11 +199,13 @@ export function createLibraryStore(settings = useSettings) {
           importSummary(report, single),
           hidden
             ? {
+                id: SHOW_TOAST,
                 action: {
                   label: 'Show',
-                  onClick: () => {
+                  onClick: (e) => {
+                    if (!toLibrary()) return e.preventDefault(); // the message stays
                     preferences({ filter: 'all' });
-                    set({ query: '', formatFilter: 'all', selection: ids, reveal: { ids } });
+                    set({ query: '', formatFilter: 'all', selection: ids, reveal: { ids, asked: true } });
                   },
                 },
               }
@@ -193,6 +216,45 @@ export function createLibraryStore(settings = useSettings) {
     const preferences = (partial: Partial<Preferences>) => {
       settings.getState().setLibrary(partial);
       set(partial);
+    };
+    /** `opening` in the state is this very object for as long as the reader waits for it. */
+    const load = async (opening: Opening): Promise<boolean> => {
+      const { bookId, noteId } = opening;
+      const book = get().books.find((b) => b.id === bookId);
+      const wanted = () => get().opening === opening;
+      try {
+        const result = await invoke('book_open', { bookId });
+        if (!wanted()) return false;
+        upsert(result.book);
+        if (noteId) visitNote(bookId, noteId);
+        toast.dismiss(SHOW_TOAST); // it would lead out of the book
+        set({
+          opened: result.book,
+          openedData: result,
+          opening: null,
+          openProblem: null,
+          selection: [bookId],
+        });
+        return true;
+      } catch (error) {
+        // A missing file is lost, or its drive is not connected just now: never offer to remove a
+        // book before that is known.
+        const info =
+          wanted() && isAppError(error) && error.code === 'BOOK_FILE_MISSING'
+            ? await get()
+                .loadInfo()
+                .catch(() => get().info)
+            : get().info;
+        if (!wanted()) return false;
+        const libraryOffline = info?.libraryOffline ?? false;
+        set({ opening: null, ...(book ? { openProblem: { book, error, libraryOffline } } : {}) });
+        if (!book) toast.error(errorMessage(error));
+        // The file may have gone since the list was read: show that on the book too.
+        void get()
+          .refresh()
+          .catch(() => undefined);
+        return false;
+      }
     };
     return {
       ...settings.getState().settings.library,
@@ -212,7 +274,8 @@ export function createLibraryStore(settings = useSettings) {
       formatFilter: 'all',
       columnSort: null,
       scrollTop: 0,
-      connect: async () => {
+      connect: async (bringToFront) => {
+        if (bringToFront) toLibrary = bringToFront;
         const sync = () => {
           const { view, sort, sortDir, filter } = settings.getState().settings.library;
           // An order chosen in Settings replaces the one of this session, as one chosen here does.
@@ -396,45 +459,28 @@ export function createLibraryStore(settings = useSettings) {
               .catch((e: unknown) => toast.error(errorMessage(e))),
         });
       },
-      open: async (id) => {
-        const attempt = ++opening;
-        const book = get().books.find((b) => b.id === id);
-        set({ opening: id });
-        try {
-          const result = await invoke('book_open', { bookId: id });
-          if (attempt !== opening) return false;
-          upsert(result.book);
-          set({
-            opened: result.book,
-            openedData: result,
-            opening: null,
-            openProblem: null,
-            selection: [id],
-          });
-          return true;
-        } catch (error) {
-          // A missing file is lost, or its drive is not connected just now: never offer to remove a
-          // book before that is known.
-          const info =
-            attempt === opening && isAppError(error) && error.code === 'BOOK_FILE_MISSING'
-              ? await get()
-                  .loadInfo()
-                  .catch(() => get().info)
-              : get().info;
-          if (attempt !== opening) return false;
-          const libraryOffline = info?.libraryOffline ?? false;
-          set({ opening: null, ...(book ? { openProblem: { book, error, libraryOffline } } : {}) });
-          if (!book) toast.error(errorMessage(error));
-          // The file may have gone since the list was read: show that on the book too.
-          void get()
-            .refresh()
-            .catch(() => undefined);
-          return false;
-        }
+      open: (bookId, noteId = null) => {
+        const now = get().opening;
+        if (now?.bookId === bookId && now.noteId === noteId) return outcome;
+        const opening: Opening = { bookId, noteId };
+        set({ opening });
+        outcome = load(opening);
+        return outcome;
+      },
+      cancelOpen: () => {
+        if (!get().opening) return false;
+        set({ opening: null });
+        return true;
       },
       close: () => {
-        opening++;
-        set({ opened: null, openedData: null, opening: null });
+        const { opened, reveal } = get();
+        set({
+          opened: null,
+          openedData: null,
+          opening: null,
+          // Reading it may have moved it in the list.
+          reveal: opened ? { ids: [opened.id] } : reveal,
+        });
       },
       setView: (view) => preferences({ view }),
       setSort: (sort, sortDir) => {

@@ -25,6 +25,8 @@ export const ListPlaces = createContext<Map<string, ListPlace> | null>(null);
 
 interface ListPlaceOptions {
   name: string;
+  /** How far down it begins when nothing is remembered of it. */
+  top?: number;
   of?: string;
   rows?: number;
   current?: string | null;
@@ -35,6 +37,7 @@ interface ListPlaceOptions {
 /** Brings a list back to where it was scrolled to, and its marked row into view when it changes. */
 export function useListPlace<E extends HTMLElement = HTMLDivElement>({
   name,
+  top = 0,
   of = '',
   rows = 0,
   current = null,
@@ -42,16 +45,16 @@ export function useListPlace<E extends HTMLElement = HTMLDivElement>({
 }: ListPlaceOptions): RefObject<E | null> {
   const list = useRef<E>(null);
   const places = useContext(ListPlaces);
-  const latest = useRef({ rows, current, currentRow });
+  const latest = useRef({ rows, current, currentRow, top });
   useLayoutEffect(() => {
-    latest.current = { rows, current, currentRow };
+    latest.current = { rows, current, currentRow, top };
   });
   const shown = useRef<string | null>(null);
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
     const left = places?.get(name);
-    el.scrollTop = left?.of === of ? left.top : 0;
+    el.scrollTop = left?.of === of ? left.top : latest.current.top;
     shown.current = left?.of === of ? left.current : null;
     return () => {
       const { rows, current } = latest.current;

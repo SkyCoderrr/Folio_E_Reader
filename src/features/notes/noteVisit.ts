@@ -1,8 +1,7 @@
-/** A highlight that a book is about to be opened for (the Notes screen); the reader goes there. */
+/** The highlight that the book just opened was opened at; the reader goes there. */
 let visit: { bookId: string; id: string } | null = null;
 
 export const visitNote = (bookId: string, id: string): void => void (visit = { bookId, id });
-export const cancelNoteVisit = (): void => void (visit = null);
 /** Once: opened again by itself, the book opens where it was left. */
 export function takeNoteVisit(bookId: string): string | null {
   const id = visit?.bookId === bookId ? visit.id : null;

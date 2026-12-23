@@ -1,6 +1,6 @@
 /**
  * Focus given by the app, not asked for: the keyboard starts here, but the ring waits for the first
- * key, so nothing looks pressed when a screen opens. See `[data-quiet]` in LibraryView.module.css.
+ * key, so nothing looks pressed when a screen opens. See `[data-quiet]` in style.css.
  */
 export function quietFocus(el: HTMLElement | null | undefined): void {
   if (!el) return;

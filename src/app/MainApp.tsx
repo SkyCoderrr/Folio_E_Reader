@@ -12,15 +12,24 @@ import { listenForBookDrops } from './dragDrop';
 import { QuitContext } from './quitContext';
 import { LibraryDialogs, LibraryScreen } from './LibraryScreen';
 import { NotesScreen } from './NotesScreen';
-import { cancelNoteVisit, visitNote } from '../features/notes/noteVisit';
 import { useQuit } from './useQuit';
 import { StartupScreen } from './StartupScreen';
 import { StatsScreen } from './StatsScreen';
 import { SettingsScreen } from './SettingsScreen';
-import { installKeyRouter } from '../engine/input/keyRouter';
 import { watchKeyboardLayout } from '../engine/input/keyboardLayout';
 import { pauseReading } from '../engine/input/pauseBus';
-import { overlays, useOverlay } from '../state/overlayStore';
+import {
+  back,
+  closeBook,
+  here,
+  leaveScreens,
+  openBook,
+  openSettings,
+  toLibrary,
+  useNavigation,
+  useNavigationKeys,
+} from '../state/navigation';
+import { useOverlay } from '../state/overlayStore';
 import { useSettingsNotice } from '../state/settingsNotice';
 import { bossKeyFailureCopy, errorCopy } from '../ipc/errorCopy';
 const report = (e: unknown) => {
@@ -30,32 +39,11 @@ const report = (e: unknown) => {
 export default function MainApp() {
   const [, layoutChanged] = useState(0);
   useEffect(() => watchKeyboardLayout(() => layoutChanged((v) => v + 1)), []);
-  const [statsOpen, setStatsOpen] = useState(false);
-  /** The Notes screen: of one book, or of all (null). */
-  const [notesOf, setNotesOf] = useState<{ bookId: string | null } | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  // #13: Settings is a full-window overlay; Escape closes it through the app router below.
-  useOverlay('app.settings', 'screen', settingsOpen, () => setSettingsOpen(false));
+  const { screen, settings: settingsOpen } = useNavigation();
+  useOverlay('app.settings', 'screen', settingsOpen, back); // #13: it covers what is below
   useSettingsNotice(!settingsOpen);
   const [bossStatus, setBossStatus] = useState<BossKeyStatus | null>(null);
   const info = useLibrary((s) => s.info);
-  const settingsFrom = useRef<Element | null>(null);
-  const openSettings = useCallback(() => {
-    pauseReading();
-    if (!document.querySelector('[data-settings-screen]')) settingsFrom.current = document.activeElement;
-    setSettingsOpen(true);
-  }, []);
-  // The screen below is inert while Settings covers it, so focus goes back only after that.
-  useEffect(() => {
-    const from = settingsFrom.current as HTMLElement | null;
-    if (settingsOpen || !from) return;
-    settingsFrom.current = null;
-    if (document.activeElement !== document.body) return;
-    const home = from.isConnected && from !== document.body ? from : null;
-    (home ?? document.querySelector<HTMLElement>('[data-reading-surface], [role="listbox"]'))?.focus({
-      preventScroll: true,
-    });
-  }, [settingsOpen]);
   const [loaded, setLoaded] = useState(false);
   const opened = useLibrary((s) => s.opened);
   const openedData = useLibrary((s) => s.openedData);
@@ -63,19 +51,14 @@ export default function MainApp() {
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
   const saveRef = useRef<(() => Promise<void>) | null>(null);
-  const back = useCallback(() => useLibrary.getState().close(), []);
   const { quit, saveAll } = useQuit(saveRef, report);
+  useNavigationKeys(quit);
   /** A book asked for from outside (Explorer): the screen in front of it goes, an open book is saved. */
   const openFromOutside = useCallback((book: BookRecord) => {
     void (async () => {
-      const library = useLibrary.getState();
-      if (library.opened?.id !== book.id) {
-        await saveRef.current?.();
-        await library.open(book.id);
-      }
-      setSettingsOpen(false);
-      setStatsOpen(false);
-      setNotesOf(null);
+      if (useLibrary.getState().opened?.id === book.id) return void (here() === 'settings' && back());
+      await saveRef.current?.();
+      if (await openBook(book.id)) leaveScreens();
     })().catch(report);
   }, []);
   useEffect(() => {
@@ -94,10 +77,8 @@ export default function MainApp() {
           pauseReading();
           void Promise.resolve(saveRef.current?.())
             .then(() => {
-              setSettingsOpen(false);
-              setStatsOpen(false);
-              setNotesOf(null);
-              back();
+              leaveScreens();
+              closeBook();
             })
             .catch(report);
         }),
@@ -123,7 +104,7 @@ export default function MainApp() {
         }),
       );
       if (disposed) return;
-      keep(await useLibrary.getState().connect());
+      keep(await useLibrary.getState().connect(toLibrary));
       if (disposed) return;
       keep(
         await listenForBookDrops(setDragging, (paths) => {
@@ -148,30 +129,7 @@ export default function MainApp() {
       disposed = true;
       stops.forEach((stop) => stop());
     };
-  }, [quit, saveAll, back, openSettings, openFromOutside, attempt]);
-  useEffect(
-    () =>
-      installKeyRouter(window, {
-        // Escape ('dismiss', panel scope) closes Settings when it is the top overlay.
-        scopes: () => (overlays.top()?.kind === 'screen' ? ['app', 'panel'] : ['app']),
-        bindings: () => useSettings.getState().settings.keybindings,
-        handle: (action, phase) => {
-          if (phase === 'up') return true;
-          if (action === 'dismiss') return overlays.dismissTop();
-          if (action === 'settings.open') {
-            if (overlays.top()?.kind === 'modal') return true; // never under an open dialog or menu
-            openSettings();
-            return true;
-          }
-          if (action === 'app.quit') {
-            quit();
-            return true;
-          }
-          return false;
-        },
-      }),
-    [openSettings, quit],
-  );
+  }, [quit, saveAll, openFromOutside, attempt]);
   if (!loaded)
     return (
       <>
@@ -190,41 +148,23 @@ export default function MainApp() {
     <QuitContext.Provider value={quit}>
       <Toaster />
       <div inert={settingsOpen || undefined}>
-        {statsOpen ? (
-          <StatsScreen
-            onBack={() => setStatsOpen(false)}
-            onOpenBook={(id) => {
-              void useLibrary.getState().open(id).then((ok) => ok && setStatsOpen(false));
-            }}
-          />
-        ) : notesOf ? (
-          <NotesScreen
-            bookId={notesOf.bookId}
-            onBack={() => setNotesOf(null)}
-            onOpen={async ({ bookId, id }) => {
-              visitNote(bookId, id);
-              const ok = await useLibrary.getState().open(bookId);
-              if (ok) setNotesOf(null);
-              else cancelNoteVisit();
-              return ok;
-            }}
-          />
-        ) : opened ? (
+        {opened ? (
           <ReaderView
             key={opened.id}
             book={opened}
             openedData={openedData ?? undefined}
-            onBack={back}
+            onBack={closeBook}
             onQuit={quit}
             onSettings={openSettings}
             suspended={settingsOpen}
             saveRef={saveRef}
           />
+        ) : screen.kind === 'stats' ? (
+          <StatsScreen kept={screen.kept} />
+        ) : screen.kind === 'notes' ? (
+          <NotesScreen bookId={screen.bookId} kept={screen.kept} />
         ) : (
-          <LibraryScreen onStats={() => setStatsOpen(true)}
-            onNotes={(bookId) => setNotesOf({ bookId })}
-            onSettings={openSettings}
-          />
+          <LibraryScreen />
         )}
       </div>
       {settingsOpen && (
@@ -239,7 +179,7 @@ export default function MainApp() {
           }}
         >
           <SettingsScreen
-            onBack={() => setSettingsOpen(false)}
+            onBack={back}
             bossStatus={bossStatus}
             onBossStatus={setBossStatus}
             info={info}

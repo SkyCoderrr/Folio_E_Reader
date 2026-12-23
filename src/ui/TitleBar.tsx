@@ -84,6 +84,7 @@ export function TitleBar({
     const again = pressed.current;
     pressed.current = !(e.target as Element).closest(NO_DRAG_SELECTOR);
     if (!pressed.current) return;
+    e.preventDefault(); // it moves the window: the focus stays where it is
     const action = dragAction(e, again);
     if (action === 'toggle-maximize') void invoke('window_toggle_maximize', {}).catch(warn);
     else if (action === 'drag') void invoke('window_start_drag', {}).catch(warn);
