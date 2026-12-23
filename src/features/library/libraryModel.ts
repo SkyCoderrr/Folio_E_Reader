@@ -51,6 +51,11 @@ export function isFinished(b: BookRecord): boolean {
   return b.finishedAt !== null;
 }
 
+/** Opened and not finished, or finished and being read again (the backend's rule as well). */
+export function isReading(b: BookRecord): boolean {
+  return isFinished(b) ? b.readingAgain : !isNew(b);
+}
+
 /** Never opened (contract, library_list): shows "New". */
 export function isNew(b: BookRecord): boolean {
   return b.lastOpenedAt === null && !isFinished(b);
@@ -130,7 +135,7 @@ export function searchBooks(books: BookRecord[], query: string): BookRecord[] {
   return books.filter((b) => words.every((w) => haystack(b).includes(w)));
 }
 
-/** Unread, reading and finished as the contract defines them (library_list). */
+/** Unread, reading and finished as the contract defines them (library_list): a book read again is both of the last two. */
 export function filterBooks(
   books: BookRecord[],
   filter: ProgressFilter,
@@ -147,15 +152,15 @@ export function filterBooks(
       case 'unread':
         return isNew(b);
       case 'reading':
-        return !isNew(b) && !isFinished(b);
+        return isReading(b);
     }
   });
 }
 
-/** Unfinished books that can be read on, the most recent first. */
+/** The books being read that can be opened, the most recent first. */
 export function continueReading(books: BookRecord[], max: number): BookRecord[] {
   return books
-    .filter((b) => b.lastOpenedAt !== null && !isFinished(b) && !b.fileMissing)
+    .filter((b) => b.lastOpenedAt !== null && isReading(b) && !b.fileMissing)
     .sort((a, b) => b.lastOpenedAt! - a.lastOpenedAt!)
     .slice(0, max);
 }
@@ -205,7 +210,7 @@ export function progressPercent(b: BookRecord): number {
 /** What the progress cell says, for the accessible name. */
 export function statusText(b: BookRecord): string {
   if (b.fileMissing) return 'file missing';
-  if (isFinished(b)) return 'finished';
+  if (isFinished(b)) return b.readingAgain ? `finished, ${progressPercent(b)}% read again` : 'finished';
   return isNew(b) ? 'new' : `${progressPercent(b)}% read`;
 }
 

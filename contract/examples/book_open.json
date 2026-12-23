@@ -18,7 +18,8 @@
       "progress": 0.1834,
       "addedAt": 1794211200000,
       "lastOpenedAt": 1794240000000,
-      "finishedAt": null
+      "finishedAt": null,
+      "readingAgain": false
     },
     "locator": {
       "sectionIndex": 5,

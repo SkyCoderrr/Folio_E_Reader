@@ -280,44 +280,69 @@ fn crud_open_and_position_round_trip_survive_reopen() {
     assert_eq!(db.list().unwrap().len(), 1);
 }
 #[test]
-fn finished_follows_reading_and_the_manual_mark() {
+fn only_reading_on_to_the_end_finishes_a_book_and_no_place_takes_that_back() {
     let (_temp, db) = database();
     book(&db);
-    let save = |progress: f64, moved: bool| {
-        db.position_save(ID, locator(progress), moved).unwrap();
+    let save = |progress: f64, read: bool| {
+        db.position_save(ID, locator(progress), read).unwrap();
         db.get(ID).unwrap().finished_at
     };
     assert_eq!(db.open_book(ID).unwrap().book.finished_at, None);
-    assert_eq!(save(0.0, false), None);
-    // Reaching the end finishes the book; resting there or stepping back a little keeps the time.
+    // Taken to the end, and back by themselves.
+    assert_eq!(save(1.0, false), None);
+    assert_eq!(save(0.9, false), None);
+    assert_eq!(save(0.94, true), None);
     let finished = save(0.996, true);
     assert!(finished.is_some());
     std::thread::sleep(std::time::Duration::from_millis(5));
-    assert_eq!(save(1.0, true), finished);
-    assert_eq!(save(0.96, true), finished);
-    assert_eq!(save(0.999, true), finished);
-    // Reading again clears it, and reaching the end again sets it again.
-    assert_eq!(save(0.1, true), None);
-    assert!(save(1.0, true) > finished);
-    // Marked as not finished: reopening at the end does not bring it back.
+    for (progress, read) in [(1.0, true), (0.96, true), (0.1, false), (0.1, true)] {
+        assert_eq!(save(progress, read), finished, "{progress} {read}");
+    }
+    let stats = db.stats_query("2026-11-10", "2026-11-10").unwrap();
+    assert!(stats.books[0].finished);
+    assert_eq!(save(1.0, true), finished, "the first time stays");
+    // Marked as not finished: opening it at the end does not bring the mark back, reading there does.
     let unmarked = db.set_finished(ID, false, None).unwrap();
     assert_eq!((unmarked.finished_at, unmarked.progress), (None, 1.0));
     assert_eq!(db.open_book(ID).unwrap().book.finished_at, None);
     assert_eq!(save(1.0, false), None);
-    // Marked as finished in the middle: opening it, a new window size or another font keep the
-    // mark, however far they shift the place. One page of reading clears it.
-    assert_eq!(save(0.3, true), None);
-    let marked = db.set_finished(ID, true, None).unwrap().finished_at;
-    assert!(marked.is_some());
-    assert_eq!(db.set_finished(ID, true, None).unwrap().finished_at, marked);
-    db.open_book(ID).unwrap();
-    assert_eq!(save(0.29, false), marked);
-    assert_eq!(save(0.34, false), marked);
-    let stats = db.stats_query("2026-11-10", "2026-11-10").unwrap();
-    assert!(stats.books[0].finished);
-    assert_eq!(save(0.339, true), None);
-    let stats = db.stats_query("2026-11-10", "2026-11-10").unwrap();
-    assert!(!stats.books[0].finished);
+    assert!(save(1.0, true) > finished);
+}
+#[test]
+fn a_finished_book_is_read_again_from_reading_on_until_its_end() {
+    let (_temp, db) = database();
+    book(&db);
+    let again = || db.get(ID).unwrap().reading_again;
+    let save = |progress: f64, read: bool| {
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        db.position_save(ID, locator(progress), read).unwrap();
+        again()
+    };
+    assert!(!save(0.5, true), "not finished yet");
+    assert!(!save(1.0, true));
+    assert!(!save(0.96, true), "a page back and forward at the end");
+    assert!(!save(0.3, false), "a look at a highlight");
+    assert!(save(0.31, true));
+    assert!(db.list().unwrap()[0].reading_again);
+    assert!(db.open_book(ID).unwrap().book.reading_again);
+    assert!(save(0.97, true));
+    assert!(!save(1.0, false), "at the end, however they came there");
+    assert!(save(0.6, false), "back from there");
+    assert!(!save(1.0, true));
+    assert!(
+        !save(0.3, false),
+        "finished again, and only looked at since"
+    );
+    // By hand: what was read before the mark is no new reading. Undo brings both back.
+    assert!(save(0.4, true));
+    let finished = db.get(ID).unwrap().finished_at;
+    let unmarked = db.set_finished(ID, false, None).unwrap();
+    assert!(!unmarked.reading_again);
+    assert!(db.set_finished(ID, true, finished).unwrap().reading_again);
+    db.set_finished(ID, false, None).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    assert!(!db.set_finished(ID, true, None).unwrap().reading_again);
+    assert!(save(0.41, true));
 }
 #[test]
 fn a_mark_taken_back_returns_with_its_time() {

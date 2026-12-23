@@ -1,7 +1,7 @@
 /**
  * E_Reader IPC contract: TypeScript types.
  *
- * Contract version 0.13.0 (see contract/README.md). Owner: Dany_PM.
+ * Contract version 0.14.0 (see contract/README.md). Owner: Dany_PM.
  * Agents never edit this file; propose changes in .agent-logs/conversation.md.
  *
  * Rules (full text in README.md and rust-types.md):
@@ -17,7 +17,7 @@
  * The matching Rust definitions are in contract/rust-types.md (one-to-one, same names).
  */
 
-export const CONTRACT_VERSION = '0.13.0' as const;
+export const CONTRACT_VERSION = '0.14.0' as const;
 
 // ───────────────────────────── Primitives ─────────────────────────────
 
@@ -532,9 +532,11 @@ export interface BookRecord {
   progress: number;
   addedAt: UnixMs;
   lastOpenedAt: UnixMs | null;
-  /** Finished iff non-null. Set when progress crosses 0.995 or by book_set_finished; cleared by
-   * book_set_finished, or by position_save when the reader moves on below 0.95. */
+  /** Finished iff non-null. Set when the reader reads on to the end (position_save) or by
+   * book_set_finished, and cleared only by book_set_finished. */
   finishedAt: UnixMs | null;
+  /** Finished, but the reader has read on in it since and is not at its end now. */
+  readingAgain: boolean;
 }
 
 export interface LibraryImportArgs {
@@ -643,8 +645,11 @@ export interface BookSetFinishedArgs {
 export interface PositionSaveArgs {
   bookId: BookId;
   locator: Locator;
-  /** The reader went on or elsewhere since the last save. Opening, resizing and restyling are no moves. */
-  moved: boolean;
+  /**
+   * The reader read on to this place: forward, by scrolling or turning pages, or by asking for more at
+   * the end of the book. Not when they were taken there, turned back, or only the layout changed.
+   */
+  read: boolean;
 }
 
 // ───────────────────────────── TXT (M4, stable) ─────────────────────────────

@@ -72,7 +72,8 @@
         "progress": 0,
         "addedAt": 1794211200000,
         "lastOpenedAt": null,
-        "finishedAt": null
+        "finishedAt": null,
+        "readingAgain": false
       },
       "error": null
     },
@@ -108,7 +109,8 @@
         "progress": 0,
         "addedAt": 1794211260000,
         "lastOpenedAt": null,
-        "finishedAt": null
+        "finishedAt": null,
+        "readingAgain": false
       },
       "error": null
     },

@@ -23,15 +23,18 @@ import styles from './BookItems.module.css';
 function Progress({ book, opening }: { book: BookRecord; opening: boolean }) {
   if (opening) return <OpeningMark />;
   if (book.fileMissing) return <span className={styles.missing}>File missing</span>;
+  const percent = progressPercent(book);
   if (isFinished(book))
     return (
-      <span className={styles.finished}>
-        <Check size={14} strokeWidth={2} />
-        Finished
-      </span>
+      <>
+        <span className={styles.finished}>
+          <Check size={14} strokeWidth={2} />
+          Finished
+        </span>
+        {book.readingAgain && <span className={clsx(styles.percent, styles.again)}>{percent}%</span>}
+      </>
     );
   if (isNew(book)) return <span className={styles.new}>New</span>;
-  const percent = progressPercent(book);
   return (
     <>
       <span className={styles.bar}>

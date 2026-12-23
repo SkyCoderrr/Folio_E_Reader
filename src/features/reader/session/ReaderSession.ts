@@ -824,8 +824,8 @@ export class ReaderSession {
     this.#scheduleMarks();
     this.#setPosition(locator);
     if (this.#ready && !this.#repaging) {
-      const moved = (reason === 'scroll' || reason === 'goto') && !(before && samePlace(before, locator));
-      this.#persistence?.schedule(locator, moved);
+      const read = reason === 'scroll' && !taken && !!before && locator.progress > before.progress;
+      this.#persistence?.schedule(locator, read);
     }
   }
 
@@ -967,6 +967,9 @@ export class ReaderSession {
     if (this.#state.end || this.#endAsked) return;
     this.#endAsked = true;
     this.#stopMotion();
+    // However they came here (a jump to a last chapter of one screen): they are through with the book.
+    const at = this.#state.position;
+    if (at && at.progress >= 1 && !this.#repaging) this.#persistence?.schedule(at, true);
     // The session so far belongs to the time shown; a slow write must not hold the panel up.
     void settleWithin(300, [this.#tracker.flush()]).then(() => {
       this.#endAsked = false;

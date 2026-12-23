@@ -1,4 +1,4 @@
-# Database (contract v0.13.0)
+# Database (contract v0.14.0)
 
 Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v5, from PRD §9.3, with CHECK constraints added).
 
@@ -13,6 +13,7 @@ Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v5, from PRD §9.3, with
 | Contract | Source |
 | --- | --- |
 | `BookRecord.id, format, title, author, language, fileName, fileSize, totalChars, progress, addedAt, lastOpenedAt, finishedAt` | `books` columns of the same meaning |
+| `BookRecord.readingAgain` | `books.meta_json.readOnAt` later than `finished_at`, and `progress` below 0.995 |
 | `BookRecord.finishedAt` rules | `position_save` and `book_set_finished` (commands.md). The "never cleared" comment on `books.finished_at` in the schema predates 0.10.0; it is stored in existing databases and in the immutable migration 001, so it stays. |
 | `BookRecord.filePath` | `<current library folder>\` + `books.file_rel_path` |
 | `BookRecord.coverPath` | `<profile>\` + `books.cover_rel_path`, or null |
@@ -25,7 +26,7 @@ Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v5, from PRD §9.3, with
 | `TxtBookPrefs.encoding` | `book_prefs.txt_encoding`, null → `"auto"` |
 | `TxtBookPrefs.detectedEncoding, chapterRegex, headingMaxChars, paragraphMode` | `book_prefs.txt_detected_enc, txt_chapter_regex, txt_heading_max, txt_paragraph_mode` |
 
-`books.meta_json` is Rust-internal and is not exposed in v1. Keys: `publisher`, `description`, `identifiers` (string[]), `series`, `seriesIndex`, and `restrictions: {drm:boolean,fixedLayout:boolean}` (set at import, revalidated as needed on open; DRM takes precedence). `ownFiles` (string[]; filled for the books of version 1 by the migration to schema 4, absent where nothing is known) lists the book files that Folio made and may delete (file-layout.md §2). `txtBasis: {params,encoding,rules?,originals?}` names the TXT preparation (`paramsHash` and the encoding used) that the saved position and bookmarks belong to; `rules` has, by `paramsHash`, the generator, split and paragraph rules of that preparation and of those in `originals`, so that its pages can be made again; its optional `originals` keeps places as they were before the encoding changed, by bookmark id or `position`. Unknown keys are ignored.
+`books.meta_json` is Rust-internal and is not exposed in v1. Keys: `publisher`, `description`, `identifiers` (string[]), `series`, `seriesIndex`, and `restrictions: {drm:boolean,fixedLayout:boolean}` (set at import, revalidated as needed on open; DRM takes precedence). `ownFiles` (string[]; filled for the books of version 1 by the migration to schema 4, absent where nothing is known) lists the book files that Folio made and may delete (file-layout.md §2). `txtBasis: {params,encoding,rules?,originals?}` names the TXT preparation (`paramsHash` and the encoding used) that the saved position and bookmarks belong to; `rules` has, by `paramsHash`, the generator, split and paragraph rules of that preparation and of those in `originals`, so that its pages can be made again; its optional `originals` keeps places as they were before the encoding changed, by bookmark id or `position`. `readOnAt` (Unix ms) is when the reader last read on before the end of the book (`position_save`, finished rule); reading on to the end removes it. Unknown keys are ignored.
 
 ## Rules
 

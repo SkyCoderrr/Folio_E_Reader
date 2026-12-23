@@ -16,7 +16,8 @@
       "progress": 0.1834,
       "addedAt": 1794211200000,
       "lastOpenedAt": 1794225600000,
-      "finishedAt": null
+      "finishedAt": null,
+      "readingAgain": false
     },
     {
       "id": "9b1e47c2a0d35f8e6c7b2a1d0e9f8a7b",
@@ -33,7 +34,8 @@
       "progress": 0,
       "addedAt": 1794211260000,
       "lastOpenedAt": null,
-      "finishedAt": null
+      "finishedAt": null,
+      "readingAgain": false
     }
   ]
 }

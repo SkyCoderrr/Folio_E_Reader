@@ -95,32 +95,36 @@ export function parseLocator(value: unknown): Locator | undefined {
 }
 export interface PositionStore {
   get(key: string): Promise<unknown>;
-  set(key: string, value: Locator, moved: boolean): Promise<unknown>;
+  set(key: string, value: Locator, read: boolean): Promise<unknown>;
 }
 const ipcStore: PositionStore = {
   get: (bookId) => invoke('position_get', { bookId }),
-  set: (bookId, locator, moved) => invoke('position_save', { bookId, locator, moved }),
+  set: (bookId, locator, read) => invoke('position_save', { bookId, locator, read }),
 };
-/** `moved`: the reader went there. Else it is the place on disk, as a new layout reports it. */
+/** `read`: the reader read on to it. Else they were taken or turned back there, or only the layout changed. */
 interface Unsaved {
   locator: Locator;
-  moved: boolean;
+  read: boolean;
 }
 /**
- * Places that are not known to be on disk yet, per book. A book closed while its position could not
- * be written (or was still being written) opens there again as long as the app runs, instead of at
- * the older place on disk, which reading on would then make final.
+ * Places that are not known to be on disk yet, per book, the latest last. A book closed while its
+ * position could not be written (or was still being written) opens there again as long as the app
+ * runs, instead of at the older place on disk, which reading on would then make final.
+ *
+ * A newer place takes the place of one of its own kind. One that was read to is written also when
+ * the reader is taken elsewhere before that: it may have been the end of the book.
  */
-const unsaved = new Map<string, Unsaved>();
+const unsaved = new Map<string, Unsaved[]>();
+const samePosition = (a: Locator, b: Locator): boolean =>
+  (Object.keys(a) as (keyof Locator)[]).every((key) => a[key] === b[key]);
 export const unsavedPlaces = {
   /** Tests. */
   reset: (): void => unsaved.clear(),
 };
 
-/** One write in flight; newer pending positions replace older ones. Failures remain retryable. */
+/** One write in flight. Failures remain retryable. */
 export class PositionPersistence {
   private timer: ReturnType<typeof setTimeout> | undefined;
-  private pending: Unsaved | undefined;
   private flight: Promise<void> | undefined;
   constructor(
     readonly key: string,
@@ -128,18 +132,21 @@ export class PositionPersistence {
     private onError: (e: unknown) => void = console.warn,
   ) {}
   async restore() {
-    const kept = unsaved.get(this.key);
+    const kept = unsaved.get(this.key)?.at(-1);
     if (!kept) return parseLocator(await this.store.get(this.key));
-    this.schedule(kept.locator);
+    this.schedule(kept.locator, kept.read);
     return kept.locator;
   }
-  /** What is not on disk yet stays the reader's move, also when only the layout changed since. */
-  private want(locator: Locator, moved: boolean) {
-    this.pending = { locator: { ...locator }, moved: moved || !!unsaved.get(this.key)?.moved };
-    unsaved.set(this.key, this.pending);
+  private want(locator: Locator, read: boolean) {
+    const places = [...(unsaved.get(this.key) ?? [])];
+    const last = places.at(-1);
+    const same = !!last && samePosition(last.locator, locator);
+    if (last && (same || last.read === read)) places.pop();
+    places.push({ locator: { ...locator }, read: read || (same && last.read) });
+    unsaved.set(this.key, places);
   }
-  schedule(locator: Locator, moved = false) {
-    this.want(locator, moved);
+  schedule(locator: Locator, read = false) {
+    this.want(locator, read);
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
       void this.flush().catch(this.onError);
@@ -152,23 +159,18 @@ export class PositionPersistence {
       await this.flight;
       return this.flush();
     }
-    if (!this.pending) return;
-    const next = this.pending;
-    this.pending = undefined;
-    this.flight = this.store
-      .set(this.key, next.locator, next.moved)
-      .then(() => {
-        if (unsaved.get(this.key) === next) unsaved.delete(this.key);
-      })
-      .catch((e) => {
-        this.pending ??= next;
-        throw e;
-      });
+    const next = unsaved.get(this.key)?.[0];
+    if (!next) return;
+    this.flight = this.store.set(this.key, next.locator, next.read).then(() => {
+      const left = (unsaved.get(this.key) ?? []).filter((place) => place !== next);
+      if (left.length) unsaved.set(this.key, left);
+      else unsaved.delete(this.key);
+    });
     try {
       await this.flight;
     } finally {
       this.flight = undefined;
     }
-    if (this.pending) await this.flush();
+    await this.flush();
   }
 }

@@ -34,19 +34,10 @@ fn validate_locator(locator: &Locator) -> Result<(), AppError> {
     }
     Ok(())
 }
-/// What a save does to finished_at: Some(true) sets it if null, Some(false) clears it.
-fn finished_change(before: Option<&Locator>, now: &Locator, moved: bool) -> Option<bool> {
-    const FINISHED: f64 = 0.995;
-    const READING: f64 = 0.95;
-    if now.progress >= FINISHED {
-        // Only on arrival, so a book marked as not finished stays so while resting at the end.
-        before
-            .is_none_or(|before| before.progress < FINISHED)
-            .then_some(true)
-    } else {
-        (moved && now.progress < READING).then_some(false)
-    }
-}
+/// Read on to here, the book is finished.
+pub(super) const FINISHED: f64 = 0.995;
+/// Read on before this, a finished book is being read again. Turning back a page at the end is not.
+const READING: f64 = 0.95;
 impl Database {
     pub fn position_get(&self, id: &str) -> Result<Option<Locator>, AppError> {
         validate_id(id)?;
@@ -55,24 +46,36 @@ impl Database {
             read(c, id)
         })
     }
-    /// `moved`: the reader went on or elsewhere since the last save. A new layout is no move.
+    /// `read`: the reader read on to this place. Being taken there, turning back or a new layout is
+    /// not reading, and never takes a finished mark away or gives one.
     pub fn position_save(
         &self,
         id: &str,
         value: serde_json::Value,
-        moved: bool,
+        read: bool,
     ) -> Result<(), AppError> {
         validate_id(id)?;
         let locator = validate(&value)?;
         self.with(|c| {
             let tx = c.transaction().map_err(db_error)?;
             super::repo::get(&tx, self, id)?;
-            // An unreadable old position must not block saving a good one.
-            let before = read(&tx, id).unwrap_or_default();
             let now = now();
             tx.execute("INSERT INTO positions VALUES (?1,?2,?3) ON CONFLICT(book_id) DO UPDATE SET locator_json=excluded.locator_json, updated_at=excluded.updated_at",
                 params![id, serde_json::to_string(&locator).map_err(db_error)?, now]).map_err(db_error)?;
-            tx.execute("UPDATE books SET progress=?2, finished_at=CASE ?4 WHEN 1 THEN coalesce(finished_at,?3) WHEN 0 THEN NULL ELSE finished_at END WHERE id=?1", params![id,locator.progress,now,finished_change(before.as_ref(), &locator, moved)]).map_err(db_error)?;
+            tx.execute(
+                "UPDATE books SET progress=?2,
+                    finished_at=CASE WHEN ?4 THEN coalesce(finished_at,?3) ELSE finished_at END,
+                    meta_json=CASE WHEN ?4 THEN json_remove(meta_json,'$.readOnAt') WHEN ?5 THEN json_set(meta_json,'$.readOnAt',?3) ELSE meta_json END
+                 WHERE id=?1",
+                params![
+                    id,
+                    locator.progress,
+                    now,
+                    read && locator.progress >= FINISHED,
+                    read && locator.progress < READING
+                ],
+            )
+            .map_err(db_error)?;
             tx.commit().map_err(db_error)
         })
     }
@@ -98,35 +101,6 @@ pub(super) fn read(c: &Connection, id: &str) -> Result<Option<Locator>, AppError
 mod tests {
     use super::*;
     const ID: &str = "0123456789abcdef0123456789abcdef";
-
-    fn at(progress: f64) -> Locator {
-        Locator {
-            section_index: 0,
-            cfi: None,
-            char_offset: 0,
-            global_char_offset: None,
-            progress,
-            snippet: String::new(),
-        }
-    }
-
-    #[test]
-    fn finished_changes_on_arrival_and_on_reading_again() {
-        let change =
-            |before: f64, now: f64, moved| finished_change(Some(&at(before)), &at(now), moved);
-        for moved in [true, false] {
-            assert_eq!(finished_change(None, &at(1.0), moved), Some(true));
-            assert_eq!(change(0.99, 0.995, moved), Some(true));
-            assert_eq!(change(0.995, 1.0, moved), None);
-            assert_eq!(change(1.0, 0.96, moved), None);
-        }
-        // However little it is, only the reader's own step counts as reading again.
-        assert_eq!(change(0.3, 0.3001, true), Some(false));
-        assert_eq!(change(1.0, 0.05, true), Some(false));
-        assert_eq!(change(0.3, 0.4, false), None);
-        assert_eq!(finished_change(None, &at(0.0), false), None);
-        assert_eq!(finished_change(None, &at(0.01), true), Some(false));
-    }
 
     #[test]
     fn saved_position_and_book_open_survive_reopening_the_test_profile() {

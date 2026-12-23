@@ -1,4 +1,4 @@
-# File layout (contract v0.13.0)
+# File layout (contract v0.14.0)
 
 Source: PRD §9.1, §10.2, §12.1, §12.5. Windows 11 only.
 

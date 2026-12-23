@@ -1,6 +1,6 @@
 # E_Reader contract
 
-**Version: 0.13.0** · Status: amended for Dany_PM, 2026-12-23 · Source of truth: [PRD v1.0](../docs/PRD.md), [USER_STORIES v1.0](../docs/USER_STORIES.md)
+**Version: 0.14.0** · Status: amended for Dany_PM, 2026-12-23 · Source of truth: [PRD v1.0](../docs/PRD.md), [USER_STORIES v1.0](../docs/USER_STORIES.md)
 
 ## Purpose
 
@@ -12,7 +12,7 @@ This folder is the **only** interface between the Rust/Tauri backend (Codex) and
 - **Change process:**
   1. An agent that needs a change proposes it in `.agent-logs/conversation.md` (what, why, and which commands, events or types are affected).
   2. Dany_PM edits `contract/`, bumps the version and adds a changelog entry below.
-  3. Both lanes adopt the new version and cite it in their status notes ("contract 0.13.0").
+  3. Both lanes adopt the new version and cite it in their status notes ("contract 0.14.0").
 - A feature that needs a new command starts only after the command is in the contract (PRD §12.2).
 
 ## Versioning
@@ -98,7 +98,7 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 19. **Ids are strings everywhere,** including bookmark and annotation ids (the SQLite rowid as a decimal string).
 20. **Temporary KV** (`kv_get`, `kv_set`, the file `<profile>\kv.json`) was removed in 0.13.0. A `kv.json` left by an earlier build is neither read nor deleted.
 21. **M0.3/M1.6 dev "open file" uses `<input type="file">`** (no IPC). Such files are outside the asset scope and never need it.
-22. **Status rules:** unread = `lastOpenedAt` null; finished = `finishedAt` not null, whatever the progress. `position_save` sets it when progress crosses 0.995 from below and clears it when the reader moves on below 0.95 (`moved`); `book_set_finished` sets or clears it by hand. Opening a book never changes it (commands.md, `position_save`).
+22. **Status rules:** unread = `lastOpenedAt` null; finished = `finishedAt` not null, whatever the progress. `position_save` sets it when the reader reads on to 0.995 or beyond (`read`); `book_set_finished` sets or clears it by hand. Nothing else changes it: not opening a book, being taken to its end, looking something up in it, or reading it again. `readingAgain` says of a finished book that it was read on in since; it then counts as being read as well (commands.md, `position_save`).
 23. **Library folder is created lazily** (first import), so startup never creates folders in Documents.
 24. **WebView2 user-data folder is `<profile>\webview\`, and browser accelerator keys are off in release builds.** This keeps §9.1 "everything under the profile" true and disables browser-specific shortcuts (no F5 reload, no Ctrl+P print). Local keybindings still require DOM cancellation and IME guards; OS-reserved shortcuts are excluded. The UI never uses web storage for durable state.
 25. **Writes are serialized:** the UI keeps at most one settings write and one `position_save` per book in flight. Rust serializes DB/settings writers and complete library mutations, with consistent read snapshots (commands.md).
@@ -155,3 +155,7 @@ Each is the simplest robust option. Dany_PM can overturn any of them with a vers
 - `settings.json` is copied to `settings.json.bak-<unixMs>` whenever loading it leaves something out, for example a theme that is not valid; the last three stay (settings.md §3). This replaces the single `settings.json.bak-v<N>`. The settings schema version stays 1.
 - `book_set_finished` takes an optional `finishedAt`, so that Undo of "Marked as not finished" gives back the time the book had instead of today's.
 - `position_save` takes `moved`: whether the reader went on or elsewhere since the last save. The finished rule uses it instead of guessing from the distance between two positions, so a layout change never reopens a finished book, and turning back a page of one does.
+
+### 0.14.0 - 2026-12-23
+- `position_save` takes `read` instead of `moved`: whether the reader read on to the place, and was not taken or turned back there. Only that sets `finishedAt`, and a saved position never clears it any more. Before, a jump to the end finished a book, and a look at a highlight in a finished one took its mark and date away.
+- `BookRecord.readingAgain`: a finished book that is being read again. It keeps its mark and date, and is back in Continue reading and in the filter "Reading". Rust keeps the time in `books.meta_json.readOnAt`; no migration.
