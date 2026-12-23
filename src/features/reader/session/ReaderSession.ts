@@ -174,7 +174,7 @@ const sameMarks = (a: readonly Mark[], b: readonly Mark[]) =>
 /** What changes when the backend moves a place of a TXT to new pages. */
 const PLACE = ['sectionIndex', 'charOffset', 'globalCharOffset', 'snippet'] as const;
 /** What a bookmark shows of its line. */
-const bookmarkSnippet = (at: Locator) => Array.from(at.snippet).slice(0, 60).join('');
+const bookmarkSnippet = (text: string) => Array.from(text).slice(0, 60).join('');
 /** The sessions that are running: an Undo can outlive the one that offered it. */
 const running = new Set<ReaderSession>();
 
@@ -746,7 +746,7 @@ export class ReaderSession {
             bookId: this.book.id,
             locator: to,
             chapterTitle: manifest.sections[to.sectionIndex]?.title ?? chapterTitle,
-            snippet: bookmarkSnippet(to),
+            snippet: bookmarkSnippet(to.snippet),
           });
         else lost = true;
         await invoke('bookmark_remove', { bookmarkId: id });
@@ -1166,13 +1166,14 @@ export class ReaderSession {
     const locator = renderer.getLocator();
     const here = this.#withPicture(locator)!;
     const chapterTitle = chapterAt(this.#state, locator);
+    const snippet = bookmarkSnippet(this.#search.lineAt(locator) || locator.snippet);
     const shown = [...this.#state.bookmarks.map((row) => row.locator), ...this.#marking].filter((at) => renderer.getLocatorRect(at));
     this.#marking.add(locator);
     this.#enqueueBookmark(async () => {
       try {
         const rows = bookmarksInView(this.#state.bookmarks, here, (at) => shown.some((place) => samePlace(place, at)));
         if (rows.length) return await this.#removeBookmarks(rows);
-        await this.#addBookmark({ locator, chapterTitle, snippet: bookmarkSnippet(locator) });
+        await this.#addBookmark({ locator, chapterTitle, snippet });
         if (!this.#disposed) toast('Bookmark added', { id: 'bookmark-added', duration: 2000 });
       } finally {
         this.#marking.delete(locator);

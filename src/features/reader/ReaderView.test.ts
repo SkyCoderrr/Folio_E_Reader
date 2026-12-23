@@ -2680,6 +2680,19 @@ it('Ctrl+F searches for what is selected in the text; in the field it only selec
   expect(field()!.value).toBe('one'); // nothing selected: the last words stay
 });
 
+it('a bookmark keeps whole words to know its place by, and the place itself as it was', async () => {
+  bookWithText();
+  await open();
+  await loadSection('<p>It was a dark and stormy night, and the rain fell in torrents on the roofs.</p>');
+  const at = { ...mocks.current, sectionIndex: 1, charOffset: 12, snippet: 'rk and stormy night, and the rai' };
+  mocks.getLocator.mockReturnValue(at);
+  await key('KeyD', { ctrlKey: true });
+  expect(mocks.invoke).toHaveBeenCalledWith(
+    'bookmark_add',
+    expect.objectContaining({ locator: at, snippet: '…dark and stormy night, and the rain fell in torrents on…' }),
+  );
+});
+
 it('Enter goes on from the page the reader has moved to, not from the match they left', async () => {
   bookWithText();
   await open();

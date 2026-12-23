@@ -18,3 +18,15 @@ it('a row is named by its place, else by the title saved with it', () => {
   expect(bookmarkRows([row], () => null)[0]!.label).toBe('Saved');
   expect(bookmarkRows([{ ...row, chapterTitle: null }], () => null)[0]!.label).toBe('Bookmark');
 });
+
+it('bookmarks of older versions lose the half words at their ends; those saved now stay as they are', () => {
+  const shown = (snippet: string, saved = snippet, label = 'Seven') =>
+    bookmarkRows([{ locator: { snippet }, snippet: saved, createdAt: 0 } as Bookmark], () => label)[0]!.excerpt;
+  expect(shown('n tone, “For the Duchess. An inv')).toBe('…tone, “For the Duchess. An…');
+  expect(shown('bit coming to look for her, and ')).toBe('…coming to look for her, and…');
+  expect(shown('Alice was beginning to get very.')).toBe('Alice was beginning to get very.…');
+  expect(shown('The end.')).toBe('The end.');
+  expect(shown('詩曰：混沌未分天地亂，茫茫渺渺無人見。自從盤古破鴻濛，開闢從茲清濁')).toMatch(/^詩曰.*清濁…$/);
+  expect(shown('CHAPTER XII. Alice’s Evidence an', undefined, 'CHAPTER XII. Alice’s Evidence and More')).toBe('');
+  expect(shown('n tone, “For the Duchess. An inv', '…in tone, “For the Duchess.')).toBe('…in tone, “For the Duchess.');
+});

@@ -207,7 +207,7 @@ function firstRun(runs: Run[], at: number): number {
 }
 
 /** The paragraph around a match: context never runs into the next heading or cell. */
-function blockAround(index: SectionIndex, m: RawMatch): [number, number] {
+function blockAround(index: Pick<SectionIndex, 'raw' | 'runs'>, m: RawMatch): [number, number] {
   const { runs } = index;
   let a = Math.min(firstRun(runs, m.start), runs.length - 1);
   let b = a;
@@ -284,4 +284,26 @@ export function paragraphOf(index: SectionIndex, m: RawMatch, limit = Infinity):
     match: readingText(index, m.start, end, true),
     after: goesOn ? `${after}…` : after,
   };
+}
+
+/** With an ellipsis at both ends it stays within the 60 characters that are kept with a bookmark. */
+const LINE_COLUMNS = 58;
+/** A longer row of letters is no word that a line break can have cut. */
+const LONGEST_WORD = 40;
+const WORD_PART = /[\p{L}\p{M}\p{N}\u00ad'\u2019\u2010-]/u;
+
+/** The words a place is known by: whole ones, from the one at `at` on, also into the next paragraph. */
+export function lineAt(doc: Document, at: number): string {
+  const text = buildSectionText(doc);
+  const index = { raw: sectionString(text), runs: readingRuns(doc, text) };
+  if (!index.runs.length) return '';
+  const [block] = blockAround(index, { start: at, length: 0 });
+  let from = at;
+  const inWord = (ch: string | undefined) => !!ch && WORD_PART.test(ch) && charWidth(ch) === 1;
+  if (inWord(index.raw[at])) while (from > block && inWord(index.raw[from - 1])) from--;
+  if (at - from > LONGEST_WORD) from = at;
+  const line = clip(readingText(index, from, from + 1200).trim(), LINE_COLUMNS, 'start');
+  if (!line.text) return '';
+  const before = readingText(index, block, from).trim() ? '…' : '';
+  return `${before}${line.text.trimEnd()}${line.cut ? '…' : ''}`;
 }

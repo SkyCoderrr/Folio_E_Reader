@@ -9,6 +9,7 @@ import {
   paintSearchHits,
   clearSearchHits,
   spanRange,
+  lineAt,
   readingBlocks,
   type SearchHit,
   type SearchMatch,
@@ -316,5 +317,38 @@ describe('paintSearchHits', () => {
     expect(document.querySelector('#er-search')).toBeNull();
     vi.unstubAllGlobals();
     expect(paintSearchHits(document, { current: others[0]!, colors })).toBe(false);
+  });
+});
+
+describe('lineAt', () => {
+  const lineOf = (body: string, from: string) => {
+    const doc = new DOMParser().parseFromString(page(body), 'text/html');
+    return lineAt(doc, sectionString(buildSectionText(doc)).indexOf(from));
+  };
+  const INVITATION =
+    '<p>The Footman said, in a solemn tone, “For the Duchess. An invi\u00adtation from the Queen to play croquet.”</p>';
+
+  it('begins at the start of a word and ends with a whole one, with an ellipsis where it is cut', () => {
+    expect(lineOf(INVITATION, 'emn tone')).toBe(
+      '…solemn tone, “For the Duchess. An invitation from the…',
+    );
+    expect(lineOf(INVITATION, 'tation')).toBe('…invitation from the Queen to play croquet.”');
+    expect(lineOf(INVITATION, 'The Foot')).toMatch(/^The Footman .*[a-z.”]…$/);
+  });
+
+  it('goes on into the next paragraph, and not back into the one before', () => {
+    expect(lineOf('<h1>One</h1><p>It was</p><p>a dark night.</p>', 'It was')).toBe('It was a dark night.');
+  });
+
+  it('cuts Chinese between any two characters, and never needs more than 60', () => {
+    const line = lineOf(`<p>${'混沌未分天地亂，茫茫渺渺無人見。'.repeat(6)}</p>`, '地亂');
+    expect(line).toMatch(/^…地亂，茫茫.*…$/);
+    expect(line).toHaveLength(31);
+    expect(Array.from(lineOf(`<p>x ${'word '.repeat(60)}</p>`, 'ord')).length).toBeLessThanOrEqual(60);
+  });
+
+  it('is empty where no text is', () => {
+    const empty = new DOMParser().parseFromString(page('<p></p>'), 'text/html');
+    expect(lineAt(empty, 0)).toBe('');
   });
 });

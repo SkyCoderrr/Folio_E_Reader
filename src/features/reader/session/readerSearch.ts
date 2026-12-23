@@ -15,7 +15,7 @@
  */
 import type { BookSource } from '../../../engine/book/BookSource';
 import type { LoadEvent, RelocateReason } from '../../../engine/renderers/Renderer';
-import { BookSearcher, clearSearchHits, foldQuery, paintSearchHits, type MarkColors, type SearchHit, type TextPoint } from '../../../engine/search';
+import { BookSearcher, clearSearchHits, foldQuery, lineAt, paintSearchHits, type MarkColors, type SearchHit, type TextPoint } from '../../../engine/search';
 import { EarlierController } from '../../search/earlierController';
 import { SearchController, type BookSearch, type TextPosition } from '../../search/searchController';
 
@@ -189,6 +189,12 @@ export class ReaderSearch {
   loaded({ index, doc }: LoadEvent): void {
     this.#docs.set(index, { doc, painted: '' });
     this.paint();
+  }
+
+  /** The words at a place, to know it by in a list; '' when its section is not on screen. */
+  lineAt({ sectionIndex, charOffset }: TextPoint): string {
+    const doc = this.#docs.get(sectionIndex)?.doc;
+    return doc?.defaultView ? lineAt(doc, charOffset) : '';
   }
 
   /** Brings the marks up to date in every mounted section. */
