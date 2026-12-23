@@ -105,8 +105,8 @@ it('Tab goes on from the footer through the links on the page shown, and back; t
   expect(at()).toBe('Percent');
   await tab();
   await tab();
-  await tab(); // after the last one: what follows the text is the browser's to find
-  expect(document.activeElement).toBe(text());
+  await tab(); // after the last one: what follows the text
+  expect(at()).toBe('Contents');
   text().focus();
   await tab({ shiftKey: true });
   expect(at()).toBe('two');

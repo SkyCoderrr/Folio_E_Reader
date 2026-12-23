@@ -141,6 +141,9 @@ it('a press outside the reading surface is not a surface press', async () => {
 
 it('the first tap of a finger at an edge only brings the hidden bar up; the next one is for the text', async () => {
   await setup();
+  const bar = document.querySelector<HTMLElement>('[data-visible] > div')!;
+  bar.getBoundingClientRect = () => ({ top: 0, bottom: 40 }) as DOMRect;
+  document.querySelector('footer')!.getBoundingClientRect = () => ({ top: 750, bottom: 800 }) as DOMRect;
   const touch = { pointerType: 'touch', clientY: 8 };
   expect(visible()).toBe('false');
   expect(await inMargin(touch)).toEqual([]);
@@ -148,5 +151,9 @@ it('the first tap of a finger at an edge only brings the hidden bar up; the next
   expect(await inMargin({ pointerType: 'touch', clientY: 300 })).toEqual(['mousedown', 'click']);
   await wait(100);
   expect(visible()).toBe('false');
+  expect(await inMargin({ ...touch, clientY: 760 })).toEqual([]);
+  expect(visible()).toBe('true');
+  await inMargin({ pointerType: 'touch' });
+  await wait(100);
   expect(await inMargin({ ...touch, pointerType: 'mouse' })).toEqual(['mousedown', 'click']);
 });

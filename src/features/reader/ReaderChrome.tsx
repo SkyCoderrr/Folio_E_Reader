@@ -24,7 +24,7 @@ import { useShortcut } from '../../ui/useShortcut';
 import { useThemeTokens, type ReadingColors } from '../../ui/useThemeTokens';
 import { APPEARANCE } from '../appearance/panelMode';
 import { TWO_PAGES_TURN, TWO_PAGES_TURN_ONE } from '../settings/layoutCopy';
-import { focusLink, linkInUse, linksOnPage } from './pageLinks';
+import { focusStop, stopAcrossText } from './pageLinks';
 import { watchFrames } from './session/frameWatch';
 import styles from './ReaderChrome.module.css';
 import '../../ui/tokens.css';
@@ -161,11 +161,13 @@ export const ReaderChrome = memo(function ReaderChrome({
   });
 
   // One report of a press for the page's margin and the book's frames (PressArbiter); the overlay
-  // store says what it closes. A finger cannot see what a hidden bar has under it: its first tap at
-  // an edge only brings the bar up, once it is over, and the next one off the edge lets it go.
+  // store says what it closes. A finger cannot know what a hidden bar has under it: its first tap there
+  // only brings the bar up, once it is over, and the next one on the text lets it go.
   useEffect(() => {
     const main = readingRef.current;
     if (!main) return;
+    const overBar = (y: number) =>
+      y < topRef.current!.getBoundingClientRect().bottom || y >= (footRef.current?.getBoundingClientRect().top ?? Infinity);
     const onDown = (e: PointerEvent) => {
       const surface = (e.target as Element | null)?.closest?.('[data-reading-surface]');
       if (surface) reportPress(e, surface, main);
@@ -176,7 +178,7 @@ export const ReaderChrome = memo(function ReaderChrome({
       press.consumed = overlays.press(press);
       if (press.consumed) usedRef.current?.(press);
       else if (!press.touch) return;
-      else if (!inEdgeZone(press.y)) setPointerInZone(false);
+      else if (!overBar(press.y)) setPointerInZone(false);
       else if (!visibleRef.current) {
         press.consumed = 'press';
         press.clicked = () => setPointerInZone(true);
@@ -231,27 +233,17 @@ export const ReaderChrome = memo(function ReaderChrome({
         });
         window.setTimeout(() => setTabbing(false));
       }
-      const a = document.activeElement;
       const text = focusHome?.();
-      const last = [...(footRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), [tabindex="0"]') ?? [])].at(-1);
-      const inText = !a || a === document.body || !!text?.contains(a);
-      if (!inText && (a !== last || e.shiftKey)) return;
-      const links = text ? linksOnPage(text) : [];
-      const link = text && linkInUse(text, links);
+      if (!text) return;
+      const a = document.activeElement;
       const start = readingRef.current?.querySelector('[data-tab-first]') ?? topRef.current;
-      const first = start?.querySelector<HTMLElement>('[data-tab-stop], button:not(:disabled)');
-      let to: HTMLElement | null | undefined;
-      if (e.shiftKey) to = links[link ? links.indexOf(link) - 1 : links.length - 1] ?? last;
-      else to = link || !inText ? (links[link ? links.indexOf(link) + 1 : 0] ?? null) : first;
-      // After the last link the browser goes on with what follows the text.
-      if (to === null) return inText ? void text?.focus({ preventScroll: true }) : undefined;
+      const inText = !a || a === document.body || text.contains(a);
+      const to =
+        stopAcrossText(text, e.shiftKey) ??
+        (inText && !e.shiftKey ? start?.querySelector<HTMLElement>('[data-tab-stop], button:not(:disabled)') : null);
       if (!to) return;
       e.preventDefault();
-      if (links.includes(to)) focusLink(to);
-      else {
-        window.focus(); // the focus may be in a frame
-        to.focus();
-      }
+      focusStop(to);
     };
     window.addEventListener('keydown', onTab);
     return () => window.removeEventListener('keydown', onTab);
