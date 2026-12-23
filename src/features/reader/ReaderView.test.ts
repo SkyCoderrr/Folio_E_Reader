@@ -229,9 +229,10 @@ const back = vi.fn(),
 let disk: Settings;
 beforeEach(() => {
   disk = structuredClone(defaults) as Settings;
-  useSettings.setState({ loaded: false });
+  useSettings.setState(useSettings.getInitialState());
   useLibrary.setState({ opened: null, openedData: null, books: [], selection: [], query: '', formatFilter: 'all' });
-  vi.clearAllMocks();
+  // Not only the calls: what one test made a fake do must not reach the next one.
+  vi.resetAllMocks();
   mocks.saved = null;
   mocks.pageChars = 1000;
   mocks.atEnd = false;
@@ -3325,7 +3326,6 @@ it('Ctrl+D twice on one page adds and removes, also while the first write is und
 const movingTxt = async (encoding = 'gb18030') => {
   const original = mocks.invoke.getMockImplementation()!;
   let prepared = 0;
-  useSettings.setState({ settings: structuredClone(disk) }); // what the test before set is no change
   mocks.saved = { ...mocks.current, ...chars(1000) };
   mocks.invoke.mockImplementation(async (command: string, args: never) => {
     if (command === 'txt_prefs_set') return { encoding };
