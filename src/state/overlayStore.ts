@@ -181,6 +181,11 @@ export const overlays = {
   unsaved(): string | false {
     return stack.map((o) => o.unsaved?.()).find(Boolean) ?? false;
   },
+  /** Something that has the pointer to itself is on top, and the element is not in it. */
+  outOfReach(el: Element): boolean {
+    const top = stack.findLast((o) => o.kind === 'modal' || o.kind === 'popover');
+    return !!top?.holds && !top.holds(el);
+  },
   /** Something covers the reading: auto-scroll, the reading clock and the reading keys pause. */
   covering(): boolean {
     return stack.some((o) => o.kind !== 'panel' && o.kind !== 'bar');

@@ -17,7 +17,7 @@ interface FrameProps {
   onOpenChange: (open: boolean) => void;
   /** The control it hangs on. Without one it opens at a point: the positioner's `anchor`. */
   trigger?: ReactElement;
-  /** Of the trigger, while this is closed. */
+  /** Of the trigger. */
   tooltip?: TriggerTooltip;
   positioner?: Omit<BaseMenu.Positioner.Props, 'children'>;
   className?: string;
@@ -68,9 +68,7 @@ export function MenuFrame({
   return (
     <BaseMenu.Root open={open} modal={!inReader()} onOpenChange={change}>
       {tooltip ? (
-        <Tooltip {...tooltip} hidden={open}>
-          {button}
-        </Tooltip>
+        <Tooltip {...tooltip}>{button}</Tooltip>
       ) : (
         button
       )}

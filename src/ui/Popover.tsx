@@ -6,7 +6,7 @@ import styles from './kit.module.css';
 
 export interface PopoverProps {
   trigger: ReactElement;
-  /** Of the trigger, while this is closed. */
+  /** Of the trigger. */
   tooltip?: TriggerTooltip;
   children: ReactNode;
   label: string;
@@ -47,9 +47,7 @@ export function Popover({
   return (
     <BasePopover.Root open={isOpen} onOpenChange={(next) => change(next)}>
       {tooltip ? (
-        <Tooltip {...tooltip} hidden={isOpen}>
-          {button}
-        </Tooltip>
+        <Tooltip {...tooltip}>{button}</Tooltip>
       ) : (
         button
       )}
