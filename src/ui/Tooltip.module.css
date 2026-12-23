@@ -32,6 +32,10 @@
   transition-delay: 0s;
 }
 
+.tip[data-above='true'] {
+  top: auto;
+  bottom: calc(100% + var(--space-2));
+}
 .tip[data-align='start'] {
   left: 0;
 }

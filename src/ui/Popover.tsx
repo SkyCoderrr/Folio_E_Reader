@@ -3,10 +3,13 @@ import { Popover as BasePopover } from '@base-ui/react/popover';
 import { useOverlay } from '../state/overlayStore';
 import { useBookPress } from './bookPress';
 import { closeFocus, fromKeyboard } from './closeFocus';
+import { Tooltip, type TriggerTooltip } from './Tooltip';
 import styles from './kit.module.css';
 
 export interface PopoverProps {
   trigger: ReactElement;
+  /** Of the trigger, while this is closed. */
+  tooltip?: TriggerTooltip;
   children: ReactNode;
   label: string;
   open?: boolean;
@@ -18,6 +21,7 @@ export interface PopoverProps {
 /** Grows from the trigger: 150 ms scale 0.97 -> 1 + opacity (PRD 6.6). A modal overlay while open (#13). */
 export function Popover({
   trigger,
+  tooltip,
   children,
   label,
   open,
@@ -43,6 +47,7 @@ export function Popover({
     [focusHome],
   );
   const isOpen = open ?? inner;
+  const button = <BasePopover.Trigger ref={triggerRef} render={trigger} />;
   const change = (next: boolean) => {
     setInner(next);
     onOpenChange?.(next);
@@ -57,7 +62,13 @@ export function Popover({
         change(next);
       }}
     >
-      <BasePopover.Trigger ref={triggerRef} render={trigger} />
+      {tooltip ? (
+        <Tooltip {...tooltip} hidden={isOpen}>
+          {button}
+        </Tooltip>
+      ) : (
+        button
+      )}
       <BasePopover.Portal>
         <BasePopover.Positioner className={styles.positioner} sideOffset={8}>
           <BasePopover.Popup

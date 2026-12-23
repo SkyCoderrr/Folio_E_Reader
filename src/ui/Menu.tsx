@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { useOverlay } from '../state/overlayStore';
 import { closeFocus, fromKeyboard } from './closeFocus';
 import { useScrollEdges } from './scrollEdges';
+import { Tooltip, type TriggerTooltip } from './Tooltip';
 import styles from './kit.module.css';
 
 export type MenuEntry =
@@ -19,11 +20,14 @@ export type MenuEntry =
  */
 export function Menu({
   trigger,
+  tooltip,
   items,
   onOpenChange,
   focusHome,
 }: {
   trigger: ReactElement;
+  /** Of the trigger, while this is closed. */
+  tooltip?: TriggerTooltip;
   items: MenuEntry[];
   onOpenChange?: (open: boolean) => void;
   /** Where a pointer close sends focus (the reader's text); default the trigger. */
@@ -47,6 +51,7 @@ export function Menu({
   );
   const selected = useRef<(() => void) | null>(null);
   useOverlay(useId(), 'modal', open);
+  const button = <BaseMenu.Trigger ref={triggerRef} render={trigger} />;
   return (
     <BaseMenu.Root
       open={open}
@@ -59,7 +64,13 @@ export function Menu({
         run?.();
       }}
     >
-      <BaseMenu.Trigger ref={triggerRef} render={trigger} />
+      {tooltip ? (
+        <Tooltip {...tooltip} hidden={open}>
+          {button}
+        </Tooltip>
+      ) : (
+        button
+      )}
       <BaseMenu.Portal>
         <BaseMenu.Positioner className={styles.positioner} sideOffset={4}>
           <BaseMenu.Popup

@@ -271,11 +271,12 @@ export const ReaderChrome = memo(function ReaderChrome({
         {layout ? (
           <Popover
             label="Layout"
+            tooltip={{ label: 'Layout', align: 'end' }}
             open={layoutOpen}
             onOpenChange={setLayoutOpen}
             focusHome={focusHome}
             trigger={
-              <button type="button" className={styles.textButton} aria-label="Layout" title="Layout">
+              <button type="button" className={styles.textButton} aria-label="Layout">
                 <span className={styles.wideLabel}>
                   Layout
                   <ChevronGlyph />
@@ -334,6 +335,7 @@ export const ReaderChrome = memo(function ReaderChrome({
         ) : null}
         {commands ? (
           <Menu
+            tooltip={{ label: 'More', align: 'end' }}
             onOpenChange={setCommandsOpen}
             focusHome={focusHome}
             items={commands}
