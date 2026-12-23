@@ -35,6 +35,8 @@ export interface Overlay {
    * when it opened, else to the screen (giveBack).
    */
   holds?: (el: Element) => boolean;
+  /** Work in it that would be lost if Folio ended now: another text whenever it is different. */
+  unsaved?: () => string | false;
   /** It opens without taking the focus, so there is nobody to give it back to but the screen. */
   leavesFocus?: boolean;
 }
@@ -172,6 +174,10 @@ export const overlays = {
   asking(): boolean {
     return stack.some((o) => o.kind === 'modal' && !o.close);
   },
+  /** What is typed in a dialog and would be lost if Folio ended now. */
+  unsaved(): string | false {
+    return stack.map((o) => o.unsaved?.()).find(Boolean) ?? false;
+  },
   /** Something covers the reading: auto-scroll, the reading clock and the reading keys pause. */
   covering(): boolean {
     return stack.some((o) => o.kind !== 'panel' && o.kind !== 'bar');
@@ -190,13 +196,13 @@ export const overlays = {
   },
 };
 
-/** Registers an overlay while `open` is true; what `close`, `kept` and `passes` do may change meanwhile. */
+/** Registers an overlay while `open` is true; what `close`, `kept`, `passes` and `unsaved` do may change meanwhile. */
 export function useOverlay(
   id: string,
   kind: OverlayKind,
   open: boolean,
   close?: Overlay['close'],
-  nature: Pick<Overlay, 'kept' | 'over' | 'stays' | 'passes' | 'holds' | 'leavesFocus'> = {},
+  nature: Pick<Overlay, 'kept' | 'over' | 'stays' | 'passes' | 'holds' | 'unsaved' | 'leavesFocus'> = {},
 ): void {
   const latest = useRef({ close, nature });
   useLayoutEffect(() => {
@@ -216,6 +222,7 @@ export function useOverlay(
       over: nature.over,
       stays: nature.stays,
       holds: nature.holds,
+      unsaved: () => latest.current.nature.unsaved?.() ?? false,
       leavesFocus: nature.leavesFocus,
     });
     return () => void (giveKeyboard.current = overlays.take(id));

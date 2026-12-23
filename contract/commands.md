@@ -136,7 +136,7 @@ Example (`examples/app_quit.json`):
 
 ### `app_quit_cancel` · M0 · stable
 - **Args:** none. **Returns:** `null`. **Errors:** never rejects.
-- **Purpose:** the other answer to `app://close-requested`: the app stays open, because a note is not saved: the write failed or takes too long, or a removed one could not be restored with Undo. The 3000 ms deadline of that request ends with it, and later launches are handed over again. The next close request starts a new deadline. Without a pending request, or after `app_quit`, it does nothing to the shutdown.
+- **Purpose:** the other answer to `app://close-requested`: the app stays open, because a note is not saved: the write failed or takes too long, or a removed one could not be restored with Undo; or because real work in a dialog (a chapter pattern) is not applied yet. The 3000 ms deadline of that request ends with it, and later launches are handed over again. The next close request starts a new deadline. Without a pending request, or after `app_quit`, it does nothing to the shutdown.
 - **Window:** a window that is hidden, minimized or behind another one is shown (`boss://shown` with `source: "tray"` when it was hidden), because the tray menu and the taskbar can ask to close a window nobody sees.
 - **UI:** say why the app is still open, and how to close it all the same. Say that a note could not be saved only when its write has failed. When it is only slow, call `app_quit` once it is written, unless the user chose to stay. A second close request for the same unsaved text is answered with `app_quit`.
 

@@ -23,7 +23,8 @@ export interface DialogProps {
   onKeyDown?: (event: KeyboardEvent) => void;
   /**
    * Something was typed that would be lost: a press beside the dialog no longer closes it. 'ask': it
-   * was real work, so Escape asks first whether to discard it, as the note card does.
+   * was real work, so Escape asks first whether to discard it, as the note card does, and closing Folio
+   * says that it is not saved.
    */
   dirty?: boolean | 'ask';
 }
@@ -48,7 +49,12 @@ export function Dialog({
   const placed = useRef<HTMLDivElement>(null);
   const isOpen = open ?? inner;
   // #13: dialogs own the keyboard and Escape
-  useOverlay(useId(), 'modal', isOpen, undefined, { holds: (el) => !!popup.current?.contains(el) });
+  const id = useId();
+  const changes = useRef(0);
+  useOverlay(id, 'modal', isOpen, undefined, {
+    holds: (el) => !!popup.current?.contains(el),
+    unsaved: () => dirty === 'ask' && `${id} ${changes.current}`,
+  });
   const [asking, setAsking] = useState(false);
   const latest = useRef(dirty);
   useEffect(() => {
@@ -85,7 +91,10 @@ export function Dialog({
           className={styles.dialog}
           onKeyDown={onKeyDown}
           initialFocus={initialFocus && (() => initialFocus() ?? popup.current)}
-          onChange={() => setAsking(false)} // typing goes on
+          onChange={() => {
+            changes.current++;
+            setAsking(false); // typing goes on
+          }}
           onFocus={(e) => {
             // Base UI chooses the element a frame before it focuses it: the content may be there by now.
             if (e.target !== e.currentTarget || placed.current === e.currentTarget) return;

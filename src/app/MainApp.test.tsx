@@ -574,6 +574,30 @@ it('takes a close request that comes while the last one is being called off', as
   noteEditor.discard();
 });
 
+it('says that what is typed in a dialog is not applied before it quits', async () => {
+  await start();
+  const quits = () => ipc.invoke.mock.calls.filter(([n]) => n === 'app_quit').length;
+  const before = quits();
+  const close = async () => {
+    await act(async () => ipc.listeners.get('app://close-requested')!(null));
+    await settle();
+  };
+  let typed: string | false = 'a pattern';
+  await act(async () => overlays.open({ id: 'dialog', kind: 'modal', unsaved: () => typed }));
+  await close();
+  expect(quits()).toBe(before);
+  expect(document.body.textContent).toContain('Your changes in this dialog are not applied yet');
+  const now = performance.now();
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(now + 2000);
+  typed = 'another pattern';
+  await close();
+  expect(quits()).toBe(before);
+  clock.mockReturnValue(now + 4000);
+  await close();
+  expect(quits()).toBe(before + 1);
+  clock.mockRestore();
+});
+
 it('saves the note when Windows ends the session, and stays open', async () => {
   const update = vi.spyOn(noteStore, 'update').mockResolvedValue(noteRow('1', { note: 'Typed' }));
   await start();

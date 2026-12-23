@@ -2,6 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { overlays } from '../state/overlayStore';
 import { Dialog } from './Dialog';
 
 let root: Root;
@@ -78,14 +79,31 @@ it('Escape closes it even when something was typed; real work is asked about fir
   expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
 });
 
+const type = (text: string) =>
+  act(async () => {
+    const input = document.querySelector('input')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
 it('typing on takes the question away', async () => {
   await open('ask');
   await escape();
   expect(discard()).toBeDefined();
-  await act(async () => {
-    const input = document.querySelector('input')!;
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'x');
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+  await type('x');
   expect(discard()).toBeUndefined();
+});
+
+it('real work in it is unsaved, and something else with every change', async () => {
+  await open(true);
+  expect(overlays.unsaved()).toBe(false);
+  await open('ask');
+  const before = overlays.unsaved();
+  expect(before).toBeTruthy();
+  await open('ask'); // drawn again
+  expect(overlays.unsaved()).toBe(before);
+  await type('x');
+  expect(overlays.unsaved()).not.toBe(before);
+  await act(async () => root.render(null));
+  expect(overlays.unsaved()).toBe(false);
 });
