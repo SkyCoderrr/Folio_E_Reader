@@ -14,6 +14,7 @@ pub mod text_export;
 pub mod txt;
 use contract::TitleBarMode;
 use std::sync::Arc;
+use tauri::webview::NewWindowResponse;
 use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 pub struct AppState {
     pub profile: profile::Profile,
@@ -198,6 +199,9 @@ pub fn run() {
                             log::info!("startup navigation: {url}");
                             true
                         })
+                        // Folio has one window. A link out of a book is asked about first and then
+                        // opened in the browser, never in a window of its own.
+                        .on_new_window(|_, _| NewWindowResponse::Deny)
                         .on_page_load(|window, payload| {
                             log::info!("startup page load: {:?}", payload.event());
                             system::window_frame::page_load(&window, payload.event());
