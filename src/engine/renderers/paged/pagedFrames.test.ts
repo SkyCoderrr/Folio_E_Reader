@@ -76,6 +76,35 @@ describe('a section that fails to load (renderer-paged-1)', () => {
     f.destroy();
   });
 
+  it('text selected on a page shown is told from text on another page', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    Range.prototype.getBoundingClientRect ??= () => ({ width: 0, height: 0, right: 0 }) as DOMRect;
+    const doc = document.implementation.createHTMLDocument();
+    doc.body.innerHTML = '<p>some text</p>';
+    vi.spyOn(SectionFrame.prototype, 'load').mockImplementation(async function (this: SectionFrame) {
+      return (this.doc = doc);
+    });
+    const f = new PagedFrames(
+      document.createElement('div'),
+      { sections: [{ id: 's', size: 1, load: async () => 'blob:s', unload() {} }] } as unknown as BookSource,
+      compileStyle(DEFAULT_READING_STYLE), 48, () => 1, hooks,
+    );
+    const { iframe } = (await f.ensureMounted(0))!;
+    f.clip.getBoundingClientRect = () => ({ left: 300, right: 1000 }) as DOMRect;
+    let left = 300;
+    iframe.getBoundingClientRect = () => ({ left }) as DOMRect;
+    const range = { getClientRects: () => [{ left: 20, right: 90, width: 70 }] };
+    let text = 'some';
+    doc.getSelection = () => ({ isCollapsed: false, toString: () => text, getRangeAt: () => range, removeAllRanges: () => (text = '') }) as never;
+    expect(f.showsSelection()).toBe(true);
+    left -= 748; // the page was turned
+    expect(f.showsSelection()).toBe(false);
+    left += 748;
+    f.clearSelection();
+    expect(f.showsSelection()).toBe(false);
+    f.destroy();
+  });
+
   it('has the readable notice colours from the start and after a change of theme', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });

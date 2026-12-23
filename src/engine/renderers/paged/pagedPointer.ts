@@ -5,7 +5,8 @@
  *
  *  - A mouse click turns the page in the margins only: the text is for selecting (marginZone).
  *  - A tap turns the page in the outer thirds; a horizontal swipe drags the page along.
- *  - A press that finds a text selection only clears it.
+ *  - A press that finds text selected on the page only clears it. A selection on another page goes too,
+ *    but the reader cannot see it, so the click is still theirs.
  */
 import { caretAt } from '../flow/sectionText';
 
@@ -15,7 +16,9 @@ export interface PagedPointerHooks {
   turn(dir: 1 | -1): void;
   /** A mouse or pen moves over the reader; `onWord` as in zoneAt. */
   hover(clientX: number, onWord: () => boolean): void;
+  /** Text is selected on a page shown. */
   hasSelection(): boolean;
+  /** On whatever page. */
   clearSelection(): void;
   /** The page follows the finger. dragStart: false = not now. dragEnd: travel, and speed in px/ms. */
   dragStart(): boolean;
@@ -125,6 +128,7 @@ export class PagedPointer {
       if (!this.#clearing && !e.shiftKey) this.#hooks.clearSelection();
       return;
     }
+    if (!e.shiftKey) this.#hooks.clearSelection(); // Shift extends it from page to page
     if (e.pointerType === 'touch')
       this.#swipe = { id: e.pointerId, x: e.screenX, y: e.screenY, lead: 0, samples: [{ t: e.timeStamp, x: e.screenX }] };
   }

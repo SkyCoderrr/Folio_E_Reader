@@ -154,7 +154,7 @@ export class PaginatorRenderer implements Renderer {
       zoneAt: (x, touch, onWord) => this.#zoneAt(x, touch, onWord),
       turn: (dir) => this.page(dir),
       hover: (x, onWord) => this.#hover(x, onWord),
-      hasSelection: () => this.#frames?.hasSelection() ?? false,
+      hasSelection: () => this.#frames?.showsSelection() ?? false,
       clearSelection: () => this.#frames?.clearSelection(),
       dragStart: () => this.#dragStart(),
       drag: (dx) => this.#drag(dx),

@@ -127,15 +127,20 @@ export class PagedFrames {
     return this.#mounted.get(i)?.frame instanceof PlaceholderFrame;
   }
 
-  /** Text selected in any mounted section. */
-  hasSelection(): boolean {
-    return this.#selections().some((s) => !s.isCollapsed && s.toString() !== '');
+  /** Text is selected on a page shown. A selection stays with its page when that is turned. */
+  showsSelection(): boolean {
+    const view = this.clip.getBoundingClientRect();
+    return [...this.#mounted.values()].some(({ frame }) => {
+      const s = frame.doc?.getSelection();
+      if (!s || s.isCollapsed || s.toString() === '') return false;
+      const { left } = frame.iframe.getBoundingClientRect();
+      return Array.from(s.getRangeAt(0).getClientRects()).some(
+        (r) => r.width > 0 && left + r.right > view.left && left + r.left < view.right,
+      );
+    });
   }
   clearSelection(): void {
-    for (const s of this.#selections()) s.removeAllRanges();
-  }
-  #selections(): Selection[] {
-    return [...this.#mounted.values()].flatMap((m) => m.frame.doc?.getSelection() ?? []);
+    for (const { frame } of this.#mounted.values()) frame.doc?.getSelection()?.removeAllRanges();
   }
 
   /** Contiguous ready sections around `base`, laid end to end (base must be ready). */
