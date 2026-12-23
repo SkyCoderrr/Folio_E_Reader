@@ -2466,7 +2466,7 @@ it.each([[700, 'false'], [900, 'true'], [1280, 'true']])(
   },
 );
 
-it('under 800 px the match stepped to stays marked when the panel closes, until the next Escape', async () => {
+it('under 800 px Enter goes to the match and closes the panel; the match stays marked until Escape', async () => {
   window.innerWidth = 480;
   bookWithText();
   await open();
@@ -2479,8 +2479,9 @@ it('under 800 px the match stepped to stays marked when the panel closes, until 
   await typeQuery('one');
   await inField('Enter');
   const marks = () => [...highlights.keys()].filter((k) => k.startsWith('folio-search'));
-  await inField('Escape');
+  // The panel lay over the match: it closes as it does for a row, and the text has the keyboard.
   expect(sidebar().getAttribute('data-open')).toBe('false');
+  expect((document.activeElement as HTMLElement).className).toBe('reader-mount');
   expect(marks()).toEqual(['folio-search-current']);
   await key('Escape');
   expect(marks()).toEqual([]);
@@ -2677,6 +2678,20 @@ it('Ctrl+F searches for what is selected in the text; in the field it only selec
   doc.getSelection()!.removeAllRanges();
   await key('KeyF', { ctrlKey: true });
   expect(field()!.value).toBe('one'); // nothing selected: the last words stay
+});
+
+it('Enter goes on from the page the reader has moved to, not from the match they left', async () => {
+  bookWithText();
+  await open();
+  await relocate({ sectionIndex: 0, charOffset: 0, progress: 0 });
+  await key('KeyF', { ctrlKey: true });
+  await typeQuery('fox');
+  await inField('Enter');
+  expect(mocks.goTo).toHaveBeenLastCalledWith(expect.objectContaining({ sectionIndex: 0, charOffset: 2 }));
+  await relocate({ sectionIndex: 0, charOffset: 2, progress: 0.1 }, 'goto');
+  await relocate({ sectionIndex: 1, charOffset: 10, progress: 0.8 });
+  await inField('Enter');
+  expect(mocks.goTo).toHaveBeenLastCalledWith(expect.objectContaining({ sectionIndex: 1, charOffset: 16 }));
 });
 
 describe('F3', () => {

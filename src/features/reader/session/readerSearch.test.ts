@@ -43,17 +43,21 @@ let search: ReaderSearch;
 let controller: BookSearch | null;
 let color: string;
 let ink: string;
+/** The match can be read on the page shown. */
+let shown: boolean;
 let page0: { sectionIndex: number; charOffset: number } | null;
 const opened = vi.fn<(hit: SearchHit) => void>();
 beforeEach(() => {
   controller = null;
   color = ink = 'red';
   page0 = null;
+  shown = true;
   opened.mockClear();
   search = new ReaderSearch({
     open: opened,
     position: () => page0,
     sectionChars: () => null,
+    visible: () => shown,
     colors: () => ({ current: color, others: color, underline: color, ink, othersInk: ink }),
     changed: (c) => (controller = c),
   });
@@ -210,4 +214,72 @@ it('before this page: made again when the tab opens or the reader goes elsewhere
   search.show(true);
   await done();
   expect(count()).toBe(3);
+});
+
+it('the limit of Earlier mentions ends when that search is closed or other words are typed', async () => {
+  const scoped = () => !!controller!.getState().earlier;
+  const ask = async () => {
+    search.searchEarlier('fox', { sectionIndex: 0, charOffset: 12 });
+    search.show(true);
+    await done();
+    expect([scoped(), controller!.getState().count]).toEqual([true, 1]);
+  };
+  await ask();
+  search.show(false); // another tab
+  search.show(true);
+  expect(scoped()).toBe(true);
+  search.setQuery('fox '); // the same words
+  expect(scoped()).toBe(true);
+  search.setQuery('one');
+  await done();
+  expect([scoped(), controller!.getState().count]).toEqual([false, 1]);
+  await ask();
+  search.closed();
+  search.show(false);
+  expect(scoped()).toBe(true); // F3 goes on through the mentions
+  search.show(true);
+  await done();
+  expect(controller!.getState()).toMatchObject({ query: 'fox', count: 3 });
+  expect(scoped()).toBe(false);
+});
+
+it('the limit the reader has chosen stays, also after Earlier mentions, and is up to the page again', async () => {
+  page0 = { sectionIndex: 1, charOffset: 0 };
+  await find('fox');
+  search.setScope('earlier');
+  await done();
+  search.closed();
+  search.show(true);
+  expect(controller!.getState()).toMatchObject({ count: 2, earlier: { selected: false } });
+  search.searchEarlier('fox', { sectionIndex: 0, charOffset: 12 });
+  await done();
+  expect(controller!.getState()).toMatchObject({ count: 1, earlier: { selected: true } });
+  search.show(false);
+  search.closed();
+  search.show(true);
+  await done();
+  expect(controller!.getState()).toMatchObject({ count: 2, earlier: { selected: false } });
+});
+
+it('a step goes on from the current match while the reader is at it, else from the page', async () => {
+  page0 = { sectionIndex: 0, charOffset: 0 };
+  search.show(true);
+  await find('fox');
+  const step = (dir: 1 | -1) => {
+    controller!.step(dir);
+    return controller!.getState().active!.id;
+  };
+  shown = false; // words that a style of the book hides are never to be seen
+  expect([step(1), step(1)]).toEqual(['0:2', '0:12']);
+  search.moved('goto', () => false); // on the way there
+  expect(step(1)).toBe('1:4');
+  page0 = { sectionIndex: 0, charOffset: 5 };
+  search.leave();
+  search.moved('goto', () => false);
+  expect(step(1)).toBe('0:12');
+  search.moved('scroll', () => false);
+  expect(step(-1)).toBe('0:2');
+  shown = true;
+  search.moved('scroll', () => true);
+  expect(step(1)).toBe('0:12');
 });

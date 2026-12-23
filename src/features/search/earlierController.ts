@@ -38,6 +38,8 @@ export interface EarlierOptions {
   open(hit: SearchHit): void;
   /** Where the page shown starts. */
   position(): TextPoint | null;
+  /** The reader is at this match, or on the way to it: Enter goes on from there. */
+  isAt?(hit: SearchHit): boolean;
   /** A place as a fraction of the book; null while that is not known. */
   progressAt?(place: TextPoint): number | null;
   /** Default 1000. */
@@ -60,7 +62,10 @@ export class EarlierController implements BookSearch {
   readonly #searcher: BookSearcher;
   readonly #options: EarlierOptions;
   readonly #listeners = new Set<() => void>();
-  #state: SearchState = { ...IDLE, earlier: { before: null, nothing: false, selected: false, here: true } };
+  #state: SearchState = {
+    ...IDLE,
+    earlier: { before: null, nothing: false, selected: false, here: true },
+  };
   /** Where the running or finished search stops. */
   #before: TextPoint | null = null;
   #selected = false;
@@ -152,7 +157,8 @@ export class EarlierController implements BookSearch {
     const before = this.#before;
     if (!page || !before) return;
     const { active } = this.#state;
-    if (!isBefore(page, before)) this.#away = null; // back at the place, or past it
+    if (!isBefore(page, before))
+      this.#away = null; // back at the place, or past it
     else if (this.#away === 'at' && !(active && visible(active))) this.#away = 'on';
     this.#here = !this.#selected && isSame(page, before);
     const { earlier } = this.#state;
@@ -395,8 +401,15 @@ export class EarlierController implements BookSearch {
       if (done) this.#wanted = null;
       return;
     }
-    const from = this.#going ?? this.#state.activeIndex;
-    let to = from < 0 ? (dir > 0 ? 0 : -1) : from + dir;
+    const { active, activeIndex } = this.#state;
+    let to: number;
+    if (this.#going !== null) to = this.#going + dir;
+    else if (active && (this.#options.isAt?.(active) ?? true)) to = activeIndex + dir;
+    else {
+      const next = this.#nextBack();
+      if (next === total && !done) return; // the scan has not come back to the page yet
+      to = dir > 0 ? next : next - 1;
+    }
     if (to === total && (done || this.#first)) to = 0;
     // The first one can be known long before those just after it are.
     if (to < 0) to = done || this.#first ? total - 1 : to;
@@ -404,6 +417,14 @@ export class EarlierController implements BookSearch {
     if (to < 0 || !known || (!this.#back.length && to === 0)) return;
     this.#wanted = null;
     void this.#goTo(to, total);
+  }
+
+  /** Number of the latest match before the page shown; past the last one when there is none. */
+  #nextBack(): number {
+    const page = this.#options.position();
+    if (!page || !this.#state.active) return 0; // none was opened: the latest one of all
+    const i = this.#back.findIndex((match) => isBefore(match, page));
+    return i < 0 ? this.#back.length + this.#head.length : i;
   }
 
   async #goTo(index: number, total: number): Promise<void> {

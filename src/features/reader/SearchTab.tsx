@@ -24,7 +24,7 @@ export function SearchTab({ session, search, focusStamp }: SearchTabProps) {
       <SearchPanel
         state={state}
         focusStamp={focusStamp}
-        onQueryChange={search.setQuery}
+        onQueryChange={session.setSearchQuery}
         onOpen={session.openHit}
         onStep={session.stepSearch}
         onRetry={search.retry}

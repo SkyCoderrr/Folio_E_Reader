@@ -273,6 +273,7 @@ export class ReaderSession {
       position: () => (this.#ready && this.#renderer ? this.#renderer.getLocator() : null),
       sectionChars: () => this.#sectionChars,
       colors: () => searchMarks(useSettings.getState().effectiveStyle.colors),
+      visible: (hit) => this.#hitOnPage(hit),
       progressAt: (at) => this.placeOf(at).progress,
       changed: (search) => this.#set({ search }),
     });
@@ -933,10 +934,11 @@ export class ReaderSession {
   };
 
   #hitOnPage = (hit: SearchHit): boolean => !!this.#renderer?.getLocatorRect(hit.locator);
-  /** The search goes to a match, unless it can be read where it is. */
+  /** The search goes to a match, unless it can be read where it is. A panel that lies over the text makes way for it. */
   #goToHit = (hit: Pick<SearchHit, 'locator'>): void => {
     if (this.#ready) this.notes.deselect(); // a highlight or a note is meant for the match now
     this.#goToText(hit, true);
+    this.#closeFloatingSidebar();
   };
   #goToText(hit: Pick<SearchHit, 'locator'>, stepping: boolean): void {
     const renderer = this.#renderer;
@@ -953,11 +955,8 @@ export class ReaderSession {
     this.#noteVisit++; // the match may still have to be found
     this.#state.search?.step(dir);
   };
-  /** A row of the results: a panel that lies over the text makes way for the match. */
-  openHit = (hit: SearchHit): void => {
-    this.#state.search?.open(hit);
-    this.#closeFloatingSidebar();
-  };
+  /** A row of the results. */
+  openHit = (hit: SearchHit): void => this.#state.search?.open(hit);
 
   #goToPlace(locator: Locator): void {
     this.#search.leave();
@@ -1243,6 +1242,7 @@ export class ReaderSession {
     // A search is for a single use too: it never opens by itself with the next book.
     if (!sidebar.open || sidebar.tab !== 'search') this.#rememberSidebar(sidebar.open);
     const searched = before.open && before.tab === 'search';
+    if (!sidebar.open) this.#search.closed();
     if (sidebar.open && sidebar.tab === 'search') this.#search.show(true);
     // The other tabs leave the match alone that F3 marked while the search was closed.
     else if (searched && !sidebar.open && this.#sidebarFloats('search')) this.#search.keepCurrent();
@@ -1284,6 +1284,7 @@ export class ReaderSession {
     this.#enterSidebar(byKey);
     this.#setSidebar({ animate: !byKey, field: ++this.#fieldStamp });
   };
+  setSearchQuery = (query: string): void => this.#search.setQuery(query);
   setSearchScope = (scope: SearchScope): void => this.#search.setScope(scope);
   /** The toolbar button. */
   toggleSearch = (): void => {

@@ -326,6 +326,20 @@ describe('SearchPanel', () => {
     expect(on.onRetry).toHaveBeenCalledOnce();
   });
 
+  it('offers the whole book where only the earlier text was searched, and nothing was found', async () => {
+    const onScopeChange = vi.fn();
+    const whole = () =>
+      [...box.querySelectorAll('button')].find((b) => b.textContent === 'Search the whole book');
+    const s = await state('zebra');
+    await show(s, { onScopeChange });
+    expect(whole()).toBeUndefined();
+    const earlier = { before: 0.1, nothing: false, selected: false, here: true };
+    await show({ ...s, earlier }, { onScopeChange });
+    await act(async () => whole()!.click());
+    expect(onScopeChange).toHaveBeenCalledExactlyOnceWith('book');
+    expect(document.activeElement).toBe(field());
+  });
+
   it('leads to the matches outside the list, and keeps the focus in it', async () => {
     const onShowMore = vi.fn();
     const button = (name: string) =>

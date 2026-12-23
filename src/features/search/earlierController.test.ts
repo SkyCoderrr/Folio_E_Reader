@@ -27,17 +27,20 @@ function bookOf(bodies: string[]): BookSource {
 }
 
 let page: TextPoint | null;
+let isAt: boolean;
 const open = vi.fn();
 beforeEach(() => {
   read = [];
   broken = new Set();
   page = null;
+  isAt = true;
   open.mockClear();
 });
 const make = (bodies: string[], maxListed?: number) =>
   new EarlierController(new BookSearcher(bookOf(bodies)), {
     open,
     position: () => page,
+    isAt: () => isAt,
     progressAt: (at) => at.sectionIndex / bodies.length,
     maxListed,
   });
@@ -294,4 +297,23 @@ it('waits for the page after the text was divided anew', async () => {
   c.resume();
   await done(c);
   expect(c.getState().count).toBe(2);
+});
+
+it('steps on from the page once the reader has left the match', async () => {
+  const c = make(BOOK);
+  c.search('fox', CUT);
+  await done(c);
+  const step = async (dir: 1 | -1) => {
+    open.mockClear();
+    c.step(dir);
+    await vi.waitFor(() => expect(open).toHaveBeenCalledOnce());
+    return c.getState().active!.id;
+  };
+  expect(await step(1)).toBe('3:16');
+  isAt = false;
+  page = { sectionIndex: 2, charOffset: 0 };
+  expect(await step(1)).toBe('1:13');
+  expect(await step(-1)).toBe('3:4');
+  page = { sectionIndex: 0, charOffset: 0 };
+  expect(await step(1)).toBe('3:16'); // nothing before it: round to the latest
 });

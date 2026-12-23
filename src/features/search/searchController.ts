@@ -81,8 +81,10 @@ export interface TextPosition {
 export interface SearchControllerOptions {
   /** Shows a match: goTo(hit.locator), then paint it. */
   open(hit: SearchHit): void;
-  /** Where the reader is now: the first Enter goes to the next match from here. */
+  /** Where the page shown starts: Enter goes to the next match from here. */
   position?: () => TextPosition | null;
+  /** The reader is at this match, or on the way to it: Enter goes to the next one from there. */
+  isAt?: (hit: SearchHit) => boolean;
   sectionChars?: () => readonly number[] | null;
   /** Default 1000. */
   maxListed?: number;
@@ -387,8 +389,9 @@ export class SearchController implements BookSearch {
     }
     let to: number;
     // Enter again while the list is on its way to the last target: go on from that one.
-    const current =
-      this.#moving !== null && this.#moving >= 0 ? this.#moving : this.#state.activeIndex;
+    const { active, activeIndex } = this.#state;
+    const at = active && (this.#options.isAt?.(active) ?? true) ? activeIndex : -1;
+    const current = this.#moving !== null && this.#moving >= 0 ? this.#moving : at;
     if (current >= 0) to = current + dir;
     else {
       const here = this.#options.position?.() ?? { sectionIndex: 0, charOffset: 0 };

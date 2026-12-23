@@ -9,10 +9,13 @@
  *    one while the search was closed. Only that match is marked, until Escape or until the reader has
  *    read past it.
  *  - 'none': the search was closed.
+ *
+ * Earlier mentions is a question about one word: what comes before it is searched until that search
+ * is closed or other words are typed. Then the scope is again the one the reader has chosen.
  */
 import type { BookSource } from '../../../engine/book/BookSource';
 import type { LoadEvent, RelocateReason } from '../../../engine/renderers/Renderer';
-import { BookSearcher, clearSearchHits, paintSearchHits, type MarkColors, type SearchHit, type TextPoint } from '../../../engine/search';
+import { BookSearcher, clearSearchHits, foldQuery, paintSearchHits, type MarkColors, type SearchHit, type TextPoint } from '../../../engine/search';
 import { EarlierController } from '../../search/earlierController';
 import { SearchController, type BookSearch, type TextPosition } from '../../search/searchController';
 
@@ -24,6 +27,8 @@ export interface ReaderSearchHooks {
   open(hit: SearchHit): void;
   position(): TextPosition | null;
   sectionChars(): readonly number[] | null;
+  /** The match can be read on the page shown. */
+  visible(hit: SearchHit): boolean;
   /** The marks in the reading theme's colours. */
   colors(): MarkColors;
   /** A place as a fraction of the book; null while that is not known. */
@@ -37,7 +42,12 @@ export class ReaderSearch {
   #source: BookSource | null = null;
   #searcher: BookSearcher | null = null;
   readonly #made: { book?: SearchController; earlier?: EarlierController } = {};
-  #scope: SearchScope = 'book';
+  /** The scope the reader has chosen. */
+  #chosen: SearchScope = 'book';
+  /** Earlier mentions were asked for; 'over': that search was closed, and only F3 still uses it. */
+  #question: 'open' | 'over' | null = null;
+  /** The match the reader was brought to, until they read on or go elsewhere. */
+  #cameTo: SearchHit | null = null;
   /** The one of the present scope. */
   #controller: BookSearch | null = null;
   #shown: Shown = 'none';
@@ -65,18 +75,25 @@ export class ReaderSearch {
     if (this.#scope === 'earlier') this.#made.earlier?.resume();
   }
 
+  get #scope(): SearchScope {
+    return this.#question ? 'earlier' : this.#chosen;
+  }
+
   /** What comes before the page shown, or the whole book, for the words that are typed already. */
   setScope(scope: SearchScope): void {
-    if (scope === this.#scope) return;
+    if (scope !== this.#scope) this.#startAgain(scope);
+  }
+  /** The words that are typed already, in the scope the reader has chosen. */
+  #startAgain(chosen: SearchScope): void {
     const query = this.#controller?.getState().query ?? '';
-    this.#switchTo(scope);
-    if (scope === 'earlier') this.#made.earlier?.search(query);
+    this.#switchTo(chosen);
+    if (chosen === 'earlier') this.#made.earlier?.search(query);
     else this.setQuery(query);
   }
 
   /** The words at `before` in what comes before them. */
   searchEarlier(query: string, before: TextPoint): void {
-    this.#switchTo('earlier');
+    this.#switchTo(this.#chosen, 'open');
     this.#made.earlier?.search(query, before);
   }
   /** The words anywhere. */
@@ -84,10 +101,12 @@ export class ReaderSearch {
     this.#switchTo('book');
     this.setQuery(query);
   }
-  #switchTo(scope: SearchScope): void {
-    if (scope !== this.#scope) {
+  #switchTo(chosen: SearchScope, question: 'open' | null = null): void {
+    const before = this.#scope;
+    this.#chosen = chosen;
+    this.#question = question;
+    if (this.#scope !== before) {
       this.cancelStep();
-      this.#scope = scope;
       this.#controller = null;
     }
     this.#ensure();
@@ -95,13 +114,21 @@ export class ReaderSearch {
   }
 
   setQuery(query: string): void {
+    const now = this.#controller?.getState().query ?? '';
+    if (this.#question && foldQuery(query) !== foldQuery(now)) this.#switchTo(this.#chosen);
     this.#ensure()?.setQuery(query);
+  }
+
+  /** The search was closed, not only left for another tab. */
+  closed(): void {
+    if (this.#question) this.#question = 'over';
   }
 
   /** The Search tab is on screen (or not): the marks come and go with it. */
   show(on: boolean): void {
     if (on) {
       this.#ensure();
+      if (this.#question === 'over') this.#startAgain(this.#chosen);
       // Now, before the sidebar changes how the page is laid out.
       this.#earlier?.refresh();
     } else this.cancelStep();
@@ -122,6 +149,7 @@ export class ReaderSearch {
   /** The reader goes to a place that is no match of the search. */
   leave(): void {
     this.cancelStep();
+    this.#cameTo = null;
     this.#made.earlier?.leave();
   }
 
@@ -145,6 +173,7 @@ export class ReaderSearch {
    */
   moved(reason: RelocateReason | 'measured', visible: (hit: SearchHit) => boolean): void {
     if (reason === 'scroll') {
+      this.#cameTo = null;
       const hit = this.#shown === 'current' && this.#controller?.getState().active;
       if (hit && !visible(hit)) this.#paintAs('none');
     } else if (reason !== 'goto' && reason !== 'measured') return;
@@ -200,7 +229,9 @@ export class ReaderSearch {
     const source = this.#source;
     if (this.#controller || !source) return this.#controller;
     const { position, sectionChars, progressAt } = this.#hooks;
+    const isAt = (hit: SearchHit) => hit === this.#cameTo || this.#hooks.visible(hit);
     const open = (hit: SearchHit) => {
+      this.#cameTo = hit;
       if (this.#shown === 'none') this.#paintAs('current');
       this.#hooks.open(hit);
     };
@@ -210,8 +241,8 @@ export class ReaderSearch {
     if (!controller) {
       controller =
         scope === 'earlier'
-          ? (this.#made.earlier = new EarlierController(searcher, { open, position, progressAt }))
-          : (this.#made.book = new SearchController(source, { open, position, sectionChars, searcher }));
+          ? (this.#made.earlier = new EarlierController(searcher, { open, position, isAt, progressAt }))
+          : (this.#made.book = new SearchController(source, { open, position, isAt, sectionChars, searcher }));
       const own = controller;
       own.subscribe(() => own === this.#controller && this.paint());
     }
