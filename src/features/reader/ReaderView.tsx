@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { BookOpenResult, BookRecord } from '@contract/types';
 import { ALargeSmall, Bookmark, Search } from 'lucide-react';
 import { useBackLabel } from '../../state/navigation';
@@ -66,6 +66,13 @@ const NO_TICKS: readonly number[] = [];
 const TICK_ROOM_PX = 8;
 /** What the way back needs of a page's bottom margin (.marginDock). */
 const MARGIN_PILL_PX = 28;
+
+/** What floats over the text: the wheel turned there moves the book, unless what is under it scrolls itself (liesOnText). */
+const OverText = ({ children }: { children: ReactNode }) => (
+  <div className={chromeStyles.overText} data-over-text="">
+    {children}
+  </div>
+);
 
 /**
  * One ReaderSession per mounted book (created in the effect, so StrictMode's remount gets a fresh
@@ -367,31 +374,33 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
     >
       <div ref={host} className="reader-mount" data-reading-surface="" tabIndex={-1} style={mountShift} />
       <SizeLabel px={state?.sizeLabel.px ?? null} stamp={state?.sizeLabel.stamp ?? 0} />
-      {state && !suspended && (
-        <div className={chromeStyles.marks} data-bookmark-marks="" style={{ ...mountShift, '--accent': 'var(--page-accent)' } as CSSProperties}>
-          {state.marks.map((mark) => (
-            <div key={mark.id} style={{ left: mark.left, top: mark.top }}>
-              <BookmarkMark onClick={() => session?.deleteBookmark(mark.id)} />
-            </div>
-          ))}
-        </div>
-      )}
-      {state?.cue && !suspended && <ArrivalTick cue={state.cue} shift={mountShift} />}
-      {session && state && ready && (
-        <div className={chromeStyles.dock} style={mountShift} data-over-text="">
-          {!turning && jumpPill}
-          {state.auto.visible && (
-            <AutoScrollPill
-              paused={state.auto.state === 'paused'}
-              speedLabel={state.auto.speed.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' px/s'}
-              onAction={(action) => session.handle(action, 'down')}
-              onHold={session.holdAutoPill}
-              focusHome={focusHome}
-            />
-          )}
-        </div>
-      )}
-      {ready && turning && jumpPill && <div className={chromeStyles.marginDock} data-over-text="">{jumpPill}</div>}
+      <OverText>
+        {state && !suspended && (
+          <div className={chromeStyles.marks} data-bookmark-marks="" style={{ ...mountShift, '--accent': 'var(--page-accent)' } as CSSProperties}>
+            {state.marks.map((mark) => (
+              <div key={mark.id} style={{ left: mark.left, top: mark.top }}>
+                <BookmarkMark onClick={() => session?.deleteBookmark(mark.id)} />
+              </div>
+            ))}
+          </div>
+        )}
+        {state?.cue && !suspended && <ArrivalTick cue={state.cue} shift={mountShift} />}
+        {session && state && ready && (
+          <div className={chromeStyles.dock} style={mountShift}>
+            {!turning && jumpPill}
+            {state.auto.visible && (
+              <AutoScrollPill
+                paused={state.auto.state === 'paused'}
+                speedLabel={state.auto.speed.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' px/s'}
+                onAction={(action) => session.handle(action, 'down')}
+                onHold={session.holdAutoPill}
+                focusHome={focusHome}
+              />
+            )}
+          </div>
+        )}
+        {ready && turning && jumpPill && <div className={chromeStyles.marginDock}>{jumpPill}</div>}
+      </OverText>
       {session && state && (
         <TocSidebar
           open={sidebarOpen}
@@ -429,12 +438,14 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
         instant={state?.appearance.byKey ?? false}
         onClose={() => session?.panels.closeAppearance()}
       />
-      {session && ready && !failed && (
-        <NotesLayer session={session} host={host} openMenu={parts.openMenu} focusHome={focusHome} />
-      )}
-      {session && ready && !failed && (
-        <ReferencePanel session={session} host={host} pages={effectivePages} position={position} focusHome={focusHome} />
-      )}
+      <OverText>
+        {session && ready && !failed && (
+          <>
+            <NotesLayer session={session} host={host} openMenu={parts.openMenu} focusHome={focusHome} />
+            <ReferencePanel session={session} host={host} pages={effectivePages} position={position} focusHome={focusHome} />
+          </>
+        )}
+      </OverText>
       {parts.element}
       {state?.end && session && (
         <EndOfBook

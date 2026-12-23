@@ -105,6 +105,11 @@
   transition: opacity var(--dur-chrome-show) ease;
 }
 
+/* Only a name for what is in it: every part has its own place over the text. */
+.overText {
+  display: contents;
+}
+
 /* The bookmark marks lie over the reading surface and move aside with it. */
 .marks {
   position: absolute;

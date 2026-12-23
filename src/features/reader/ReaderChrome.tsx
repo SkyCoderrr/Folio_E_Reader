@@ -362,8 +362,8 @@ export const ReaderChrome = memo(function ReaderChrome({
       <div className={styles.frame} data-pinned={pinned}>
         <main ref={readingRef} className={styles.reading}>{children}</main>
 
-        <div className={styles.chrome} data-visible={visible}>
-          <div ref={topRef} className={styles.top} data-over-text="" {...sensors}>
+        <div className={styles.chrome} data-visible={visible} data-over-text="">
+          <div ref={topRef} className={styles.top} {...sensors}>
             <TitleBar
               title={title}
               leading={leading}
@@ -379,7 +379,7 @@ export const ReaderChrome = memo(function ReaderChrome({
             </div>
           ) : null}
           {footer ? (
-            <footer ref={footRef} className={styles.footer} data-over-text="" {...sensors}>
+            <footer ref={footRef} className={styles.footer} {...sensors}>
               {footer}
             </footer>
           ) : null}

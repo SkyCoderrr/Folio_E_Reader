@@ -107,7 +107,6 @@ export function MarkStrip({
       role="toolbar"
       aria-label={row ? 'Highlight' : 'Selected text'}
       data-tab-first=""
-      data-over-text=""
       data-side={spot?.side}
       style={spot ? { left: spot.left, top: spot.top } : { left: 0, top: 0, visibility: 'hidden' }}
       onKeyDown={onKeyDown}
