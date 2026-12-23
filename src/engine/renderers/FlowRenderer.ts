@@ -92,7 +92,7 @@ export class FlowRenderer implements Renderer {
   #velocity = new ScrollVelocity();
   #raf = 0;
   #resizeRaf = 0;
-  #settle = 0;
+  #settleTimer = 0;
   /** When the movement not reported yet began; 0 = at rest. */
   #movingSince = 0;
   #resizeEnd = 0;
@@ -104,6 +104,8 @@ export class FlowRenderer implements Renderer {
   #lastEnd: boolean | null = null;
   #settlePending = false;
   #held: Held | null = null;
+  /** The anchor that was last reported: the view was moved since if it is another one now (#anchor). */
+  #reported: Anchor | null = null;
   #budget = 0;
   #lastSize = { w: 0, h: 0 };
   #ro: ResizeObserver | null = null;
@@ -220,6 +222,11 @@ export class FlowRenderer implements Renderer {
     }
     return this.#locator(slots, this.#anchor(slots, style));
   }
+  settle(): void {
+    if (!this.#movingSince) return;
+    window.clearTimeout(this.#settleTimer);
+    this.#onSettle();
+  }
   getAnchorCfi(): string | null {
     return this.#slots && this.#style && anchorCfi(this.#anchor(this.#slots, this.#style), this.#opts.locatorBridge);
   }
@@ -305,7 +312,7 @@ export class FlowRenderer implements Renderer {
     this.cancelScrollAnimation();
     cancelAnimationFrame(this.#raf);
     cancelAnimationFrame(this.#resizeRaf);
-    window.clearTimeout(this.#settle);
+    window.clearTimeout(this.#settleTimer);
     window.clearTimeout(this.#resizeEnd);
     this.#ro?.disconnect();
     this.#slots?.scroller.removeEventListener('scroll', this.#onScroll);
@@ -484,8 +491,8 @@ export class FlowRenderer implements Renderer {
     this.#movingSince ||= now;
     // Auto-scroll never rests: without a limit the position, its save and the stats stand still.
     const wait = Math.min(this.#opts.settleMs, Math.max(0, this.#movingSince + MAX_UNREPORTED_MS - now));
-    window.clearTimeout(this.#settle);
-    this.#settle = window.setTimeout(() => this.#onSettle(), wait);
+    window.clearTimeout(this.#settleTimer);
+    this.#settleTimer = window.setTimeout(() => this.#onSettle(), wait);
   };
 
   #scheduleUpdate(): void {
@@ -532,7 +539,7 @@ export class FlowRenderer implements Renderer {
     // Section not loaded yet: emit the approximate locator now, the exact one once it is ready.
     this.#settlePending = !a.range;
     if (a.range) slots.textAnchor = textAnchorOf(a);
-    this.#emitRelocate('scroll', a);
+    this.#emitRelocate(a === this.#reported ? 'resize' : 'scroll', a, true);
   }
 
   #onSectionReady(f: SectionFrame): void {
@@ -586,7 +593,8 @@ export class FlowRenderer implements Renderer {
     this.#emit('layout', null);
   }
 
-  #emitRelocate(reason: RelocateReason, anchor?: Anchor): void {
+  /** `ifNew`: only when it is another position than the last one. */
+  #emitRelocate(reason: RelocateReason, anchor?: Anchor, ifNew = false): void {
     const slots = this.#slots;
     const style = this.#style;
     if (!slots || !style) return;
@@ -597,7 +605,8 @@ export class FlowRenderer implements Renderer {
     // it, which share a char offset and differ in the CFI only.
     const key = `${locator.sectionIndex}:${locator.charOffset}:${locator.cfi ?? ''}:${a.range ? 1 : 0}:${locator.progress === 1}`;
     this.#lastEnd = this.isAtEnd();
-    if (reason === 'scroll' && key === this.#lastKey) return;
+    this.#reported = a;
+    if (ifNew && key === this.#lastKey) return;
     this.#lastKey = key;
     this.#emit('relocate', { locator, reason });
   }

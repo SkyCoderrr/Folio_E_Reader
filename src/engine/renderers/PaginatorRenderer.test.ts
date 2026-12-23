@@ -779,6 +779,20 @@ describe('two-page filmstrip (t20u #6, ADR-005)', () => {
     expect(r.getLocator().charOffset).toBe(1 * state.cpc(state.frames.geometry));
   });
 
+  it('settle ends a slide on its page and reports it, once', async () => {
+    const { r } = await mount(2);
+    const seen: string[] = [];
+    r.on('relocate', ({ reason }) => seen.push(reason));
+    r.settle();
+    r.page(1);
+    frame();
+    expect(seen).toEqual([]);
+    r.settle();
+    expect([visual().x, seen]).toEqual([pitch(), ['scroll']]);
+    settle();
+    expect(seen).toHaveLength(1);
+  });
+
   it('back is the reverse', async () => {
     const { r } = await mount(2);
     r.page(1);

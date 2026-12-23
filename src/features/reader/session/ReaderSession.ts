@@ -666,9 +666,12 @@ export class ReaderSession {
     this.#renderer = null;
   }
 
-  /** Current live locator (kept in #lastLocator for the final save). */
+  /** Current live locator (kept in #lastLocator for the final save). What moved there is reported first. */
   #capture(): Locator | null {
-    if (this.#ready && this.#renderer && this.#host.isConnected) this.#lastLocator = this.#renderer.getLocator();
+    if (this.#ready && this.#renderer && this.#host.isConnected) {
+      this.#renderer.settle();
+      this.#lastLocator = this.#renderer.getLocator();
+    }
     return this.#lastLocator;
   }
 
@@ -821,7 +824,6 @@ export class ReaderSession {
     this.#scheduleMarks();
     this.#setPosition(locator);
     if (this.#ready && !this.#repaging) {
-      // A new size can put the end of the book in view, which is reported as scrolling.
       const moved = (reason === 'scroll' || reason === 'goto') && !(before && samePlace(before, locator));
       this.#persistence?.schedule(locator, moved);
     }

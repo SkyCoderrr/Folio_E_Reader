@@ -10,6 +10,10 @@ import type { CompiledStyle } from '../style/types';
  * The PRD's `cb: (e: unknown) => void` is narrowed to typed payloads via RendererEventMap.
  */
 
+/**
+ * 'scroll': the view was moved over the text, by the reader or gliding to a place close by. 'resize': it
+ * was not, but a new size or the real height of a chapter shows another place, or the end of the book.
+ */
 export type RelocateReason = 'mount' | 'scroll' | 'goto' | 'style' | 'resize';
 
 export interface RelocateEvent {
@@ -66,6 +70,8 @@ export interface Renderer {
    */
   goTo(target: GoToTarget, signal?: AbortSignal): Promise<void>;
   getLocator(): Locator;
+  /** Moving that is not reported yet, because it may still go on, is reported now. For the last save. */
+  settle(): void;
   /** CFI of what getLocator starts at, also at an end without text, where the locator has none. */
   getAnchorCfi(): string | null;
   /** Visible line rectangle in browser viewport coordinates; null for unmounted/off-screen text. */
