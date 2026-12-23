@@ -1,8 +1,9 @@
 import type { ActionId, Keybindings } from '@contract/types';
 
-export type Scope = 'panel' | 'reader.autoscroll' | 'reader' | 'library' | 'app' | 'global';
+export type Scope = 'panel' | 'leave' | 'reader.autoscroll' | 'reader' | 'library' | 'app' | 'global';
 export const SCOPE_PRIORITY: Scope[] = [
   'panel',
+  'leave',
   'reader.autoscroll',
   'reader',
   'library',
@@ -77,12 +78,18 @@ export const CHROME_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
   'annotation.highlight',
   'annotation.note',
 ]);
-/** Whether `action` is routed in `scope` ('panel' carries the chrome subset of the reader). */
+/**
+ * They belong to the book, which has its own way to go back and to be left, and lead back from every
+ * other screen as well (the 'leave' scope, navigation.ts).
+ */
+const LEAVES: ReadonlySet<ActionId> = new Set<ActionId>(['book.close', 'history.back']);
+/** Whether `action` is routed in `scope` ('panel' and 'leave' carry a part of the reader's actions). */
 export function inScope(action: ActionId, scope: Scope): boolean {
   if (scope === 'panel') return CHROME_ACTIONS.has(action);
+  if (scope === 'leave') return LEAVES.has(action);
   return actionScope(action) === scope;
 }
-/** Where the action works: the shortcut editor groups by it and looks for conflicts in it. */
+/** Where the action belongs: the shortcut editor groups by it. Where it works as well: worksIn. */
 export function actionScope(action: ActionId): Scope {
   if (['autoscroll.pause', 'autoscroll.faster', 'autoscroll.slower'].includes(action))
     return 'reader.autoscroll';
@@ -94,9 +101,14 @@ export function eventChord(e: KeyboardEvent): string {
   const code = e.code.replace(/^Key([A-Z])$/, '$1').replace(/^Digit([0-9])$/, '$1');
   return `${e.ctrlKey ? 'Ctrl+' : ''}${e.altKey ? 'Alt+' : ''}${e.shiftKey ? 'Shift+' : ''}${code}`;
 }
-/** Whether two actions can be meant by the same key press: an app-wide one works everywhere. */
-export function scopesMeet(a: Scope, b: Scope): boolean {
-  return a === b || a === 'app' || b === 'app';
+/** Whether the action works where those of `place` do: an app-wide one everywhere. */
+export function worksIn(action: ActionId, place: Scope): boolean {
+  const own = actionScope(action);
+  return own === place || own === 'app' || (place === 'library' && LEAVES.has(action));
+}
+/** Whether two actions can be meant by the same key press. */
+export function actionsMeet(a: ActionId, b: ActionId): boolean {
+  return worksIn(a, actionScope(b)) || worksIn(b, actionScope(a));
 }
 /**
  * The chords in use: those the user set, and the defaults of the other actions. A default gives way
@@ -107,7 +119,7 @@ export function effectiveKeymap(overrides: Keybindings = {}) {
   const free = Object.fromEntries(
     (Object.entries(DEFAULT_KEYMAP) as [ActionId, string[]][]).map(([action, chords]) => {
       const taken = own
-        .filter(([other]) => other !== action && scopesMeet(actionScope(other), actionScope(action)))
+        .filter(([other]) => other !== action && actionsMeet(other, action))
         .flatMap(([, theirs]) => theirs);
       return [action, chords.filter((chord) => !taken.includes(chord))];
     }),
@@ -118,4 +130,10 @@ export function effectiveKeymap(overrides: Keybindings = {}) {
       ([action]) => action !== 'chapter.next' && action !== 'chapter.prev',
     ),
   );
+}
+/** The actions that have this chord, whichever of them the place in front of the reader has. */
+export function actionsOf(chord: string, overrides?: Keybindings): ActionId[] {
+  return (Object.entries(effectiveKeymap(overrides)) as [ActionId, string[]][])
+    .filter(([, chords]) => chords.includes(chord))
+    .map(([action]) => action);
 }

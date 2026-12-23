@@ -27,7 +27,7 @@ import { measureEpubSections } from '../../../engine/book/epubMeasurements';
 import { searchMarks, type SearchHit, type TextPoint } from '../../../engine/search';
 import { compileStyle } from '../../../engine/style/compileStyle';
 import { installKeyRouter, isActivationKey, keyOwner } from '../../../engine/input/keyRouter';
-import { actionScope, effectiveKeymap, scopesMeet, type Scope } from '../../../engine/input/keymap';
+import { actionsOf, worksIn, type Scope } from '../../../engine/input/keymap';
 import { AutoScroller, type AutoScrollState } from '../../../engine/input/autoScroller';
 import { SmoothScroller, type HoldUnit } from '../../../engine/input/smoothScroller';
 import { pauseReading, subscribeReadingPause } from '../../../engine/input/pauseBus';
@@ -307,9 +307,7 @@ export class ReaderSession {
         return { sectionIndex, charOffset, length: hit.length };
       },
       taken: (chord) =>
-        (Object.entries(effectiveKeymap(useSettings.getState().settings.keybindings)) as [ActionId, string[]][]).some(
-          ([action, chords]) => chords.includes(chord) && scopesMeet(actionScope(action), 'reader'),
-        ),
+        actionsOf(chord, useSettings.getState().settings.keybindings).some((action) => worksIn(action, 'reader')),
     });
     this.#tracker.configure(stats.enabled, stats.idleTimeoutSec * 1000);
     this.#tracker.visibility(false);

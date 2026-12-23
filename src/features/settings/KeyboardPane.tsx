@@ -21,12 +21,8 @@ import {
 import { Group, Row } from './controls';
 import styles from './settings.module.css';
 
-export interface KeymapEntry extends KeymapRow {
-  actionId: ActionId;
-}
-
 export interface KeyboardPaneProps {
-  keymap: KeymapEntry[];
+  keymap: KeymapRow[];
   bossChord: Chord;
   bossEnabled: boolean;
   debugBuild?: boolean;
@@ -55,7 +51,7 @@ const SCOPE_TITLES: Record<string, string> = {
 };
 
 /** “Find in book” and “Search the library” */
-const names = (rows: KeymapEntry[]) =>
+const names = (rows: KeymapRow[]) =>
   rows
     .map((r) => `“${r.label}”`)
     .join(', ')
@@ -168,7 +164,7 @@ export function KeyboardPane(p: KeyboardPaneProps) {
   }
 
   /** Frees the chords: one write for each action, which can hold several of them. */
-  const take = (from: Iterable<KeymapEntry>, chords: string[]) => {
+  const take = (from: Iterable<KeymapRow>, chords: string[]) => {
     const taken = new Set(chords.map(normalizeChord));
     for (const row of from)
       p.onRebind(
@@ -178,7 +174,7 @@ export function KeyboardPane(p: KeyboardPaneProps) {
   };
 
   /** The defaults may have been given to other actions since: say so before taking them back. */
-  function reset(row: KeymapEntry) {
+  function reset(row: KeymapRow) {
     const taken = row.defaults.flatMap((chord) => {
       const others = findConflicts(p.keymap, row.actionId, chord);
       return others.length ? [{ chord, others }] : [];

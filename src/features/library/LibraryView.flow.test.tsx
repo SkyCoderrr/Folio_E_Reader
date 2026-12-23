@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, useLayoutEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import type { BookRecord } from '@contract/types';
+import type { BookRecord, Keybindings } from '@contract/types';
 import { sampleBooks } from '../../dev/sampleBooks';
 
 vi.mock('../../ui/TitleBar', () => ({ TitleBar: () => null }));
@@ -12,6 +12,7 @@ import { LibraryView, type LibraryViewProps } from './LibraryView';
 import { gridMetrics, ROW } from './gridMetrics';
 import { useNavigationKeys } from '../../state/navigation';
 import { overlays } from '../../state/overlayStore';
+import { useSettings } from '../../state/settingsStore';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -395,4 +396,32 @@ it('gives the keyboard to the books that Add books brought, unless it is somewhe
   expect(document.activeElement).toBe(search());
   await change({ selection: ['m7'], reveal: { ids: ['m7'], asked: true } });
   expect(document.activeElement).toBe(listbox());
+});
+
+it('a key of the reader’s own for something here is not taken by going back', async () => {
+  const add = vi.fn();
+  const before = useSettings.getState().settings;
+  const own = (keybindings: Keybindings) =>
+    act(async () => useSettings.setState({ settings: { ...before, keybindings } }));
+  const press = () => {
+    const e = new KeyboardEvent('keydown', { key: 'w', code: 'KeyW', ctrlKey: true, bubbles: true, cancelable: true });
+    listbox().dispatchEvent(e);
+    window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyW' }));
+    return e.defaultPrevented;
+  };
+  try {
+    await start({ books: all, onAddBooks: add });
+    expect(press()).toBe(true); // nothing to go back to, and never the browser's own
+    expect(add).not.toHaveBeenCalled();
+    await own({ 'library.import': ['Ctrl+W'] });
+    press();
+    expect(add).toHaveBeenCalledTimes(1);
+    // Given to both, as older versions let it be saved.
+    await own({ 'library.import': ['Ctrl+W'], 'book.close': ['Ctrl+W'] });
+    await change({ selection: [now.books[0]!.id] }); // the list has other keys now, after those of the app
+    press();
+    expect(add).toHaveBeenCalledTimes(2);
+  } finally {
+    useSettings.setState({ settings: before });
+  }
 });

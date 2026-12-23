@@ -16,7 +16,7 @@ import { useSettings } from '../../state/settingsStore';
 import { here, useScreenKeys } from '../../state/navigation';
 import { overlays } from '../../state/overlayStore';
 import { installKeyRouter } from '../../engine/input/keyRouter';
-import { effectiveKeymap, eventChord } from '../../engine/input/keymap';
+import { actionsOf, eventChord, worksIn } from '../../engine/input/keymap';
 import { BookDetailsDialog } from './BookDetailsDialog';
 import { BookCard, BookRow, ListHeader } from './BookItems';
 import { BookMenu } from './BookMenu';
@@ -363,10 +363,10 @@ export function LibraryView(props: LibraryViewProps) {
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget || !active) return;
-    const chord = eventChord(e.nativeEvent);
-    const bound = Object.entries(effectiveKeymap(useSettings.getState().settings.keybindings)).some(
-      ([action, chords]) => /^(library|app|settings)\./.test(action) && chords.includes(chord),
-    );
+    const bound = actionsOf(
+      eventChord(e.nativeEvent),
+      useSettings.getState().settings.keybindings,
+    ).some((action) => worksIn(action, 'library'));
     if (bound) return; // the key router's
     const go = (to: number) => {
       e.preventDefault();
