@@ -99,7 +99,7 @@ export function NotesTab({ session }: { session: ReaderSession }) {
         onChange={setFilter}
         field={field}
         onDown={() => panel.current?.querySelector<HTMLElement>('[data-note-row]')?.focus()}
-        onEscape={() => session.closeSidebar(true)}
+        onEscape={() => session.panels.close(true)}
       >
         <span className={styles.count} role="status">
           {narrowed

@@ -8,21 +8,23 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import { BookOpen } from 'lucide-react';
-import { consumePress } from '../../engine/input/pressArbiter';
+import { reportPress, SURFACE_PRESS, type SurfacePress } from '../../engine/input/pressArbiter';
 import { overlays } from '../../state/overlayStore';
 import { TitleBar, type SidebarToggle } from '../../ui/TitleBar';
 import {
   HIDE_GRACE_MS,
-  REVEAL_ZONE_PX,
   chromeWantsVisible,
   inRevealZone,
 } from '../../ui/chromeReveal';
+import { FocusHomeContext } from '../../ui/focusHome';
 import { Menu, type MenuEntry } from '../../ui/Menu';
 import { Popover } from '../../ui/Popover';
 import { Segmented } from '../../ui/Segmented';
 import { useShortcut } from '../../ui/useShortcut';
 import { useThemeTokens, type ReadingColors } from '../../ui/useThemeTokens';
+import { APPEARANCE } from '../appearance/panelMode';
 import { TWO_PAGES_TURN, TWO_PAGES_TURN_ONE } from '../settings/layoutCopy';
+import { focusStop, stopAcrossText } from './pageLinks';
 import { watchFrames } from './session/frameWatch';
 import styles from './ReaderChrome.module.css';
 import '../../ui/tokens.css';
@@ -61,22 +63,18 @@ interface Props {
   /** Called when the chrome's visibility changes. */
   onVisibleChange?: (visible: boolean) => void;
   onClose?: () => void;
-  /** The reader's text: a menu or popover of the bar closed by the pointer returns focus here (G0). */
+  /** The reader's text: whatever opens in the reader and is closed by the pointer returns focus here (G0). */
   focusHome?: () => HTMLElement | null;
-  /**
-   * A press on the reading surface (an element marked `data-reading-surface`, or inside a book
-   * iframe, which reports it as a `reader-pointer-down` event). Return true if it closed a panel:
-   * the press is then consumed (no page turn, link or selection). The Layout popover always closes.
-   */
-  onSurfacePress?: () => boolean;
-  /** The solid reading area. */
+  /** A press on the text or its margin was used up: it closed what was open (overlayStore). */
+  onPressUsed?: (press: SurfacePress) => void;
   autoHideDelayMs?: number;
+  /** The solid reading area. */
   children: ReactNode;
 }
 
 /**
- * The bottom edge reveals the chrome too, for the progress bar in the footer. It is a sliver that is
- * only watched, never covered: links and words on the last line keep their clicks.
+ * The bottom edge reveals the chrome too, for the progress bar in the footer. Both edges are only
+ * watched, never covered: links and words on the first and last line keep their clicks.
  */
 const BOTTOM_ZONE_PX = 24;
 const inEdgeZone = (y: number): boolean =>
@@ -101,7 +99,7 @@ export const ReaderChrome = memo(function ReaderChrome({
   onVisibleChange,
   onClose,
   focusHome,
-  onSurfacePress,
+  onPressUsed,
   children,
   autoHideDelayMs = HIDE_GRACE_MS,
 }: Props) {
@@ -113,38 +111,9 @@ export const ReaderChrome = memo(function ReaderChrome({
   const [layoutOpen, setLayoutOpen] = useState(false);
   const [commandsOpen, setCommandsOpen] = useState(false);
   const menuOpen = menuOpenProp || layoutOpen || commandsOpen;
-  // Pressing the reading surface closes an open popover/menu and any panel the owner reports
-  // (t24u); such a press is consumed for its whole lifetime (#12, PressArbiter). What was open is
-  // read from the overlay store when the press starts (Base UI's own close commits later). A press
-  // inside a book iframe never reaches this document: the iframe reports it and consumes it there.
   const readingRef = useRef<HTMLElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const footRef = useRef<HTMLElement>(null);
-  const pressRef = useRef(onSurfacePress);
-  useEffect(() => {
-    pressRef.current = onSurfacePress;
-  });
-  useEffect(() => {
-    const main = readingRef.current;
-    if (!main) return;
-    const onSurface = (e: Event) => {
-      const target = e.target as Element | null;
-      if (!target?.closest?.('[data-reading-surface]')) return;
-      const fromBook = e.type === 'reader-pointer-down';
-      if (!fromBook && (e as PointerEvent).button !== 0) return;
-      const popupOpen = overlays.has('modal');
-      const closed = pressRef.current?.() ?? false;
-      if (!popupOpen && !closed) return;
-      if (fromBook) (e as CustomEvent<{ consumed: boolean }>).detail.consumed = true;
-      else consumePress(main); // page margin: no selection, no page turn
-    };
-    main.addEventListener('pointerdown', onSurface, true);
-    main.addEventListener('reader-pointer-down', onSurface);
-    return () => {
-      main.removeEventListener('pointerdown', onSurface, true);
-      main.removeEventListener('reader-pointer-down', onSurface);
-    };
-  }, []);
   const flowKey = useShortcut('layout.toggleFlow');
   const flowHint = useId();
   const twoPages = layout?.pagesPerView === 2;
@@ -184,19 +153,57 @@ export const ReaderChrome = memo(function ReaderChrome({
   const visible = wants || (lingering && !hideNow);
 
   useEffect(() => onVisibleChange?.(visible), [visible, onVisibleChange]);
-
-  // Pointer position over the host document and, for the bottom edge, inside the book's own
-  // documents (the top strip below covers those). A drag that selects text down there is not a
-  // reach for the bar.
+  const visibleRef = useRef(visible);
+  const usedRef = useRef(onPressUsed);
   useEffect(() => {
-    const onMove = (e: PointerEvent) => setPointerInZone(inEdgeZone(e.clientY));
+    visibleRef.current = visible;
+    usedRef.current = onPressUsed;
+  });
+
+  // One report of a press for the page's margin and the book's frames (PressArbiter); the overlay
+  // store says what it closes. A finger cannot know what a hidden bar has under it: its first tap there
+  // only brings the bar up, once it is over, and the next one on the text lets it go.
+  useEffect(() => {
+    const main = readingRef.current;
+    if (!main) return;
+    const overBar = (y: number) =>
+      y < topRef.current!.getBoundingClientRect().bottom || y >= (footRef.current?.getBoundingClientRect().top ?? Infinity);
+    const onDown = (e: PointerEvent) => {
+      const surface = (e.target as Element | null)?.closest?.('[data-reading-surface]');
+      if (surface) reportPress(e, surface, main);
+    };
+    const onPress = (e: Event) => {
+      if (!(e.target as Element | null)?.closest?.('[data-reading-surface]')) return;
+      const press = (e as CustomEvent<SurfacePress>).detail;
+      press.consumed = overlays.press(press);
+      if (press.consumed) usedRef.current?.(press);
+      else if (!press.touch) return;
+      else if (!overBar(press.y)) setPointerInZone(false);
+      else if (!visibleRef.current) {
+        press.consumed = 'press';
+        press.clicked = () => setPointerInZone(true);
+      }
+    };
+    main.addEventListener('pointerdown', onDown, true);
+    main.addEventListener(SURFACE_PRESS, onPress);
+    return () => {
+      main.removeEventListener('pointerdown', onDown, true);
+      main.removeEventListener(SURFACE_PRESS, onPress);
+    };
+  }, []);
+
+  // Pointer position over the host document and inside the book's own documents. A drag that selects
+  // text at an edge is not a reach for the bar, and a finger there is a press (above).
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => e.pointerType !== 'touch' && setPointerInZone(inEdgeZone(e.clientY));
     const onLeave = () => setPointerInZone(false);
     window.addEventListener('pointermove', onMove);
     document.documentElement.addEventListener('pointerleave', onLeave);
     const unwatch = watchFrames(readingRef.current!, (doc, frame) => {
       const inBook = (e: PointerEvent) =>
+        e.pointerType !== 'touch' &&
         setPointerInZone(e.buttons === 0 && inEdgeZone(frame.getBoundingClientRect().top + e.clientY));
-      const out = (e: PointerEvent) => !e.relatedTarget && setPointerInZone(false);
+      const out = (e: PointerEvent) => e.pointerType !== 'touch' && !e.relatedTarget && setPointerInZone(false);
       doc.addEventListener('pointermove', inBook);
       doc.addEventListener('pointerout', out);
       return () => {
@@ -213,12 +220,9 @@ export const ReaderChrome = memo(function ReaderChrome({
 
   // Hidden chrome is not focusable, so Tab could never reach it. Show it before the browser looks for
   // the next control (synchronously: the search follows the key event); focusWithin keeps it from there.
-  // From the text itself Tab goes to the toolbar first, and on from there through the links in the text;
-  // an open panel that is there to be used (`data-tab-first`) comes before both.
-  const visibleRef = useRef(visible);
-  useEffect(() => {
-    visibleRef.current = visible;
-  });
+  // From the text itself Tab goes to the toolbar first, and on from there through the links on the page
+  // shown; an open panel that is there to be used (`data-tab-first`) comes before both. Tab never moves
+  // the page, so the browser, which goes to any link of the chapter, has no say in the text.
   useEffect(() => {
     const onTab = (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || overlays.covering()) return;
@@ -229,13 +233,17 @@ export const ReaderChrome = memo(function ReaderChrome({
         });
         window.setTimeout(() => setTabbing(false));
       }
+      const text = focusHome?.();
+      if (!text) return;
       const a = document.activeElement;
-      if (e.shiftKey || (a !== document.body && a !== focusHome?.())) return;
       const start = readingRef.current?.querySelector('[data-tab-first]') ?? topRef.current;
-      const first = start?.querySelector<HTMLElement>('[data-tab-stop], button:not(:disabled)');
-      if (!first) return;
+      const inText = !a || a === document.body || text.contains(a);
+      const to =
+        stopAcrossText(text, e.shiftKey) ??
+        (inText && !e.shiftKey ? start?.querySelector<HTMLElement>('[data-tab-stop], button:not(:disabled)') : null);
+      if (!to) return;
       e.preventDefault();
-      first.focus();
+      focusStop(to);
     };
     window.addEventListener('keydown', onTab);
     return () => window.removeEventListener('keydown', onTab);
@@ -273,7 +281,8 @@ export const ReaderChrome = memo(function ReaderChrome({
             label="Layout"
             open={layoutOpen}
             onOpenChange={setLayoutOpen}
-            focusHome={focusHome}
+            over={APPEARANCE}
+            stays
             trigger={
               <button type="button" className={styles.textButton} aria-label="Layout" title="Layout">
                 <span className={styles.wideLabel}>
@@ -335,7 +344,6 @@ export const ReaderChrome = memo(function ReaderChrome({
         {commands ? (
           <Menu
             onOpenChange={setCommandsOpen}
-            focusHome={focusHome}
             items={commands}
             trigger={
               <button type="button" className={styles.iconButton} aria-label="More">
@@ -348,41 +356,34 @@ export const ReaderChrome = memo(function ReaderChrome({
     ) : undefined;
 
   return (
-    <div className={styles.frame} data-pinned={pinned}>
-      <main ref={readingRef} className={styles.reading}>{children}</main>
+    <FocusHomeContext value={focusHome}>
+      <div className={styles.frame} data-pinned={pinned}>
+        <main ref={readingRef} className={styles.reading}>{children}</main>
 
-      {/* Reveal strip: pointer events inside iframes never reach window listeners. */}
-      <div
-        className={styles.revealStrip}
-        style={{ height: REVEAL_ZONE_PX }}
-        onPointerEnter={() => setPointerInZone(true)}
-        onPointerLeave={() => setPointerInZone(false)}
-        aria-hidden="true"
-      />
-
-      <div className={styles.chrome} data-visible={visible}>
-        <div ref={topRef} className={styles.top} {...sensors}>
-          <TitleBar
-            title={title}
-            leading={leading}
-            actions={barActions}
-            sidebar={sidebar}
-            captionActive={visible}
-            onClose={onClose}
-          />
-        </div>
-        {readout ? (
-          <div className={styles.readout} data-testid="footer-readout">
-            {readout}
+        <div className={styles.chrome} data-visible={visible}>
+          <div ref={topRef} className={styles.top} data-over-text="" {...sensors}>
+            <TitleBar
+              title={title}
+              leading={leading}
+              actions={barActions}
+              sidebar={sidebar}
+              captionActive={visible}
+              onClose={onClose}
+            />
           </div>
-        ) : null}
-        {footer ? (
-          <footer ref={footRef} className={styles.footer} {...sensors}>
-            {footer}
-          </footer>
-        ) : null}
+          {readout ? (
+            <div className={styles.readout} data-testid="footer-readout">
+              {readout}
+            </div>
+          ) : null}
+          {footer ? (
+            <footer ref={footRef} className={styles.footer} data-over-text="" {...sensors}>
+              {footer}
+            </footer>
+          ) : null}
+        </div>
       </div>
-    </div>
+    </FocusHomeContext>
   );
 });
 

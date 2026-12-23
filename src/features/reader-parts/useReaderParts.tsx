@@ -10,7 +10,7 @@ import { bookHref, type Footnote } from './footnotes';
 import { ImageViewer, type ViewerImage } from './ImageViewer';
 import { surfaceOf, useBookMove, type AnchorRect, type Place } from './place';
 import { ReaderContextMenu } from './ReaderContextMenu';
-import type { PointedContext, ReaderContext } from './readerContext';
+import type { ReaderContext } from './readerContext';
 import { readerMenuItems, type ReaderMenuInfo } from './readerMenu';
 import type { SelectionActions } from './selectionMenu';
 import { useLast } from './useLast';
@@ -43,7 +43,7 @@ type Open =
       place: Place;
       source: BookSource;
     }
-  | { kind: 'menu'; context: ReaderContext; place: Place }
+  | { kind: 'menu'; context: ReaderContext }
   | { kind: 'image'; image: ViewerImage }
   | { kind: 'link'; url: string };
 
@@ -51,7 +51,7 @@ export interface ReaderParts {
   /** Stable. Call for every renderer 'load' event with the book it belongs to. */
   attach: (event: LoadEvent, source: BookSource) => () => void;
   /** Stable. The context menu for something that was not right-clicked. */
-  openMenu: (asked: PointedContext) => void;
+  openMenu: (context: ReaderContext) => void;
   open: boolean;
   /**
    * The picture viewer or the link dialog is open: keep the chrome from hiding (ReaderChrome
@@ -126,6 +126,7 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
     [show, close],
   );
 
+  const openMenu = useCallback((context: ReaderContext) => show({ kind: 'menu', context }), [show]);
   const surface = useRef<{ el: Element; off: () => void } | null>(null);
   useEffect(
     () => () => {
@@ -136,13 +137,11 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
   );
   const attach = useCallback(
     (event: LoadEvent, book: BookSource) => {
-      const onContext = (context: ReaderContext, place: Place) =>
-        show({ kind: 'menu', context, place });
       const frame = event.doc.defaultView?.frameElement as HTMLIFrameElement | null | undefined;
       const el = frame && surfaceOf(frame);
       if (el && el !== surface.current?.el) {
         surface.current?.off();
-        surface.current = { el, off: attachSurfaceMenu(el, onContext) };
+        surface.current = { el, off: attachSurfaceMenu(el, openMenu) };
       }
       return attachBookInteractions(event, book, {
         onNote: (request) => showNote(request, book),
@@ -150,12 +149,11 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
         onExternalLink: (url) => show({ kind: 'link', url }),
         onImage: (image) => show({ kind: 'image', image }),
         onText: (...at) => latest.current.onText?.(...at) ?? false,
-        onContext,
+        onContext: openMenu,
       });
     },
-    [show, showNote],
+    [show, showNote, openMenu],
   );
-  const openMenu = useCallback(({ context, place }: PointedContext) => show({ kind: 'menu', context, place }), [show]);
   useBookMove(open && 'place' in open ? open.place : null, close);
   const context = open?.kind === 'menu' ? open.context : null;
   const clicked = useLast(context);
@@ -229,7 +227,6 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
           url={open?.kind === 'link' ? open.url : null}
           onOpen={options.onOpenUrl}
           onClose={close}
-          focusHome={focusHome}
         />
       </>
     ),

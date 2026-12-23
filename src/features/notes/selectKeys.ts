@@ -1,10 +1,11 @@
 /**
  * Selecting text without a mouse. Shift and an arrow selects the first word on the page. From there
  * the arrows alone take the selection from word to word and from line to line, Shift with them makes
- * it longer or shorter as everywhere, and Escape drops it. Nothing here moves the page: it stays
- * among the words that can be seen.
+ * it longer or shorter as everywhere. Nothing here moves the page: it stays among the words that can
+ * be seen. Escape drops it as it does any selection (ReaderSession).
  */
 import { eventChord } from '../../engine/input/keymap';
+import { SURFACE_PRESS } from '../../engine/input/pressArbiter';
 import { isForwardedEvent } from '../../engine/renderers/flow/eventForward';
 import {
   offsetOfBoundary,
@@ -204,7 +205,7 @@ export function selectWithKeys(surface: HTMLElement, on: SelectKeysHooks): () =>
   const onKey = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.metaKey) return;
     const to = ARROWS[e.key];
-    if (!to && e.key !== 'Escape') return;
+    if (!to) return;
     const done = () => {
       e.preventDefault();
       e.stopPropagation(); // the arrows turn pages otherwise
@@ -223,13 +224,7 @@ export function selectWithKeys(surface: HTMLElement, on: SelectKeysHooks): () =>
       );
     });
     const mine = !!section && section.doc === own;
-    if (!to) {
-      if (!mine || e.shiftKey || e.ctrlKey) return;
-      on.onChange();
-      selection(section.doc)?.removeAllRanges();
-      own = null;
-      done();
-    } else if (!e.shiftKey) {
+    if (!e.shiftKey) {
       if (!mine || e.ctrlKey) return;
       move(section, selection(section.doc)!.getRangeAt(0), to);
       done();
@@ -245,12 +240,10 @@ export function selectWithKeys(surface: HTMLElement, on: SelectKeysHooks): () =>
   };
   const press = () => (own = null);
   surface.addEventListener('keydown', onKey);
-  surface.addEventListener('pointerdown', press, true);
-  surface.addEventListener('reader-pointer-down', press); // in a page
+  surface.addEventListener(SURFACE_PRESS, press);
   return () => {
     surface.removeEventListener('keydown', onKey);
-    surface.removeEventListener('pointerdown', press, true);
-    surface.removeEventListener('reader-pointer-down', press);
+    surface.removeEventListener(SURFACE_PRESS, press);
   };
 }
 

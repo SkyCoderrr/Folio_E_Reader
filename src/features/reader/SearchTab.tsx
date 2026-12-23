@@ -32,7 +32,7 @@ export function SearchTab({ session, search, focusStamp }: SearchTabProps) {
         onScopeChange={session.setSearchScope}
         onKeep={onKeep}
         onHitMenu={(hit, at, row) => setMenu({ hit, ...at, row })}
-        onClose={session.closeSearch}
+        onClose={() => session.panels.close(true)}
       />
       <ReaderContextMenu
         at={menu}

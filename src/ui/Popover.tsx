@@ -1,8 +1,8 @@
 import { useCallback, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Popover as BasePopover } from '@base-ui/react/popover';
 import { useOverlay } from '../state/overlayStore';
-import { useBookPress } from './bookPress';
 import { closeFocus, fromKeyboard } from './closeFocus';
+import { useFocusHome } from './focusHome';
 import styles from './kit.module.css';
 
 export interface PopoverProps {
@@ -11,11 +11,15 @@ export interface PopoverProps {
   label: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** Where a pointer close sends focus (the reader's text); default the trigger. See closeFocus. */
+  /** Where a pointer close sends focus; default the reader's text, outside the reader the trigger. */
   focusHome?: () => HTMLElement | null;
+  /** The panel it lies over, or that it is a part of (overlayStore). */
+  over?: string;
+  /** It stays while the book is scrolled: it holds a setting that is judged in the text. */
+  stays?: boolean;
 }
 
-/** Grows from the trigger: 150 ms scale 0.97 -> 1 + opacity (PRD 6.6). A modal overlay while open (#13). */
+/** Grows from the trigger: 150 ms scale 0.97 -> 1 + opacity (PRD 6.6). What closes it: overlayStore. */
 export function Popover({
   trigger,
   children,
@@ -23,32 +27,34 @@ export function Popover({
   open,
   onOpenChange,
   focusHome,
+  over,
+  stays,
 }: PopoverProps) {
+  const text = useFocusHome();
+  const home = focusHome ?? text;
   const [inner, setInner] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const openedByKeyboard = useRef(false);
   const finalFocus = useCallback(
-    (closeType: string) => {
-      const byKeyboard = openedByKeyboard.current;
+    () => {
+      const byKey = openedByKeyboard.current;
       openedByKeyboard.current = false; // the next time it may be opened from elsewhere (`open`)
       return closeFocus({
-        closeType,
         popup: popup.current,
         trigger: triggerRef.current,
-        openedByKeyboard: byKeyboard,
-        home: focusHome,
+        openedByKeyboard: byKey,
+        home,
       });
     },
-    [focusHome],
+    [home],
   );
   const isOpen = open ?? inner;
   const change = (next: boolean) => {
     setInner(next);
     onOpenChange?.(next);
   };
-  useOverlay(useId(), 'modal', isOpen);
-  useBookPress(isOpen, () => change(false)); // a press in the book is an outside press too
+  useOverlay(useId(), 'popover', isOpen, () => change(false), { over, stays });
   return (
     <BasePopover.Root
       open={isOpen}

@@ -28,6 +28,7 @@ function rig(hz = 60, paged = false, reduced = false) {
         holdMove: () => false,
         holdEnd: () => {},
         canPage: () => true,
+        wheel: () => {},
       }
     : {
         kind: 'continuous' as const,

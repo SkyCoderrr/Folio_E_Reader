@@ -1,3 +1,5 @@
+/** The panel in the overlay store. */
+export const APPEARANCE = 'reader.appearance';
 /** Narrowest text column worth judging a margin or a line width in, beside the open panel. */
 export const PANEL_PUSH_MIN_WIDTH = 800;
 

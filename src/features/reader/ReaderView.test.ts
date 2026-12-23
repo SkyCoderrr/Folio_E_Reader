@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
   saved: null as Locator | null,
   pages: null as unknown,
   stop: vi.fn(),
+  wheel: vi.fn(),
   unsubscribe: vi.fn(),
   getLocator: vi.fn(),
   /** Under way until a test reports the arrival (relocate 'goto'), like a section that is loading. */
@@ -134,6 +135,7 @@ vi.mock('../../engine/input/smoothScroller', () => ({
       mocks.scrollerSettings(value);
     }
     stop = mocks.stop;
+    wheel = mocks.wheel;
     setReducedMotion = vi.fn();
   },
 }));
@@ -631,6 +633,7 @@ it('returns focus to the reader when Escape closes a focused TOC', async () => {
   expect(back).not.toHaveBeenCalled();
 });
 it('routes T / Ctrl+B / Esc and mouse toggle with the requested tab and motion', async () => {
+  window.innerWidth = 1280; // the sidebar beside the text: it and Appearance leave each other alone
   await open();
   await key('KeyT');
   expect(sidebar().getAttribute('data-open')).toBe('true');
@@ -1547,6 +1550,63 @@ it('G0: an open menu, popover or dialog turns the reading keys off', async () =>
   await key('PageDown');
   expect(mocks.page).toHaveBeenCalledWith(1);
 });
+it('Escape stops auto-scroll, running or paused, after an open panel and before full screen', async () => {
+  controlledFrames();
+  await open();
+  await key('F11');
+  for (const paused of [false, true]) {
+    await key('KeyS');
+    await key('KeyA');
+    if (paused) await key('Space');
+    await key('Escape');
+    expect(overlays.has('panel')).toBe(false);
+    expect(container.querySelector('[aria-label="Auto-scroll controls"]')).not.toBeNull();
+    await key('Escape');
+    expect(container.querySelector('[aria-label="Auto-scroll controls"]')).toBeNull();
+    expect(mocks.window?.fullscreen).toBe(true);
+  }
+  await key('Escape');
+  expect(mocks.window?.fullscreen).toBe(false);
+});
+
+it('while a popover is open the keys of the other parts take its place, and the reading keys are off', async () => {
+  await open();
+  await relocate({}, 'mount');
+  const close = vi.fn();
+  const popover = () => act(async () => overlays.open({ id: 'x', kind: 'popover', close }));
+  await popover();
+  await key('PageDown');
+  await key('Space');
+  expect(mocks.page).not.toHaveBeenCalled();
+  expect(close).not.toHaveBeenCalled();
+  for (const [code, init] of [['KeyT', {}], ['KeyA', {}], ['KeyG', { ctrlKey: true }], ['ArrowLeft', { altKey: true }]] as const) {
+    close.mockClear();
+    await popover();
+    await key(code, init);
+    expect(close, code).toHaveBeenCalledOnce();
+  }
+});
+
+it('the wheel over a bar that lies on the text moves the book, and closes what was opened at a place', async () => {
+  await open();
+  const wheel = (target: Element, init: WheelEventInit = {}) =>
+    act(async () => void target.dispatchEvent(new WheelEvent('wheel', { deltaY: 90, bubbles: true, cancelable: true, ...init })));
+  const bar = container.appendChild(document.createElement('div'));
+  bar.dataset.overText = '';
+  bar.innerHTML = '<button>One</button><p style="overflow-y: auto">long</p>';
+  const close = vi.fn();
+  await act(async () => overlays.open({ id: 'x', kind: 'popover', close }));
+  await wheel(bar.querySelector('button')!);
+  expect(mocks.wheel).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledWith('move');
+  // What scrolls itself keeps the wheel, and Ctrl makes the text larger.
+  Object.defineProperty(bar.querySelector('p')!, 'scrollHeight', { value: 500 });
+  await wheel(bar.querySelector('p')!);
+  await wheel(bar, { ctrlKey: true });
+  await wheel(sidebar());
+  expect(mocks.wheel).toHaveBeenCalledOnce();
+});
+
 it('G0: a pointer click on a chrome button or a TOC entry gives the text the keyboard; keyboard activation keeps focus', async () => {
   await open();
   const mount = container.querySelector('.reader-mount') as HTMLElement;
@@ -1792,7 +1852,7 @@ it('keeps chrome callbacks, command entries and footer stable on unchanged readi
   const before = chrome.mock.calls.at(-1)![0];
   await act(async () => emit('relocate', { locator: { ...mocks.current }, reason: 'scroll' }));
   const after = chrome.mock.calls.at(-1)![0];
-  for (const prop of ['focusHome', 'onSurfacePress', 'footer', 'commands'] as const)
+  for (const prop of ['focusHome', 'onPressUsed', 'footer', 'commands'] as const)
     expect(after[prop]).toBe(before[prop]);
 });
 it('retains a failed global TXT re-split for retry when Settings closes again', async () => {
@@ -2022,10 +2082,9 @@ it('a sidebar over the text closes once it was used, or on a press on the text; 
   expect(sidebar().getAttribute('data-open')).toBe('false');
   expect(document.activeElement).toBe(container.querySelector('.reader-mount'));
   expect(useSettings.getState().settings.ui.tocOpen).toBe(false); // a single use is not remembered
-  const { ReaderChrome } = await import('./ReaderChrome');
-  const pressText = () => vi.mocked(ReaderChrome).mock.calls.at(-1)![0].onSurfacePress!();
+  const pressText = () => overlays.press({ button: 0, shiftKey: false, touch: false, x: 0, y: 0, consumed: false });
   await key('KeyT');
-  await act(async () => void expect(pressText()).toBe(true));
+  await act(async () => void expect(pressText()).toBe('press'));
   expect(sidebar().getAttribute('data-open')).toBe('false');
   window.innerWidth = 1280;
   await key('KeyT');
@@ -2400,6 +2459,7 @@ it('Ctrl+F searches the book in the sidebar; Escape closes it, and the search is
 });
 
 it('Escape in the search field closes the search before another panel, and full screen comes last', async () => {
+  window.innerWidth = 1280;
   bookWithText();
   await open();
   await key('F11');
@@ -2693,9 +2753,14 @@ it('a bookmark keeps whole words to know its place by, and the place itself as i
   );
 });
 
-it('Earlier mentions end when the search is closed: Ctrl+F then searches the whole book', async () => {
+it.each([
+  ['the search is closed', false],
+  ['a search over the contents gives the sidebar back', true],
+])('Earlier mentions end when %s: Ctrl+F then searches the whole book', async (_case, docked) => {
+  if (docked) window.innerWidth = 1400;
   bookWithText();
   await open();
+  if (docked) await key('KeyT');
   const doc = await loadSection(bodies[1]!);
   const text = doc.querySelector('p')!.firstChild!;
   doc.getSelection()!.setBaseAndExtent(text, 4, text, 7);

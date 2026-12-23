@@ -8,7 +8,8 @@ import {
 } from 'react';
 import { Copy, Ellipsis, NotebookPen, Trash2 } from 'lucide-react';
 import type { Annotation } from '@contract/types';
-import { overlays, useOverlay } from '../../state/overlayStore';
+import type { SurfacePress } from '../../engine/input/pressArbiter';
+import { useOverlay } from '../../state/overlayStore';
 import { IconButton } from '../../ui/IconButton';
 import { useBookMove } from '../reader-parts/place';
 import type { Strip } from '../reader/session/readerNotes';
@@ -33,6 +34,10 @@ export interface MarkStripProps {
   onRemove(): void;
   onMore(at: { x: number; y: number }): void;
   onClose(): void;
+  /** Escape: selected text is let go with its bar. */
+  onEscape(): void;
+  /** A press on the text that goes on when it has closed the bar. */
+  passes(press: SurfacePress): boolean;
 }
 
 /**
@@ -50,13 +55,14 @@ export function MarkStrip({
   onRemove,
   onMore,
   onClose,
+  onEscape,
+  passes,
 }: MarkStripProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
   useFocusReturn(ref, focusHome);
   useBookMove(strip.place, onClose);
-  useOverlay('reader.mark-strip', 'panel', true, onClose);
-  useEffect(() => overlays.subscribe(() => overlays.covering() && onClose()), [onClose]);
+  useOverlay('reader.mark-strip', 'bar', true, (by) => (by === 'escape' ? onEscape() : onClose()), { passes });
   // From selected text, where the app's own way to the first panel does not reach.
   useEffect(() => {
     const onTab = (e: globalThis.KeyboardEvent) => {
@@ -101,6 +107,7 @@ export function MarkStrip({
       role="toolbar"
       aria-label={row ? 'Highlight' : 'Selected text'}
       data-tab-first=""
+      data-over-text=""
       data-side={spot?.side}
       style={spot ? { left: spot.left, top: spot.top } : { left: 0, top: 0, visibility: 'hidden' }}
       onKeyDown={onKeyDown}

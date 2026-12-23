@@ -13,8 +13,6 @@ export interface ExternalLinkDialogProps {
   /** Opens it outside Folio, e.g. (url) => invoke('open_external_url', { url }). May reject. */
   onOpen: (url: string) => Promise<unknown> | void;
   onClose: () => void;
-  /** Where focus goes on close: the reading surface. */
-  focusHome?: () => HTMLElement | null;
 }
 
 /** Shows where a link in a book leads before anything leaves the app: book content is untrusted. */
@@ -30,7 +28,6 @@ function LinkDialog({
   raw,
   onOpen,
   onClose,
-  focusHome,
 }: { open: boolean; raw: string } & Omit<ExternalLinkDialogProps, 'url'>) {
   const link = parseExternalUrl(raw);
   const [state, setState] = useState<'idle' | 'opening' | 'failed'>('idle');
@@ -72,7 +69,6 @@ function LinkDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => !next && onClose()}
-      focusHome={focusHome}
       title={
         blocked
           ? 'This link cannot be opened'

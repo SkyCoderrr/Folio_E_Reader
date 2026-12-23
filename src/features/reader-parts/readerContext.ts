@@ -11,7 +11,7 @@ import { readingBlocks } from '../../engine/search';
 import { readPassage, type Passage } from '../passages/passage';
 import { outsideUrl } from './externalUrl';
 import type { ViewerImage } from './ImageViewer';
-import { hostRect, placeOf, type AnchorRect, type Place } from './place';
+import { hostRect, type AnchorRect } from './place';
 
 export interface ReaderContext {
   /** Menu position in the app window. */
@@ -116,18 +116,12 @@ const sections = new WeakMap<HTMLIFrameElement, number>();
 export const noteSection = (iframe: HTMLIFrameElement, index: number) =>
   void sections.set(iframe, index);
 
-export interface PointedContext {
-  context: ReaderContext;
-  /** What the menu belongs to: it closes when this moves. */
-  place: Place;
-}
-
 /** A right-click (or a long press) on something in a book page. */
 export function readerContext(
   e: MouseEvent,
   iframe: HTMLIFrameElement,
   sectionIndex: number,
-): PointedContext {
+): ReaderContext {
   const doc = iframe.contentDocument!;
   const frame = iframe.getBoundingClientRect();
   const target = e.target;
@@ -136,16 +130,13 @@ export function readerContext(
     ? { node: range.startContainer, offset: range.startOffset }
     : caretAt(doc, e.clientX, e.clientY);
   return {
-    context: {
-      x: frame.left + e.clientX,
-      y: frame.top + e.clientY,
-      sectionIndex,
-      charOffset: at ? offsetOfBoundary(buildSectionText(doc), at.node, at.offset) : null,
-      ...selectionOf(doc, range, sectionIndex),
-      image: imageAt(target),
-      link: linkOf(target),
-    },
-    place: placeOf(isElement(target) ? target : doc.documentElement, iframe),
+    x: frame.left + e.clientX,
+    y: frame.top + e.clientY,
+    sectionIndex,
+    charOffset: at ? offsetOfBoundary(buildSectionText(doc), at.node, at.offset) : null,
+    ...selectionOf(doc, range, sectionIndex),
+    image: imageAt(target),
+    link: linkOf(target),
   };
 }
 
@@ -187,7 +178,7 @@ export function selectedOnPage(surface: Element): string {
 export function pageContext(
   surface: Element,
   { target = null, at }: { target?: Element | null; at?: { x: number; y: number } } = {},
-): PointedContext | null {
+): ReaderContext | null {
   const { page, inPage, pages, selected } = pagesShown(surface);
   const first = pages[0];
   if (!first) return null;
@@ -205,17 +196,14 @@ export function pageContext(
       y: page.top + TOP_PX,
     };
   return {
-    context: {
-      ...spot,
-      sectionIndex: sections.get(iframe)!,
-      charOffset: range
-        ? offsetOfBoundary(buildSectionText(doc), range.startContainer, range.startOffset)
-        : null,
-      ...selectionOf(doc, range, sections.get(iframe)!),
-      image: imageAt(largestPicture(pages, page)),
-      link: link ? linkOf(a) : null,
-    },
-    place: placeOf(link ? a! : doc.documentElement, iframe),
+    ...spot,
+    sectionIndex: sections.get(iframe)!,
+    charOffset: range
+      ? offsetOfBoundary(buildSectionText(doc), range.startContainer, range.startOffset)
+      : null,
+    ...selectionOf(doc, range, sections.get(iframe)!),
+    image: imageAt(largestPicture(pages, page)),
+    link: link ? linkOf(a) : null,
   };
 }
 
@@ -223,22 +211,19 @@ export function pageContext(
 export function passageContext(
   { iframe, sectionIndex, range }: { iframe: HTMLIFrameElement; sectionIndex: number; range: Range },
   at: { x: number; y: number },
-): PointedContext {
+): ReaderContext {
   const doc = iframe.contentDocument!;
   const blocks = readingBlocks(doc, range);
   const passage = readPassage(doc, range, sectionIndex);
   return {
-    context: {
-      ...at,
-      sectionIndex,
-      charOffset: offsetOfBoundary(buildSectionText(doc), range.startContainer, range.startOffset),
-      selection: passage?.paragraphs.join('\n') ?? '',
-      searchText: searchTextOf(blocks),
-      passage,
-      image: null,
-      link: null,
-    },
-    place: placeOf(range.startContainer.parentElement ?? doc.documentElement, iframe),
+    ...at,
+    sectionIndex,
+    charOffset: offsetOfBoundary(buildSectionText(doc), range.startContainer, range.startOffset),
+    selection: passage?.paragraphs.join('\n') ?? '',
+    searchText: searchTextOf(blocks),
+    passage,
+    image: null,
+    link: null,
   };
 }
 
