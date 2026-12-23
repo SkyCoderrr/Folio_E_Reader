@@ -145,7 +145,7 @@ const APPEARANCE = 'reader.appearance';
 /** Leaving a book waits this long for its last writes, never longer (the same bound as quitting). */
 const LEAVE_MS = 1500;
 const AUTO_PILL_MS = 1500;
-
+const TICK_MS = 1000;
 /** Keys that go on for as long as they are held: where to, and by what. */
 const HELD: Partial<Record<ActionId, [1 | -1, HoldUnit]>> = {
   'scroll.down': [1, 'line'],
@@ -1586,16 +1586,15 @@ export class ReaderSession {
 
   // ───────────── stats ─────────────
 
-  #visibility = (): void => {
-    this.#tracker.visibility(
-      this.#ready &&
-        this.#focused &&
-        !document.hidden &&
-        !this.#bossHidden &&
-        !this.#suspended &&
-        !overlays.covering(), // a pinned Contents panel still counts as reading
-    );
-  };
+  /** The text is in front of the reader. A panel beside it, or over a part of it, changes nothing. */
+  #inFront = (): boolean =>
+    this.#ready &&
+    this.#focused &&
+    !document.hidden &&
+    !this.#bossHidden &&
+    !this.#suspended &&
+    !overlays.covering();
+  #visibility = (): void => this.#tracker.visibility(this.#inFront());
 
   #tick(): void {
     const stats = useSettings.getState().settings.stats;
@@ -1662,7 +1661,10 @@ export class ReaderSession {
       this.#auto?.pause();
       void this.#tracker.flush().catch(() => undefined);
     });
-    const timer = setInterval(() => this.#tick(), 1000);
+    const timer = setInterval(() => {
+      this.#tick();
+      if (this.#inFront()) this.#history.stayed(TICK_MS);
+    }, TICK_MS);
     this.#stops.push(() => clearInterval(timer));
     // Manual input pauses auto-scroll. Within a panel beside the text (Tab, the wheel over a list)
     // it does not move the reader.
