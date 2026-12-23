@@ -2,7 +2,7 @@
 
 ## Shape
 
-There is exactly one error shape (PRD §10.5):
+There is exactly one error shape:
 
 ```ts
 interface AppError {

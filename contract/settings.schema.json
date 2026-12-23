@@ -276,7 +276,7 @@
     },
     "PageGap": { "description": "Two-page layouts only.", "type": "integer", "minimum": 0, "maximum": 200, "x-unit": "px" },
     "ReadingStyle": {
-      "description": "PRD 8.1. Defaults = builtin.dark.",
+      "description": "Defaults = builtin.dark.",
       "type": "object",
       "additionalProperties": false,
       "required": ["colors", "font", "text", "layout", "cjk"],

@@ -1,6 +1,6 @@
 # File layout (contract v0.14.0)
 
-Source: PRD §9.1, §10.2, §12.1, §12.5. Windows 11 only.
+Windows 11 only.
 
 ## 1. Profile root
 
@@ -45,7 +45,7 @@ profileDir = E_READER_PROFILE_DIR   if the variable is present and valid (isTest
 - **Asset-protocol scope** (commands.md › Book bytes): the configured scope is empty. The covers folder is granted once, at startup (the folder itself, not recursively), because the library shows covers before any book is opened. A library copy is granted as a single file by `book_open`, and the TXT-cache directory of a book (not recursive) by `txt_prepare`. Nothing else under the profile can be read by the webview.
 - In a test profile, the default library folder is `<profileDir>\library\`, which also holds `covers\`. That is harmless: book copies are flat `<id>.epub|.txt` files, and nothing in `covers\` matches that pattern. Rust uses DB rows and its import ownership journal for managed-file recovery; a hash-shaped name alone never establishes ownership.
 
-## 2. Library folder (owner decision 2026-11-09)
+## 2. Library folder
 
 ```
 libraryDir = settings.library.folder                       if non-null
@@ -75,46 +75,37 @@ libraryDir = settings.library.folder                       if non-null
 
 ## 3. Single instance
 
-- One instance per **profile** (WIN-05, PRD §12.5). The key is `com.dany.ereader.` + the first 16 hex chars of BLAKE3(UTF-8 of the lowercased canonical `profileDir`).
+- One instance per **profile** (WIN-05). The key is `com.dany.ereader.` + the first 16 hex chars of BLAKE3(UTF-8 of the lowercased canonical `profileDir`).
 - Retain bundle identifier `com.dany.ereader`. Use a `Local\<profile-key>` named mutex (the key above) scoped to the same Windows logon session, held until exit, plus a bounded current-user handoff channel with current-user access control. Do not register the stock identifier-wide single-instance plugin.
-- A second launch with the same canonical profile signals show + unminimize + focus, emits `boss://shown { source: "secondInstance" }` if previously hidden, and exits 0. It also hands over the absolute `.epub`/`.txt` paths of its command line, resolved against its own working directory (`app_take_open_files`). The channel accepts exactly two messages: a fixed show request, and a show request with a length-checked UTF-8 path list of at most 128 KiB; anything else is ignored. Queue a pending show request if `main` does not exist yet. Different profiles run independently and never focus the owner's window.
+- A second launch with the same canonical profile signals show + unminimize + focus, emits `boss://shown { source: "secondInstance" }` if previously hidden, and exits 0. It also hands over the absolute `.epub`/`.txt` paths of its command line, resolved against its own working directory (`app_take_open_files`). The channel accepts exactly two messages: a fixed show request, and a show request with a length-checked UTF-8 path list of at most 128 KiB; anything else is ignored. Queue a pending show request if `main` does not exist yet. Different profiles run independently and never focus each other's window.
 
-## 4. Test-profile rules (PRD §12.5)
+## 4. Test-profile rules
 
-- Every automated test and every agent-launched app sets `E_READER_PROFILE_DIR` to a fresh folder, for example `%TEMP%\e_reader_test\<run-id>`. `npm run dev:test` and the e2e runners do it automatically. `cargo test` uses temp dirs (`tempfile`) and passes the path explicitly, without relying on process-wide environment variables.
-- In a test profile: `isTestProfile = true`; the library folder defaults to `<profileDir>\library`; `bossKey.enabled` defaults to `false` (settings.md §2); the single-instance key differs from the owner's.
-- Agents never read or modify `%APPDATA%\com.dany.ereader\` or `Documents\E_Reader Library`. The tauri-driver smoke suite asserts that neither was created or modified.
+- Every automated test and every development run sets `E_READER_PROFILE_DIR` to a fresh folder, for example `%TEMP%\e_reader_test\<run-id>`. `npm run dev:test` does it automatically. `cargo test` uses temp dirs (`tempfile`) and passes the path explicitly, without relying on process-wide environment variables.
+- In a test profile: `isTestProfile = true`; the library folder defaults to `<profileDir>\library`; `bossKey.enabled` defaults to `false` (settings.md §2); the single-instance key differs from that of the real profile.
+- Tests and tools never read or modify the real profile (`%APPDATA%\com.dany.ereader\`) or `Documents\E_Reader Library`.
 
-## 5. Repository layout and lane ownership
+## 5. Repository layout
 
 ```
-E_Reader/
-├─ contract/                       THIS contract                               Dany_PM (read-only for agents)
-│  └─ examples/                    <command>.json and _events.json             Dany_PM
-├─ docs/                           PRD, stories, docs/decisions/ADR-NNN-*.md    Dany_PM (ADRs are written by the lane that runs the spike)
-├─ .agent-logs/conversation.md     append-only agent log                        everyone (append only)
-├─ vendor/foliate-js/              git submodule, pinned; never edited          Claude Code adds and pins it (M0.3)
-├─ vendor/README.md                pinned commit + licence                      Claude Code
-├─ src/                            React + TS (PRD §10.2 tree)                  Claude Code
-│  └─ ipc/                         commands.ts, events.ts, mocks/              Claude Code
-├─ index.html, package.json, package-lock.json, vite.config.ts, tsconfig*.json,
-│  eslint/prettier config, vitest config                                        Claude Code
-├─ tests/e2e/                      Playwright against Vite + IPC mocks          Claude Code
-├─ tests/smoke/                    tauri-driver smoke suite (real app, temp profile)   Claude Code (Codex keeps it green)
-├─ tests/fixtures/epub/            public-domain EPUB fixtures (PRD §14.5)      Claude Code
-├─ tests/fixtures/txt/             TXT fixtures + generated encodings           Codex
-├─ tests/fixtures/cjk/             CJK typography page                          Claude Code
-├─ scripts/fixtures/               fixture generator (transcodes TXT corpus)    Codex
-├─ src-tauri/                      Rust/Tauri (PRD §10.2 tree)                  Codex
-│  ├─ Cargo.toml, Cargo.lock, build.rs, tauri.conf.json, capabilities/, icons/
+Folio_E_Reader/
+├─ contract/                       this contract
+│  └─ examples/                    <command>.json and _events.json
+├─ vendor/foliate-js/              git submodule, pinned; never edited
+├─ src/                            React + TypeScript
+│  └─ ipc/                         commands.ts, events.ts, mocks/
+├─ index.html, package.json, package-lock.json, vite.config.ts, tsconfig.json, eslint.config.mjs
+├─ tests/fixtures/                 public-domain EPUB and TXT books, CJK typography page
+├─ scripts/                        contract check, test profiles, measuring, fixture generators
+├─ assets/icon/                    sources of the app icon
+├─ src-tauri/                      Rust/Tauri
+│  ├─ Cargo.toml, Cargo.lock, build.rs, tauri.conf.json, capabilities/, permissions/, icons/
 │  ├─ src/contract/                pasted from contract/rust-types.md
-│  ├─ src/settings/                load, write, migrations.rs (settings.md)
-│  ├─ src/db/                      mod.rs, migrations.rs, repo.rs
+│  ├─ src/settings/                load, repair, write (settings.md)
+│  ├─ src/db/                      database, migrations, daily copy
 │  └─ tests/                       contract tests (examples round-trip), integration tests
-├─ .gitignore, .gitattributes, README.md                                        Dany_PM (agents propose changes in the log)
 ```
 
 Rules:
-- A lane edits only paths it owns. Shared needs (for example a `package.json` script that runs `cargo`) are requested in the log.
-- **The contract files are build inputs and are never copied.** The UI imports `contract/types.ts` (tsconfig path alias `@contract/*`) and reads `contract/examples/*.json` and `contract/settings.defaults.json` directly. Rust embeds `contract/settings.defaults.json` with `include_str!`, and its contract tests read `contract/examples/`. `contract/rust-types.md` is the one exception: Codex pastes its code block into `src-tauri/src/contract/` and keeps it identical.
+- **The contract files are build inputs and are never copied.** The UI imports `contract/types.ts` (tsconfig path alias `@contract/*`) and reads `contract/examples/*.json` and `contract/settings.defaults.json` directly. Rust embeds `contract/settings.defaults.json` with `include_str!`, and its contract tests read `contract/examples/`. `contract/rust-types.md` is the one exception: its code block is pasted into `src-tauri/src/contract/` and kept identical.
 - Nothing under a test profile, `target/`, `node_modules/` or `dist/` is committed (see `.gitignore`).

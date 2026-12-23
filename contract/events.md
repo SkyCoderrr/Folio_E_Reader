@@ -78,7 +78,7 @@
 
 ### `boss://hidden` · M7 · stable
 - **Payload:** `{ source: "bossKey" | "tray" }`.
-- **When:** right **after** Rust hid the window natively (`window.hide()`, PRD §10.6), triggered by the boss key or by tray left-click/Show-Hide. The UI is not asked first; hiding must take < 100 ms.
+- **When:** right **after** Rust hid the window natively (`window.hide()`), triggered by the boss key or by tray left-click/Show-Hide. The UI is not asked first; hiding must take < 100 ms.
 - **UI duty (WIN-01):** stop held-key scrolling, pause auto-scroll and the session timer, save the locator. Show no toast or sound.
 
 ### `boss://shown` · M7 · stable
@@ -102,5 +102,5 @@
 
 ## Tauri built-in events the UI uses (not part of the `Events` map)
 
-- **File drop** (LIB-01): `getCurrentWebview().onDragDropEvent(cb)` from `@tauri-apps/api/webview` delivers `enter` / `over` / `drop` / `leave` with absolute `paths` on drop. The UI shows the overlay and calls `library_import` with the dropped paths. Codex keeps `dragDropEnabled: true` (the Tauri default) on the main window, which means HTML5 drag and drop inside the page is unavailable. v1 has no reorderable lists, so nothing is lost.
+- **File drop** (LIB-01): `getCurrentWebview().onDragDropEvent(cb)` from `@tauri-apps/api/webview` delivers `enter` / `over` / `drop` / `leave` with absolute `paths` on drop. The UI shows the overlay and calls `library_import` with the dropped paths. The app keeps `dragDropEnabled: true` (the Tauri default) on the main window, which means HTML5 drag and drop inside the page is unavailable. v1 has no reorderable lists, so nothing is lost.
 - No other Tauri or plugin events are used by the UI.

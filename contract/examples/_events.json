@@ -54,7 +54,7 @@
       "jobId": "6f1c2b9e-3d4a-4b8f-9a2e-1c7d5e0f3a21",
       "index": 0,
       "total": 4,
-      "path": "C:\\Users\\dany\\Downloads\\a-tale-of-two-cities.epub",
+      "path": "C:\\Users\\reader\\Downloads\\a-tale-of-two-cities.epub",
       "fileName": "a-tale-of-two-cities.epub",
       "outcome": "added",
       "book": {
@@ -64,10 +64,10 @@
         "author": "Charles Dickens",
         "language": "en",
         "fileName": "a-tale-of-two-cities.epub",
-        "filePath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.epub",
+        "filePath": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.epub",
         "fileSize": 812340,
         "fileMissing": false,
-        "coverPath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\covers\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.jpg",
+        "coverPath": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\covers\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.jpg",
         "totalChars": null,
         "progress": 0,
         "addedAt": 1794211200000,
@@ -81,7 +81,7 @@
       "jobId": "6f1c2b9e-3d4a-4b8f-9a2e-1c7d5e0f3a21",
       "index": 1,
       "total": 4,
-      "path": "C:\\Users\\dany\\Downloads\\novels\\broken.epub",
+      "path": "C:\\Users\\reader\\Downloads\\novels\\broken.epub",
       "fileName": "broken.epub",
       "outcome": "failed",
       "book": null,
@@ -91,7 +91,7 @@
       "jobId": "6f1c2b9e-3d4a-4b8f-9a2e-1c7d5e0f3a21",
       "index": 2,
       "total": 4,
-      "path": "C:\\Users\\dany\\Downloads\\novels\\三体.txt",
+      "path": "C:\\Users\\reader\\Downloads\\novels\\三体.txt",
       "fileName": "三体.txt",
       "outcome": "duplicate",
       "book": {
@@ -101,7 +101,7 @@
         "author": "刘慈欣",
         "language": null,
         "fileName": "三体.txt",
-        "filePath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\9b1e47c2a0d35f8e6c7b2a1d0e9f8a7b.txt",
+        "filePath": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\9b1e47c2a0d35f8e6c7b2a1d0e9f8a7b.txt",
         "fileSize": 1873420,
         "fileMissing": false,
         "coverPath": null,
@@ -118,7 +118,7 @@
       "jobId": "6f1c2b9e-3d4a-4b8f-9a2e-1c7d5e0f3a21",
       "index": 3,
       "total": 4,
-      "path": "C:\\Users\\dany\\Downloads\\scan.pdf",
+      "path": "C:\\Users\\reader\\Downloads\\scan.pdf",
       "fileName": "scan.pdf",
       "outcome": "unsupported",
       "book": null,
@@ -134,7 +134,7 @@
       "unsupported": ["scan.pdf"],
       "failed": [
         {
-          "path": "C:\\Users\\dany\\Downloads\\novels\\broken.epub",
+          "path": "C:\\Users\\reader\\Downloads\\novels\\broken.epub",
           "fileName": "broken.epub",
           "error": { "code": "EPUB_INVALID", "message": "zip central directory not found", "details": { "reason": "not a zip archive" } }
         }

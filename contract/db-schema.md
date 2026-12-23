@@ -1,12 +1,12 @@
 # Database (contract v0.14.0)
 
-Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v5, from PRD §9.3, with CHECK constraints added).
+Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v5, with CHECK constraints).
 
 ## Ownership
 
 - **Only Rust touches the database.** The file is `<profile>\library.db`, opened by `src-tauri/src/db/` with `rusqlite` (bundled SQLite, which has the JSON1 functions used in the CHECKs).
 - **The UI never sees SQL, tables or row shapes.** It sees only the contract types (`BookRecord`, `Locator`, `Bookmark`, `TxtBookPrefs`, …) returned by commands. Columns can be renamed or added without touching the UI, as long as the contract types stay the same.
-- The schema is in the contract so that both lanes, and Dany_PM, can reason about what is stored (for example what `library_remove` cascades to).
+- The schema is in the contract so that both sides can reason about what is stored (for example what `library_remove` cascades to).
 
 ## Mapping to contract types
 
@@ -48,7 +48,7 @@ Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v5, from PRD §9.3, with
 
 | user_version | Contract | Change |
 | --- | --- | --- |
-| 1 | 0.2.0 | Initial, pre-implementation schema (PRD §9.3) with CHECKs, STRICT tables, explicit non-null keys, object JSON and non-reused bookmark ids. |
+| 1 | 0.2.0 | Initial, pre-implementation schema with CHECKs, STRICT tables, explicit non-null keys, object JSON and non-reused bookmark ids. |
 
 | 2 | 0.6.0 | Add chapter_read and ordering index; preserve all existing rows. |
 | 3 | 0.9.0 | Add epub_section_chars. |
@@ -57,7 +57,7 @@ Schema: [`db-schema.sql`](db-schema.sql) (SQLite schema v5, from PRD §9.3, with
 
 ## Read chapters
 
-`ChaptersReadResult.chapterKeys` comes from `chapter_read.chapter_key` ordered by `read_at ASC, chapter_key COLLATE BINARY ASC`. The composite primary key makes marking idempotent, preserving the first read timestamp. Keys are opaque non-empty strings of at most 512 UTF-8 bytes; SQL also checks byte length. The UI owns stable TOC key construction (lane B documents its scheme); Rust never parses or normalizes keys, except that `txt_prepare` adds the key of the chapter that now holds a TXT mark (`t:<encoding>@<startChar>`, same encoding) when the pages change. The old key stays. No unmark in v1.
+`ChaptersReadResult.chapterKeys` comes from `chapter_read.chapter_key` ordered by `read_at ASC, chapter_key COLLATE BINARY ASC`. The composite primary key makes marking idempotent, preserving the first read timestamp. Keys are opaque non-empty strings of at most 512 UTF-8 bytes; SQL also checks byte length. The UI owns stable TOC key construction (and documents its scheme); Rust never parses or normalizes keys, except that `txt_prepare` adds the key of the chapter that now holds a TXT mark (`t:<encoding>@<startChar>`, same encoding) when the pages change. The old key stays. No unmark in v1.
 
 ## Highlights and notes
 

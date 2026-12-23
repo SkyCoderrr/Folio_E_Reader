@@ -1,6 +1,6 @@
 # Commands, UI → backend (contract v0.14.0)
 
-Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (Rust). Errors are in [`errors.md`](errors.md), events in [`events.md`](events.md). Every M0–M8 command has an example file `examples/<command>.json` (`{ "args": …, "result": … }`) that the UI's IPC mock harness and Codex's contract tests both use. The inline examples below are identical to those files.
+Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (Rust). Errors are in [`errors.md`](errors.md), events in [`events.md`](events.md). Every M0–M8 command has an example file `examples/<command>.json` (`{ "args": …, "result": … }`) that the UI's IPC mock harness and the Rust contract tests both use. The inline examples below are identical to those files.
 
 **Status:** **stable** = implement as written. **provisional** = fully specified but may change after spike M0.6 / ADR-003. **draft** = signature and intent only; finalized (minor version bump) before its milestone starts. Do not build against a draft.
 
@@ -9,7 +9,7 @@ Types are in [`types.ts`](types.ts) (TS) and [`rust-types.md`](rust-types.md) (R
 | Command | M | Status | Chunk | Stories |
 | --- | --- | --- | --- | --- |
 | `book_set_section_chars` | M8 | stable | G8 | EPUB measurements |
-| `app_info` | M0 | stable | M0.1, M0.2 | §12.5 |
+| `app_info` | M0 | stable | M0.1, M0.2 | — |
 | `app_quit` | M0 | stable | M0.6 | NAV-01 |
 | `app_quit_cancel` | M0 | stable | 0.11.0 | Unsaved notes |
 | `window_get_state` | M0 | stable | M0.6 | WIN-06 |
@@ -72,7 +72,7 @@ Count: M0 13 · M1 1 · M2 4 · M3 9 · M4 3 · M5 12 · M7 5 · M8 4 = **51**.
 6. **Tauri JS APIs the UI may use:** `invoke` and `convertFileSrc` (`@tauri-apps/api/core`); `listen`, `once` and unlisten (`@tauri-apps/api/event`); `getCurrentWebview().onDragDropEvent` (`@tauri-apps/api/webview`). Nothing else: no `@tauri-apps/api/window`, and no `@tauri-apps/plugin-*` JS packages. Window control, dialogs, settings and files all go through this contract, so the mechanism behind them can change without UI changes.
 7. **Durable state** lives only behind these commands. The UI never uses `localStorage`, `sessionStorage` or IndexedDB for anything that must survive a restart.
 
-## How the UI gets book bytes (PRD §10.5)
+## How the UI gets book bytes
 
 No command returns file contents. Commands return **absolute paths**, and the webview loads them through the Tauri **asset protocol**:
 
@@ -81,18 +81,18 @@ No command returns file contents. Commands return **absolute paths**, and the we
 - TXT sections (M4): each `TxtSection.path` (`…\cache\txt\<id>\<paramsHash>\sNNNN.html`) is fetched with `convertFileSrc(path)`, then rendered through a UI-created Blob URL or `srcdoc` in the existing no-scripts sandbox, preserving parent access for CSS/locator/key listeners. Do not navigate the iframe directly to the cross-origin asset URL; `allow-same-origin` preserves that asset origin, not the parent origin.
 - **Asset scope (Rust maintains it at runtime):** checked individual library files, the covers folder, and the checked TXT-cache directory of a prepared book (its own files only, not recursive). Nothing else: never the profile root, `settings.json` or `library.db`. The covers folder is granted once, at startup (not recursively). Book bytes are granted file by file at `book_open` after managed-path/restriction checks, the directory of the generated TXT sections at `txt_prepare`. Changing `library.folder` (M7) grants nothing by itself; files granted before stay allowed until restart.
 - Generated TXT documents and EPUB Blob sections use equivalent no-scripts sandbox/CSP enforcement; no script permission is added. Keep `http://asset.localhost` unless `use_https_scheme` and CSP are changed together.
-- CSP is exactly PRD §10.5 (`asset:` and `http://asset.localhost` in `img-src`, `font-src`, `frame-src`, `connect-src`).
+- The CSP allows only the asset protocol for book files (`asset:` and `http://asset.localhost` in `img-src`, `font-src`, `frame-src`, `connect-src`).
 - The dev "open file" entry of M0.3 and M1.6 uses an HTML `<input type="file">` and passes the `File` straight to `makeBook`. No IPC is involved, and such files are never loaded through the asset protocol.
 - IPC mocks replace `convertFileSrc` so that paths map to fixture URLs.
 
-## Backend runtime obligations (Codex; not commands, but the UI relies on them)
+## Backend runtime obligations (not commands, but the UI relies on them)
 
 - **Profile** is resolved first (file-layout.md) and logged. `isTestProfile` ⇔ `E_READER_PROFILE_DIR` is set.
 - **Startup order:** resolve profile → logging → single-instance check (key per file-layout.md; a second instance with the same profile un-hides and focuses the first one, emitting `boss://shown { source: "secondInstance" }` if it was hidden, hands over the `.epub`/`.txt` paths of its command line (`app_take_open_files`), then exits) → load settings using the Rust M0.1 loader (defaults/repairs/migrations) → inspect DB version read-only, then open/migrate when supported (from M3; failure disables DB commands but keeps shell/settings usable) → create the window programmatically → register the boss key if `bossKey.enabled` (from M7) → tray (from M7) → show the window.
 - **Main window:** label `main`; default 1280 × 800; minimum 480 × 400 (LM-07); `decorations: false` when the title bar is `custom` (`true` when `native`); native shadow and rounded corners; background `#111214` from creation (no white flash), later `window_set_background`; resizable; `dragDropEnabled: true`; zoom hotkeys disabled. Size, position, maximized state and monitor are restored from `window-state.json`; if the monitor is gone, the window is centred on the primary monitor (WIN-05). Hidden, minimized and fullscreen states are not restored at launch. Disable config-driven auto-creation.
 - **Browser accelerator keys disabled in release builds** (WebView2 `AreBrowserAcceleratorKeysEnabled = false`: no F5/Ctrl+R reload, Ctrl+P print, Ctrl+F find, Ctrl+Shift+I devtools), using stable `with_webview` on the main thread and `ICoreWebView2Settings3::put_AreBrowserAcceleratorKeysEnabled(false)`. Pin compatible Tauri/WebView2 COM bindings. Local `keybindings` still require DOM cancellation and IME handling; editing/navigation accelerators may remain and OS-reserved shortcuts are excluded. Debug builds keep devtools; WebView zoom is fixed at 1.
 - **WebView2 user-data folder** = `<profile>\webview\` via absolute `WebviewWindowBuilder::data_directory(profileDir.join("webview"))`. Pin logging to `TargetKind::Folder { path: profileDir.join("logs"), ... }` and window-state to `<profile>/window-state.json`. The guarantee covers app-controlled persistence/UDF; shared runtime/Windows maintenance is outside it.
-- **No network:** no `http` or `fs` plugin; CSP as in PRD §10.5. `open_external_url` only asks Windows to open the user's own browser or mail client; Rust and the webview still make no request.
+- **No network:** no `http` or `fs` plugin; CSP as above. `open_external_url` only asks Windows to open the user's own browser or mail client; Rust and the webview still make no request.
 
 ---
 
@@ -113,8 +113,8 @@ Example (`examples/app_info.json`):
   "result": {
     "appVersion": "0.1.0",
     "contractVersion": "0.14.0",
-    "profileDir": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01",
-    "libraryDir": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library",
+    "profileDir": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01",
+    "libraryDir": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library",
     "libraryOffline": false,
     "isTestProfile": true,
     "isDebugBuild": true,
@@ -262,7 +262,7 @@ Example (`examples/app_take_open_files.json`):
 ```json
 {
   "args": {},
-  "result": ["C:\\Users\\dany\\Downloads\\a-tale-of-two-cities.epub", "C:\\Users\\dany\\Downloads\\三体.txt"]
+  "result": ["C:\\Users\\reader\\Downloads\\a-tale-of-two-cities.epub", "C:\\Users\\reader\\Downloads\\三体.txt"]
 }
 ```
 
@@ -328,7 +328,7 @@ Example (`examples/dialog_pick_books.json`):
 ```json
 {
   "args": {},
-  "result": ["C:\\Users\\dany\\Downloads\\a-tale-of-two-cities.epub", "C:\\Users\\dany\\Downloads\\三体.txt"]
+  "result": ["C:\\Users\\reader\\Downloads\\a-tale-of-two-cities.epub", "C:\\Users\\reader\\Downloads\\三体.txt"]
 }
 ```
 
@@ -354,9 +354,9 @@ Example (`examples/library_import.json`):
   "args": {
     "jobId": "6f1c2b9e-3d4a-4b8f-9a2e-1c7d5e0f3a21",
     "paths": [
-      "C:\\Users\\dany\\Downloads\\a-tale-of-two-cities.epub",
-      "C:\\Users\\dany\\Downloads\\novels",
-      "C:\\Users\\dany\\Downloads\\scan.pdf"
+      "C:\\Users\\reader\\Downloads\\a-tale-of-two-cities.epub",
+      "C:\\Users\\reader\\Downloads\\novels",
+      "C:\\Users\\reader\\Downloads\\scan.pdf"
     ]
   },
   "result": null
@@ -382,10 +382,10 @@ Example (`examples/library_list.json`):
       "author": "Charles Dickens",
       "language": "en",
       "fileName": "a-tale-of-two-cities.epub",
-      "filePath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.epub",
+      "filePath": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.epub",
       "fileSize": 812340,
       "fileMissing": false,
-      "coverPath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\covers\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.jpg",
+      "coverPath": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\covers\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.jpg",
       "totalChars": null,
       "progress": 0.1834,
       "addedAt": 1794211200000,
@@ -400,7 +400,7 @@ Example (`examples/library_list.json`):
       "author": "刘慈欣",
       "language": null,
       "fileName": "三体.txt",
-      "filePath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\9b1e47c2a0d35f8e6c7b2a1d0e9f8a7b.txt",
+      "filePath": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\9b1e47c2a0d35f8e6c7b2a1d0e9f8a7b.txt",
       "fileSize": 1873420,
       "fileMissing": false,
       "coverPath": null,
@@ -430,10 +430,10 @@ Example (`examples/book_get.json`):
     "author": "Charles Dickens",
     "language": "en",
     "fileName": "a-tale-of-two-cities.epub",
-    "filePath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.epub",
+    "filePath": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.epub",
     "fileSize": 812340,
     "fileMissing": false,
-    "coverPath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\covers\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.jpg",
+    "coverPath": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\covers\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.jpg",
     "totalChars": null,
     "progress": 0.1834,
     "addedAt": 1794211200000,
@@ -466,7 +466,7 @@ Example (`examples/library_remove.json`):
 - **Revalidation:** at least detect size/mtime changes in library copies and reparse changed EPUBs before checking restrictions. Internal `meta_json.restrictions: {drm:boolean,fixedLayout:boolean}` can hold both; check DRM first. Only a successful open updates lastOpenedAt or creates default TXT prefs.
 - **Side effects (only on success):** `books.last_opened_at` = now. The returned `book` already contains the new `lastOpenedAt`.
 - `locator` = the saved position or `null`. `txtPrefs` = the per-book TXT prefs for TXT books (a row with defaults `{ encoding: "auto", detectedEncoding: null, chapterRegex: null, headingMaxChars: null, paragraphMode: null }` if none is stored) and `null` for EPUB.
-- **UI:** EPUB → load the bytes via the asset protocol (above) and restore `locator` (PRD §9.4 order). TXT → `txt_prepare` (M4). Until M4 ships, TXT books are listed but the reader opens EPUB only.
+- **UI:** EPUB → load the bytes via the asset protocol (above) and restore `locator`. TXT → `txt_prepare` (M4). Until M4 ships, TXT books are listed but the reader opens EPUB only.
 
 Example (`examples/book_open.json`):
 ```json
@@ -482,10 +482,10 @@ Example (`examples/book_open.json`):
       "author": "Charles Dickens",
       "language": "en",
       "fileName": "a-tale-of-two-cities.epub",
-      "filePath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.epub",
+      "filePath": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.epub",
       "fileSize": 812340,
       "fileMissing": false,
-      "coverPath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\covers\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.jpg",
+      "coverPath": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\covers\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.jpg",
       "totalChars": null,
       "progress": 0.1834,
       "addedAt": 1794211200000,
@@ -588,10 +588,10 @@ Example (`examples/book_set_finished.json`):
     "author": "Charles Dickens",
     "language": "en",
     "fileName": "a-tale-of-two-cities.epub",
-    "filePath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.epub",
+    "filePath": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.epub",
     "fileSize": 812340,
     "fileMissing": false,
-    "coverPath": "C:\\Users\\dany\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\covers\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.jpg",
+    "coverPath": "C:\\Users\\reader\\AppData\\Local\\Temp\\e_reader_test\\run-01\\library\\covers\\3f2a9c0d1b7e4a65c8d90f1e2b3a4c5d.jpg",
     "totalChars": null,
     "progress": 0.1834,
     "addedAt": 1794211200000,
@@ -699,7 +699,7 @@ Example (`examples/txt_prefs_set.json`):
 
 ### `chapters_read_get` · M5 · stable
 
-**Args:** `{ bookId }`. **Returns:** `ChaptersReadResult { chapterKeys: string[] }`. Returns the full read-chapter list, empty when none. No writes or events. Both TXT and EPUB accepted, including missing book files. Order: first read timestamp ascending, then binary key ascending for ties. Unknown book rejects `BOOK_NOT_FOUND` with `{ bookId }`. Other errors: `INVALID_ARGUMENT`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`. Keys are stable per TOC entry across reopen and re-layout; the UI owns and documents key construction (lane B). One exception to opacity: `txt_prepare` reads TXT keys, `t:<encoding>@<startChar>`.
+**Args:** `{ bookId }`. **Returns:** `ChaptersReadResult { chapterKeys: string[] }`. Returns the full read-chapter list, empty when none. No writes or events. Both TXT and EPUB accepted, including missing book files. Order: first read timestamp ascending, then binary key ascending for ties. Unknown book rejects `BOOK_NOT_FOUND` with `{ bookId }`. Other errors: `INVALID_ARGUMENT`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`. Keys are stable per TOC entry across reopen and re-layout; the UI owns and documents key construction. One exception to opacity: `txt_prepare` reads TXT keys, `t:<encoding>@<startChar>`.
 
 Example (`examples/chapters_read_get.json`):
 ```json
@@ -715,7 +715,7 @@ Example (`examples/chapters_read_get.json`):
 
 ### `chapter_mark_read` · M5 · stable
 
-**Args:** `{ bookId, chapterKey }`. `chapterKey` is opaque to Rust: non-empty, at most 512 UTF-8 bytes; otherwise `INVALID_ARGUMENT` with field `chapterKey`. No trimming or normalization. **Returns:** `ChaptersReadResult { chapterKeys: string[] }`. Idempotently inserts the key, preserving its original read time if already present, and returns the full updated list. Insert and result snapshot share one transaction. No events. No unmark command in v1. Both TXT and EPUB accepted, including missing book files. Order: first read timestamp ascending, then binary key ascending for ties. Unknown book rejects `BOOK_NOT_FOUND` with `{ bookId }`. Other errors: `INVALID_ARGUMENT`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`. Keys are stable per TOC entry across reopen and re-layout; the UI owns and documents key construction (lane B). One exception to opacity: `txt_prepare` reads TXT keys, `t:<encoding>@<startChar>`.
+**Args:** `{ bookId, chapterKey }`. `chapterKey` is opaque to Rust: non-empty, at most 512 UTF-8 bytes; otherwise `INVALID_ARGUMENT` with field `chapterKey`. No trimming or normalization. **Returns:** `ChaptersReadResult { chapterKeys: string[] }`. Idempotently inserts the key, preserving its original read time if already present, and returns the full updated list. Insert and result snapshot share one transaction. No events. No unmark command in v1. Both TXT and EPUB accepted, including missing book files. Order: first read timestamp ascending, then binary key ascending for ties. Unknown book rejects `BOOK_NOT_FOUND` with `{ bookId }`. Other errors: `INVALID_ARGUMENT`, `DB_ERROR`, `DB_VERSION_UNSUPPORTED`. Keys are stable per TOC entry across reopen and re-layout; the UI owns and documents key construction. One exception to opacity: `txt_prepare` reads TXT keys, `t:<encoding>@<startChar>`.
 
 Example (`examples/chapter_mark_read.json`):
 ```json
@@ -1079,13 +1079,13 @@ Example (`examples/text_export.json`):
     "suggestedName": "A Tale of Two Cities – notes.md",
     "text": "# A Tale of Two Cities\n\n> It was the best of times, it was the worst of times\n\nThe whole book in one sentence.\n"
   },
-  "result": "C:\\Users\\Dany\\Documents\\A Tale of Two Cities – notes.md"
+  "result": "C:\\Users\\reader\\Documents\\A Tale of Two Cities – notes.md"
 }
 ```
 
 ## M7: boss key, tray, library folder
 
-The R lane can build M7.2 right after M0.1, so the boss-key commands are **stable** now.
+The boss-key commands are **stable**.
 
 ### `boss_get_status` · M7 · stable
 - **Args:** none. **Returns:** `BossKeyStatus { enabled, shortcut, registered, error }`. **Errors:** `INTERNAL`.

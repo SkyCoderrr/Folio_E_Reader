@@ -1,8 +1,8 @@
 /**
  * E_Reader IPC contract: TypeScript types.
  *
- * Contract version 0.14.0 (see contract/README.md). Owner: Dany_PM.
- * Agents never edit this file; propose changes in .agent-logs/conversation.md.
+ * Contract version 0.14.0 (see contract/README.md).
+ * How to change it: contract/README.md.
  *
  * Rules (full text in README.md and rust-types.md):
  * - Command names are snake_case. Event names are `domain://name`.
@@ -93,7 +93,7 @@ export interface AppError {
   details?: unknown;
 }
 
-// ───────────────────────────── Locator (PRD §9.4) ─────────────────────────────
+// ───────────────────────────── Locator ─────────────────────────────
 
 export interface Locator {
   /** Spine index (EPUB) or generated section index (TXT). Integer ≥ 0. */
@@ -228,7 +228,7 @@ export type SettingsPane = (typeof SETTINGS_PANES)[number];
 export const BUILTIN_PRESET_IDS = ['builtin.dark', 'builtin.sepia', 'builtin.light', 'builtin.night'] as const;
 export type BuiltinPresetId = (typeof BUILTIN_PRESET_IDS)[number];
 
-/** Rebindable actions (PRD §7). The boss key is NOT here; it lives in bossKey.shortcut. */
+/** Rebindable actions. The boss key is NOT here; it lives in bossKey.shortcut. */
 export const ACTION_IDS = [
   // scope: reader
   'scroll.down',
@@ -278,7 +278,7 @@ export const ACTION_IDS = [
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
-/** ReadingStyle (PRD §8.1). Defaults = builtin.dark. */
+/** ReadingStyle. Defaults = builtin.dark. */
 export interface StyleColors {
   background: ColorHex;
   text: ColorHex;

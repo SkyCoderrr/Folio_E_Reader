@@ -261,7 +261,7 @@ describe('wholeLines / pagedGeometry lineHeightPx (t24u: no uneven empty band at
   });
   // t28u/t30u: the owner's second display (2560x1600 at 150 %) gives fractional CSS viewports when
   // maximized (1019.33) and in F11 (1067.33). The page box must stay centred there too: the strip
-  // he saw is native (see .agent-logs, fb3), not a lopsided page box.
+  // seen there is native, not a lopsided page box.
   it.each([
     [1707.33, 1019.33],
     [1707.33, 1067.33],
