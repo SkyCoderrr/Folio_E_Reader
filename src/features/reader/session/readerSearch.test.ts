@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { BookSource } from '../../../engine/book/BookSource';
 import type { SearchHit } from '../../../engine/search';
 import type { BookSearch } from '../../search/searchController';
+import { Navigation } from './navigator';
 import { ReaderSearch } from './readerSearch';
 
 const page = (body: string) => new DOMParser().parseFromString(`<body>${body}</body>`, 'text/html');
@@ -55,6 +56,7 @@ beforeEach(() => {
   opened.mockClear();
   search = new ReaderSearch({
     open: opened,
+    begin: () => new Navigation('match'),
     position: () => page0,
     sectionChars: () => null,
     visible: () => shown,
@@ -88,7 +90,7 @@ it('marks every match while shown, also in sections that load later, and clears 
   const later = mount(1, '<p>one fox</p>');
   search.loaded(later.event);
   expect(later.others()).toEqual(['fox']);
-  controller!.step(1);
+  search.step(1);
   expect(opened).toHaveBeenCalledOnce();
   expect(first.current()).toEqual(['fox']);
   expect(first.others()).toEqual(['fox']);
@@ -164,7 +166,7 @@ it('leaves nothing marked when no match was opened', async () => {
 it.each(['show', 'keepCurrent'] as const)('a step that waits for the scan is dropped when the search closes (%s)', async (how) => {
   search.show(true);
   search.setQuery('fox');
-  controller!.step(-1); // before the first match: only the finished scan knows the last one
+  search.step(-1); // before the first match: only the finished scan knows the last one
   if (how === 'show') search.show(false);
   else search.keepCurrent();
   await done();
@@ -266,7 +268,7 @@ it('a step goes on from the current match while the reader is at it, else from t
   search.show(true);
   await find('fox');
   const step = (dir: 1 | -1) => {
-    controller!.step(dir);
+    search.step(dir);
     return controller!.getState().active!.id;
   };
   shown = false; // words that a style of the book hides are never to be seen

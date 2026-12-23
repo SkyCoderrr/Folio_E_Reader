@@ -93,6 +93,8 @@ export class EarlierController implements BookSearch {
   #abort: AbortController | null = null;
   /** Enter was pressed before its match was found. */
   #wanted: 1 | -1 | null = null;
+  /** The last step is called off by this. */
+  #signal: AbortSignal | undefined;
   /** The match a step is on its way to, while it is being described. */
   #going: number | null = null;
 
@@ -147,7 +149,6 @@ export class EarlierController implements BookSearch {
 
   /** The reader leaves for a place that is no match of this search. */
   leave(): void {
-    this.cancelStep();
     this.#away = null;
   }
 
@@ -204,20 +205,22 @@ export class EarlierController implements BookSearch {
   };
 
   /** Further back (1), or towards the page (-1); from the first mention on to the latest. */
-  step = (dir: 1 | -1): void => {
+  step = (dir: 1 | -1, signal?: AbortSignal): void => {
     if (this.#state.status !== 'searching' && this.#state.status !== 'done') return;
+    if (this.#signal?.aborted) this.#going = null;
+    this.#signal = signal;
     this.#wanted = dir;
     if (this.#timer !== undefined) void this.#run(this.#state.query);
     else this.#resolveStep();
   };
 
-  cancelStep = (): void => {
+  #endStep(): void {
     this.#wanted = null;
     this.#going = null;
-  };
+  }
 
   open = (hit: SearchHit): void => {
-    this.cancelStep();
+    this.#endStep();
     this.#away = 'at';
     this.#set({ active: hit, activeIndex: this.#indexOf(hit) });
     this.#options.open(hit);
@@ -393,6 +396,7 @@ export class EarlierController implements BookSearch {
   }
 
   #resolveStep(): void {
+    if (this.#signal?.aborted) this.#wanted = null;
     const dir = this.#wanted;
     if (!dir || this.#timer !== undefined) return;
     const done = this.#state.status === 'done';
@@ -437,7 +441,7 @@ export class EarlierController implements BookSearch {
       const signal = this.#abort?.signal;
       const match = this.#back[index];
       hit = match && (await this.#describe([match], signal))[0];
-      if (signal?.aborted || this.#going !== index) return;
+      if (signal?.aborted || this.#signal?.aborted || this.#going !== index) return;
     }
     if (hit) this.open(hit);
     else this.#going = null;
@@ -458,7 +462,7 @@ export class EarlierController implements BookSearch {
     this.#timer = undefined;
     this.#abort?.abort();
     this.#abort = null;
-    this.cancelStep();
+    this.#endStep();
   }
   #progress(): number | null {
     return this.#before && (this.#options.progressAt?.(this.#before) ?? null);

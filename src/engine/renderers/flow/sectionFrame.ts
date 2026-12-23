@@ -140,12 +140,12 @@ export class SectionFrame {
       () => this.iframe.dispatchEvent(new Event('reader-pointer-activity', { bubbles: true })),
       { passive: true },
     );
-    for (const type of ['wheel', 'pointerdown', 'touchstart'] as const)
-      on(
-        type,
-        (e) => this.iframe.dispatchEvent(new CustomEvent<Event>('reader-manual-input', { bubbles: true, detail: e })),
-        { passive: true, capture: true },
-      );
+    const manual = (e: Event) =>
+      this.iframe.dispatchEvent(new CustomEvent<Event>('reader-manual-input', { bubbles: true, detail: e }));
+    for (const type of ['wheel', 'pointerdown', 'touchstart', 'touchmove'] as const)
+      on(type, manual, { passive: true, capture: true });
+    // Words are being selected: no other event tells that from a plain click.
+    on('selectionchange', (e) => !(doc.getSelection()?.isCollapsed ?? true) && manual(e), { passive: true });
     on(
       'pointerdown',
       (e) => {

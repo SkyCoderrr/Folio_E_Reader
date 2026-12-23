@@ -33,6 +33,7 @@ vi.mock('../../../engine/renderers/createRenderer', async (original) => ({
     renderer: new Proxy(
       {
         kind: 'paged',
+        loading: false,
         sectionCount: 2,
         mount: async () => undefined,
         goTo: mocks.goTo,
@@ -110,7 +111,7 @@ it('goes to a highlight only once its place is known, and not when the reader we
   tell(found);
   await vi.advanceTimersByTimeAsync(50);
   expect(mocks.goTo).toHaveBeenCalledOnce();
-  expect(mocks.goTo.mock.lastCall).toMatchObject([found]);
+  expect(mocks.goTo.mock.lastCall).toMatchObject([found, { aborted: false }]);
   session.openNote('1');
   session.goToProgress(0.5);
   await vi.advanceTimersByTimeAsync(50);

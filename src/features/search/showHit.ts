@@ -25,11 +25,12 @@ export async function showHit(
   renderer: ScrollRenderer,
   hit: Target,
   surface: Element,
+  signal?: AbortSignal,
 ): Promise<void> {
   if (hitInView(renderer, hit, surface)) return;
-  await renderer.goTo(hit.locator);
-  if (renderer.kind !== 'continuous') return;
-  // Only when it did land at the top: not at the end of the book, nor after a newer jump.
+  await renderer.goTo(hit.locator, signal);
+  if (signal?.aborted || renderer.kind !== 'continuous') return;
+  // Only when it did land at the top, not at the end of the book.
   const top = renderer.getLocatorRect(hit.locator)?.top;
   if (top !== undefined && top < surface.getBoundingClientRect().top + TOP_PX)
     renderer.scrollBy(-renderer.getViewportHeight() / 4);

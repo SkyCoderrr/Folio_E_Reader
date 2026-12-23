@@ -1300,6 +1300,7 @@ describe('a section that cannot be shown is a page, not a wall (renderer-paged-1
     expect(r.getLocator()).toEqual(at); // saving it must not move the reader to the chapter start
     const loads: number[] = [];
     r.on('load', (e) => loads.push(e.index));
+    r.on('retry', (to) => void r.goTo(to));
     state.broken.clear();
     state.hooks.onRetry(2);
     await vi.advanceTimersByTimeAsync(0);
@@ -1320,6 +1321,7 @@ describe('a section that cannot be shown is a page, not a wall (renderer-paged-1
   it.each([1, 2] as const)('%i page(s): while "Try again" is loading, page keys read on, and it does not pull the reader back', async (pages) => {
     const { r } = await mount(pages);
     await r.goToSectionEdge(2, 'start');
+    r.on('retry', (to) => void r.goTo(to));
     const mounted = state.frames as unknown as { ensureMounted(i: number, retry?: boolean): Promise<unknown> };
     const real = mounted.ensureMounted.bind(mounted);
     let arrive = (): void => {};
@@ -1358,6 +1360,28 @@ describe('a section that cannot be shown is a page, not a wall (renderer-paged-1
     await r.goToSectionEdge(2, 'start');
     expect(state.retries).toEqual([2]);
   });
+});
+
+it('while it loads the place it was sent to no page turns; called off, the pages are the reader’s again', async () => {
+  const { r } = await mount(1);
+  const mounted = state.frames as unknown as { ensureMounted(i: number, retry?: boolean): Promise<unknown> };
+  const real = mounted.ensureMounted.bind(mounted);
+  let arrive = (): void => {};
+  mounted.ensureMounted = (i, retry) => (i === 3 ? new Promise((done) => (arrive = () => void real(i).then(done))) : real(i, retry));
+  const call = new AbortController();
+  void r.goToSectionEdge(3, 'start', call.signal);
+  expect(r.loading).toBe(true);
+  r.page(1);
+  settle();
+  expect(pos(r)).toEqual({ index: 0, column: 0 });
+  call.abort();
+  expect(r.loading).toBe(false);
+  r.page(1);
+  settle();
+  expect(pos(r)).toEqual({ index: 0, column: 1 });
+  arrive();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(pos(r)).toEqual({ index: 0, column: 1 });
 });
 
 describe('two pages: a last section of one page (renderer-paged-5)', () => {

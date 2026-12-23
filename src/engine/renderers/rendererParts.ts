@@ -11,7 +11,7 @@ export const prefersReducedMotion = (): boolean =>
 type Listeners = { [K in RendererEventName]: Set<(e: RendererEventMap[K]) => void> };
 
 export class RendererEmitter {
-  #ls: Listeners = { relocate: new Set(), section: new Set(), load: new Set(), spread: new Set(), layout: new Set(), pastEnd: new Set() };
+  #ls: Listeners = { relocate: new Set(), section: new Set(), load: new Set(), spread: new Set(), layout: new Set(), pastEnd: new Set(), retry: new Set() };
   readonly #tag: string;
 
   constructor(tag: string) {

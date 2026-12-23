@@ -33,9 +33,9 @@ interface ReaderRenderer extends Renderer {
   isAtEnd(): boolean;
   getLineHeight(): number;
   getSectionIndex(): number;
-  goToSectionEdge(index: number, edge: 'start' | 'end'): Promise<void>;
+  goToSectionEdge(index: number, edge: 'start' | 'end', signal?: AbortSignal): Promise<void>;
   /** The last page of the chapter between `start` and `end`, the start of the next one. */
-  goToChapterEnd(start: ChapterEdge, end: ChapterEdge | null): Promise<void>;
+  goToChapterEnd(start: ChapterEdge, end: ChapterEdge | null, signal?: AbortSignal): Promise<void>;
   /** Pages actually shown (1 below layout.minSpreadWidthPx even when 2 is saved). */
   getEffectivePagesPerView(): 1 | 2;
   /** layout.minSpreadWidthPx changed at runtime (relayout, locator preserved). */
@@ -50,7 +50,10 @@ export interface ContinuousRenderer extends ReaderRenderer, ContinuousTarget {
 }
 
 /** PaginatorRenderer (paged + 1, two-page filmstrip): page keys are held like arrows (ADR-005). */
-export type PagedRenderer = ReaderRenderer & PagedTarget;
+export interface PagedRenderer extends ReaderRenderer, PagedTarget {
+  /** It is loading the place it was sent to, and turns no pages until it is there. */
+  readonly loading: boolean;
+}
 
 export type ScrollRenderer = ContinuousRenderer | PagedRenderer;
 

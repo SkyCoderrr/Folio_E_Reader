@@ -32,8 +32,8 @@ const mocks = vi.hoisted(() => ({
   sourceDestroy: vi.fn(),
   setStyle: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
   page: vi.fn(),
-  edge: vi.fn(async () => undefined),
-  chapterEnd: vi.fn(async () => undefined),
+  edge: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
+  chapterEnd: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
   invoke: vi.fn(),
   listeners: new Map<string, () => void>(),
   saved: null as Locator | null,
@@ -99,15 +99,16 @@ vi.mock('../../engine/renderers/createRenderer', async (original) => ({
       destroy = mocks.destroy;
       setStyle = mocks.setStyle;
       page = mocks.page;
-      goToSectionEdge = mocks.edge;
-      goToChapterEnd = mocks.chapterEnd;
+      // Without the signal (navigator.test.ts).
+      goToSectionEdge = (...[index, edge]: unknown[]) => mocks.edge(index, edge);
+      goToChapterEnd = (...[start, end]: unknown[]) => mocks.chapterEnd(start, end);
       getSectionIndex = () => 1;
       getLocator = mocks.getLocator;
       on = (name: string, cb: (event: never) => void) => {
         mocks.events.set(name, cb);
         return mocks.unsubscribe;
       };
-      goTo = mocks.goTo;
+      goTo = (target: unknown) => mocks.goTo(target);
       setMinSpreadWidth = mocks.minSpread;
       setPageOverlapLines = mocks.overlap;
       getEffectivePagesPerView = () => mocks.effectivePages;
@@ -483,7 +484,7 @@ it('defaults to one page and toggles twice with the locator and source preserved
   }
   expect(mocks.sourceDestroy).not.toHaveBeenCalled();
   expect(mocks.destroy).toHaveBeenCalledTimes(2);
-  expect(mocks.unsubscribe).toHaveBeenCalledTimes(10); // relocate, load, layout, pastEnd, spread per replaced renderer
+  expect(mocks.unsubscribe).toHaveBeenCalledTimes(12); // relocate, load, layout, retry, pastEnd, spread per replaced renderer
   expect(mocks.scroller).toHaveBeenCalledTimes(3);
   const created = vi.mocked(createRenderer).mock.results;
   expect(mocks.scroller.mock.calls[1]?.[0]).toBe(created[1]?.value.renderer);
@@ -1178,7 +1179,7 @@ it.each([
     if (reason === 'iframe')
       container
         .querySelector('.reader-mount')!
-        .dispatchEvent(new Event('reader-manual-input', { bubbles: true }));
+        .dispatchEvent(new CustomEvent('reader-manual-input', { bubbles: true, detail: new Event('pointerdown') }));
     if (reason === 'pointer')
       container
         .querySelector('.reader-mount')!
@@ -2009,6 +2010,12 @@ const relocate = (at: Partial<Locator>, reason: RendererEventMap['relocate']['re
   mocks.getLocator.mockReturnValue(locator);
   return act(async () => emit('relocate', { locator, reason }));
 };
+/** A link in the text is followed, and the place arrives. */
+const followLink = async (at: Partial<Locator>) => {
+  const doc = await loadSection('<a href="two">see there</a>');
+  await act(async () => doc.querySelector('a')!.click());
+  await relocate(at, 'goto');
+};
 const rejecting = (command: string, error: unknown = { code: 'DB_ERROR', message: 'disk' }) => {
   const original = mocks.invoke.getMockImplementation()!;
   mocks.invoke.mockImplementation(async (name: string, args: never) => {
@@ -2073,7 +2080,7 @@ it('in paged flow the way back stands in the margin; without a margin it goes by
   const group = () => container.querySelector<HTMLElement>('[aria-label="Return to where you were"]');
   const jump = async () => {
     await relocate({ sectionIndex: 0, charOffset: 12, globalCharOffset: 12, progress: 0.12 });
-    await relocate({ charOffset: 9000, globalCharOffset: 9000, progress: 0.9 }, 'goto');
+    await followLink({ charOffset: 9000, globalCharOffset: 9000, progress: 0.9 });
   };
   disk.reader.flow = 'paged';
   vi.useFakeTimers();
@@ -2099,7 +2106,8 @@ it('in paged flow the way back stands in the margin; without a margin it goes by
 it('a link inside the book is a jump too, and closing the book right after it keeps the way back', async () => {
   await open();
   await relocate({ sectionIndex: 0, charOffset: 12, globalCharOffset: 12, progress: 0.12 });
-  await relocate({ charOffset: 9000, globalCharOffset: 9000, progress: 0.9 }, 'goto'); // the renderer followed a link by itself
+  await followLink({ charOffset: 9000, globalCharOffset: 9000, progress: 0.9 });
+  expect(mocks.goTo).toHaveBeenLastCalledWith({ href: 'two' });
   expect(backPill()).toBeDefined();
   await act(async () => root.render(null));
   await open();
@@ -2110,7 +2118,7 @@ it('a link inside the book is a jump too, and closing the book right after it ke
 it('the mouse side buttons retrace jumps', async () => {
   await open();
   await relocate({ sectionIndex: 0, charOffset: 12, globalCharOffset: 12, progress: 0.12 });
-  await relocate({ charOffset: 9000, globalCharOffset: 9000, progress: 0.9 }, 'goto');
+  await followLink({ charOffset: 9000, globalCharOffset: 9000, progress: 0.9 });
   const up = new MouseEvent('mouseup', { button: 3, bubbles: true, cancelable: true });
   await act(async () => void window.dispatchEvent(up));
   expect(up.defaultPrevented).toBe(true);
@@ -2395,7 +2403,7 @@ it('Home where nothing moves, then auto-scroll: that is reading, not a jump', as
 it('going back to a chapter that cannot be loaded says so and keeps the way back', async () => {
   await open();
   await relocate(chars(12_000));
-  await relocate(chars(90_000), 'goto');
+  await followLink(chars(90_000));
   mocks.goTo.mockResolvedValueOnce(undefined); // done, and no arrival was reported
   await key('ArrowLeft', { altKey: true });
   expect(mocks.toast.error).toHaveBeenCalledWith('This part of the book could not be opened.', expect.anything());
@@ -2409,8 +2417,8 @@ it('a page turned while a place is loading calls the jump off without a complain
   await open();
   await relocate(chars(12_000));
   let done!: () => void;
+  await followLink(chars(90_000));
   mocks.goTo.mockImplementationOnce(() => new Promise<void>((resolve) => (done = resolve)));
-  await relocate(chars(90_000), 'goto');
   await key('ArrowLeft', { altKey: true });
   await key('PageDown');
   await act(async () => done());
@@ -3210,10 +3218,10 @@ it('a tick stands beside the line of a long jump for a moment, and beside no oth
     const wait = (ms: number) => act(async () => vi.advanceTimersByTime(ms));
     await open();
     await relocate(chars(12_000));
-    await relocate(chars(12_100), 'goto'); // a place in sight
+    await followLink(chars(12_100)); // a place in sight
     await wait(50);
     expect(tick()).toBeNull();
-    await relocate(chars(60_000), 'goto');
+    await followLink(chars(60_000));
     await wait(50);
     expect(tick()?.style.cssText).toContain('left: 172px; top: 100px; height: 20px;');
     await wait(2400);
@@ -3255,7 +3263,7 @@ it('after a jump to a kept passage the tick stands beside the passage, not at th
 it('the way back names its chapter', async () => {
   await open();
   await relocate({ sectionIndex: 0, charOffset: 12, progress: 0.12 });
-  await relocate({ sectionIndex: 1, charOffset: 9000, progress: 0.9 }, 'goto');
+  await followLink({ sectionIndex: 1, charOffset: 9000, progress: 0.9 });
   const pill = container.querySelector('[aria-label="Return to where you were"] button')!;
   expect(pill.getAttribute('title')).toContain('First chapter (Alt+');
 });
