@@ -6,6 +6,7 @@ import openExample from '../../../contract/examples/book_open.json';
 import type { BookRecord } from '@contract/types';
 import { useSettings } from '../../state/settingsStore';
 import type { Settings } from '@contract/types';
+import type { SurfacePress } from '../../engine/input/pressArbiter';
 import { overlays } from '../../state/overlayStore';
 import { noteEditor } from '../notes/noteEditor';
 import { noteRow } from '../notes/testRows';
@@ -492,6 +493,26 @@ it('a kept passage that lies open over the text makes way for the sidebar and Ap
   } finally {
     rects.mockRestore();
   }
+});
+
+it("a finger's tap that closes the bar lets go of the selected text as well; a long press, which never ends in a click, keeps it", async () => {
+  bookWithText();
+  await open();
+  const doc = await loadSection('<p>some text</p>');
+  const { ReaderChrome } = await import('./ReaderChrome');
+  const used = (init: Partial<SurfacePress>): SurfacePress => {
+    doc.getSelection()!.selectAllChildren(doc.querySelector('p')!);
+    const press: SurfacePress = { button: 0, shiftKey: false, touch: true, x: 0, y: 0, consumed: 'click', ...init };
+    vi.mocked(ReaderChrome).mock.calls.at(-1)![0].onPressUsed!(press);
+    return press;
+  };
+  const selected = () => doc.getSelection()!.toString();
+  const tap = used({});
+  expect(selected()).toBe('some text');
+  await act(async () => tap.clicked!());
+  expect(selected()).toBe('');
+  await act(async () => void used({ touch: false }));
+  expect(selected()).toBe('');
 });
 
 it('what the bar leaves out in a narrow window is in the More menu', async () => {

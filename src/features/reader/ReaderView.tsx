@@ -307,10 +307,13 @@ export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettin
 
   const position = state?.position ?? null;
   // Stable chrome callbacks and footer, so a position or stats update does not rebuild the bar (#1).
-  // The press that closes something clears what was selected, too: a finger may still be holding it.
+  // The press that closes something clears what was selected, too. A finger may still be holding it:
+  // that is known once the press has ended as a tap.
   const onPressUsed = useCallback(
-    ({ button, touch, consumed }: SurfacePress) => {
-      if (button === 0 && !(touch && consumed === 'click')) session?.notes.deselect();
+    (press: SurfacePress) => {
+      if (press.button !== 0 || !session) return;
+      if (press.touch && press.consumed === 'click') press.clicked = session.notes.deselect;
+      else session.notes.deselect();
     },
     [session],
   );
