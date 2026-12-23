@@ -65,6 +65,11 @@ pub fn io_error(error: impl std::fmt::Display) -> AppError {
     AppError::new(ErrorCode::IoError, error.to_string())
 }
 pub fn atomic_write(path: &Path, value: &serde_json::Value) -> Result<(), AppError> {
+    let mut bytes = serde_json::to_vec_pretty(value).map_err(io_error)?;
+    bytes.push(b'\n');
+    atomic_bytes(path, &bytes)
+}
+pub(crate) fn atomic_bytes(path: &Path, bytes: &[u8]) -> Result<(), AppError> {
     if path.exists() && is_reparse(path)? {
         return Err(io_error("Refusing persistence reparse point"));
     }
@@ -84,12 +89,14 @@ pub fn atomic_write(path: &Path, value: &serde_json::Value) -> Result<(), AppErr
         .truncate(true)
         .open(&temporary)
         .map_err(io_error)?;
-    let mut bytes = serde_json::to_vec_pretty(value).map_err(io_error)?;
-    bytes.push(b'\n');
-    file.write_all(&bytes).map_err(io_error)?;
-    file.sync_all().map_err(io_error)?;
+    let written = file.write_all(bytes).and_then(|_| file.sync_all());
     drop(file);
-    replace(&temporary, path).map_err(io_error)
+    written
+        .and_then(|_| replace(&temporary, path))
+        .map_err(|e| {
+            let _ = fs::remove_file(&temporary);
+            io_error(e)
+        })
 }
 /// Rename that takes the place of an existing file in one step. On Windows the call returns only
 /// after the new name is on disk.
@@ -180,10 +187,10 @@ pub(crate) fn copies<K: Ord>(path: &Path, age: impl Fn(&str) -> Option<K>) -> Ve
     copies.sort_by(|a, b| a.0.cmp(&b.0));
     copies.into_iter().map(|(_, entry)| entry.path()).collect()
 }
-/// Deletes all but the last `keep` of `copies`. One that is in use goes another time.
-pub(crate) fn keep_newest<K: Ord>(path: &Path, keep: usize, age: impl Fn(&str) -> Option<K>) {
+/// Deletes all but the last three of `copies`. One that is in use goes another time.
+pub(crate) fn keep_newest<K: Ord>(path: &Path, age: impl Fn(&str) -> Option<K>) {
     let copies = copies(path, age);
-    for old in &copies[..copies.len().saturating_sub(keep)] {
+    for old in &copies[..copies.len().saturating_sub(3)] {
         if let Err(e) = fs::remove_file(old) {
             log::warn!("old copy {}: {e}", old.display());
         }
@@ -264,6 +271,15 @@ mod snapshot_tests {
                 .effective,
             live.effective
         );
+    }
+    #[test]
+    fn a_write_that_fails_leaves_no_temporary_file() {
+        let temp = tempfile::tempdir().unwrap();
+        // A folder has the name, so the finished file cannot take it.
+        let path = temp.path().join("settings.json");
+        fs::create_dir(&path).unwrap();
+        atomic_write(&path, &serde_json::json!({})).unwrap_err();
+        assert_eq!(fs::read_dir(temp.path()).unwrap().count(), 1);
     }
     #[test]
     fn failed_update_does_not_publish_partial_settings() {

@@ -196,12 +196,18 @@ fn malformed_settings_quarantined() {
     assert!(!p.settings.exists());
 }
 #[test]
-fn newer_settings_backed_up_once() {
+fn settings_of_a_newer_version_are_copied_before_they_are_rewritten() {
     let (_temp, p) = profile();
-    fs::write(&p.settings, b"{\"version\":2,\"future\":42}").unwrap();
+    let newer = b"{\"version\":2,\"future\":42}";
+    fs::write(&p.settings, newer).unwrap();
     let loaded = settings::load(&p, || panic!()).unwrap();
     assert_eq!(loaded.effective.version, 1);
-    assert!(p.root.join("settings.json.bak-v2").exists());
+    let copy = fs::read_dir(&p.root)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|path| path.to_string_lossy().contains("settings.json.bak-"))
+        .unwrap();
+    assert_eq!(fs::read(copy).unwrap(), newer);
     let written: Value = serde_json::from_slice(&fs::read(p.settings).unwrap()).unwrap();
     assert_eq!(written["future"], 42);
     assert_eq!(written["version"], 1);

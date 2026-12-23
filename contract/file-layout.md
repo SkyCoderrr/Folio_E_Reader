@@ -17,7 +17,7 @@ profileDir = E_READER_PROFILE_DIR   if the variable is present and valid (isTest
 <profileDir>\
   settings.json                    settings (settings.md); atomic via settings.json.tmp → rename
   settings.json.tmp                transient
-  settings.json.bak-v<N>           backup before a settings migration or downgrade load
+  settings.json.bak-<unixMs>       the file as it was before a repair, migration or downgrade load left something out; the last 3 stay (settings.md §3)
   settings.json.corrupt-<unixMs>   unparseable settings moved aside
   window-state.json                window size, position, maximized state, monitor (window-state plugin, path pinned here)
   import-journal.json              app-created staging/publish ownership for crash recovery

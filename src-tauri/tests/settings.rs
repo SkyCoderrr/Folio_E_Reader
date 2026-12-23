@@ -480,9 +480,80 @@ fn a_saved_old_default_chapter_pattern_moves_to_the_new_default() {
         fs::write(&profile.settings, serde_json::to_vec(&saved).unwrap()).unwrap();
         let mut loaded = settings::load(&profile, || panic!("Documents")).unwrap();
         assert_eq!(loaded.effective.txt.chapter_regex, expected);
+        assert!(copies(&profile).is_empty());
         let patch = json!({"txt":{"headingMaxChars":50}});
         loaded.change(&profile.settings, patch, true, true).unwrap();
         let written: Value = serde_json::from_slice(&fs::read(&profile.settings).unwrap()).unwrap();
         assert_eq!(written["txt"]["chapterRegex"], expected);
+    }
+}
+/// What the copies of settings.json hold, oldest first.
+fn copies(profile: &Profile) -> Vec<Value> {
+    let mut paths: Vec<_> = fs::read_dir(&profile.root)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|path| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            name.starts_with("settings.json.bak-1")
+        })
+        .collect();
+    paths.sort();
+    paths
+        .iter()
+        .map(|path| serde_json::from_slice(&fs::read(path).unwrap()).unwrap())
+        .collect()
+}
+#[test]
+fn a_theme_that_repair_drops_stays_in_a_copy() {
+    let (_temp, profile, _) = fixture();
+    let example: Value =
+        serde_json::from_str(include_str!("../../contract/examples/settings_get.json")).unwrap();
+    let load = || settings::load(&profile, || panic!("Documents")).unwrap();
+    let write = |value: &Value| {
+        fs::write(&profile.settings, serde_json::to_vec(value).unwrap()).unwrap();
+    };
+    let earlier = profile.root.join("settings.json.bak-v2");
+    fs::write(&earlier, "from an earlier build").unwrap();
+    let mut saved = example["result"].clone();
+    // As a later version could write it.
+    saved["presets"][0]["style"]["colors"]
+        .as_object_mut()
+        .unwrap()
+        .remove("accent");
+    write(&saved);
+    load();
+    // Started again before anything was changed: the same file, one copy.
+    let mut loaded = load();
+    assert!(loaded.effective.presets.is_empty());
+    assert_eq!(copies(&profile), [saved.clone()]);
+    let patch = json!({"txt":{"headingMaxChars":50}});
+    loaded.change(&profile.settings, patch, true, true).unwrap();
+    load();
+    assert_eq!(copies(&profile), [saved.clone()]);
+    for size in 0..4 {
+        saved["presets"][0]["name"] = json!(format!("Theme {size}"));
+        write(&saved);
+        load();
+    }
+    let names: Vec<_> = copies(&profile)
+        .iter()
+        .map(|copy| copy["presets"][0]["name"].clone())
+        .collect();
+    assert_eq!(names, ["Theme 1", "Theme 2", "Theme 3"]);
+    assert!(earlier.exists());
+}
+#[test]
+fn settings_that_lose_nothing_are_not_copied() {
+    let (_temp, profile, _) = fixture();
+    let example: Value =
+        serde_json::from_str(include_str!("../../contract/examples/settings_get.json")).unwrap();
+    let complete = example["result"].clone();
+    let mut older = complete.clone();
+    older["chrome"].as_object_mut().unwrap().remove("pinned");
+    older["future"] = json!({"kept":[1,2]});
+    for file in [json!({}), complete, older] {
+        fs::write(&profile.settings, serde_json::to_vec(&file).unwrap()).unwrap();
+        settings::load(&profile, || panic!("Documents")).unwrap();
+        assert!(copies(&profile).is_empty(), "{file}");
     }
 }

@@ -9,9 +9,6 @@ use rusqlite::{
 };
 use std::path::{Path, PathBuf};
 
-/// How many of each kind are kept.
-const KEEP: usize = 3;
-
 /// The copy of `today`, unless it is there already. It reads through a connection of its own, so
 /// no command waits for it. A damaged library gets no copy, and its earlier ones stay. Nor does
 /// one without books: it may have taken the place of a library that was lost.
@@ -32,7 +29,7 @@ pub(crate) fn daily(database: &Path, today: NaiveDate) -> Result<(), AppError> {
         fill(&source, target)?;
         check(target)
     })?;
-    storage::keep_newest(database, KEEP, |rest| {
+    storage::keep_newest(database, |rest| {
         let day: NaiveDate = rest.strip_prefix("bak-")?.parse().ok()?;
         // A day to come is from a time when the clock was wrong. Counted as the oldest, or it
         // would take the place of every later copy.
@@ -53,7 +50,7 @@ pub(super) fn before_migration(
 /// For a library that has been migrated. While that fails, every start adds a copy, and none of
 /// them may push out an earlier one.
 pub(super) fn drop_old_migrations(database: &Path) {
-    storage::keep_newest(database, KEEP, |rest| {
+    storage::keep_newest(database, |rest| {
         let (version, stamp) = rest.strip_prefix("bak-v")?.split_once('-')?;
         version.parse::<u32>().ok()?;
         stamp.parse::<i64>().ok()
