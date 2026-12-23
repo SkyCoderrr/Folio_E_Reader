@@ -138,7 +138,7 @@ Built-ins are `Preset` objects with `builtIn: true` and `updatedAt: 0`.
 | `epub.styleOverride` | enum | `"balanced"` | `minimal`, `balanced`, `full` |
 | `chrome.footerProgress` | enum | `"off"` | `off`, `percent`, `chapter`, `both`; global (G) |
 | `chrome.autoHideDelayMs` | int ms | `2000` | 500–10000 |
-| `chrome.pinned` | bool | `false` | the bars stay on screen (`H`); every book (G) |
+| `chrome.pinned` | bool | `false` | the bars stay on screen (`H`), and every page of a paged view leaves room for them; every book (G) |
 | `cursor.autoHideDelayMs` | int ms | `1500` | 0 (never) or 500–10000 |
 | `scroll.arrowSpeed` | px/s | `720` | 60–4000 |
 | `scroll.startRampMs` | int ms | `80` | 0–400 |

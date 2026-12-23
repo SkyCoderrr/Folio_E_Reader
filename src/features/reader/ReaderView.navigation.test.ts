@@ -64,6 +64,11 @@ it('in paged flow the way back stands in the margin; without a margin it goes by
     await wait();
     expect(group()).toBeNull();
     expect([...container.querySelectorAll('button')].some((b) => b.textContent === 'Back to 12%')).toBe(true); // More
+    // Under bars that are kept there is room for it again.
+    await act(async () => useSettings.getState().patch({ chrome: { pinned: true } }));
+    await jump();
+    await wait();
+    expect(group()).not.toBeNull();
   } finally {
     vi.useRealTimers();
   }

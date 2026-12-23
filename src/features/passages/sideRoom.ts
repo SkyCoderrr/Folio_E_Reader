@@ -50,7 +50,7 @@ export function sideRoom({
     viewportH: 1000,
     gapPx: pageGapPx,
     marginXPx,
-    marginYPx: 0,
+    room: { top: 0, bottom: 0 },
     maxLineWidthPx,
     cols: pages,
   });

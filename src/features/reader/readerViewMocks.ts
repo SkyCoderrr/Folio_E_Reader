@@ -29,6 +29,7 @@ export const mocks = {
   atEnd: false,
   effectivePages: 1,
   minSpread: vi.fn(),
+  barsKept: vi.fn(),
   rect: vi.fn(),
   anchorCfi: vi.fn(),
   scrollBy: vi.fn(),
@@ -92,6 +93,7 @@ export const createRendererModule = async (original: Original) => ({
       };
       goTo = (target: unknown) => mocks.goTo(target);
       setMinSpreadWidth = mocks.minSpread;
+      setBarsKept = mocks.barsKept;
       setPageOverlapLines = mocks.overlap;
       getEffectivePagesPerView = () => mocks.effectivePages;
       pagesAway = (l: Locator) => {

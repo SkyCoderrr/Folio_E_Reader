@@ -9,6 +9,7 @@ import {
 import { Copy, Ellipsis, NotebookPen, Trash2 } from 'lucide-react';
 import type { Annotation } from '@contract/types';
 import type { SurfacePress } from '../../engine/input/pressArbiter';
+import { READER_BAR_PX } from '../../engine/renderers/bars';
 import { useOverlay } from '../../state/overlayStore';
 import { IconButton } from '../../ui/IconButton';
 import { useBookMove } from '../reader-parts/place';
@@ -19,7 +20,7 @@ import { ColorDots } from './ColorDots';
 import styles from './notes.module.css';
 
 /** Clear of the title bar, which comes down from the top edge, and of the edges. */
-const TOP_PX = 48;
+const TOP_PX = READER_BAR_PX + 8;
 const EDGE_PX = 8;
 
 export interface MarkStripProps {

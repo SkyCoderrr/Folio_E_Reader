@@ -53,6 +53,8 @@ export interface ContinuousRenderer extends ReaderRenderer, ContinuousTarget {
 export interface PagedRenderer extends ReaderRenderer, PagedTarget {
   /** It is loading the place it was sent to, and turns no pages until it is there. */
   readonly loading: boolean;
+  /** chrome.pinned changed at runtime (relayout, locator preserved). */
+  setBarsKept(kept: boolean): void;
 }
 
 export type ScrollRenderer = ContinuousRenderer | PagedRenderer;
@@ -64,8 +66,10 @@ export interface CreateRendererOptions {
   keyTarget?: EventTarget;
   /** scroll.pageOverlapLines (flow only; the paginator moves whole pages). */
   pageOverlapLines?: number;
-  /** The reader's bars stay over the text (flow only; the margins of a page have room for them). */
+  /** The bars are over the text now and stay: a screen is what is left between them (flow only). */
   barsStay?: () => boolean;
+  /** chrome.pinned: every page leaves room for the bars (pages only; in flow the ends of the book always do). */
+  barsKept?: boolean;
   /** layout.minSpreadWidthPx (default 1000): two-page layouts show one page below this width. */
   minSpreadWidthPx?: number;
   /** Extra FlowRenderer options (spike switches). */
@@ -94,6 +98,7 @@ export function createRenderer(layout: ReaderLayout, o: CreateRendererOptions = 
           defined({
             ...common,
             minSpreadWidthPx,
+            barsKept: o.barsKept,
             pagesPerView: kind === 'filmstrip' ? (2 as const) : (1 as const),
           }),
         );

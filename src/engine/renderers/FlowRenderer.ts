@@ -26,7 +26,8 @@ import {
   type LocatorBridge,
   type Placement,
 } from './flow/flowAnchor';
-import { CHAPTER_END_PX, clamp, pageStep, READER_BARS_PX, ScrollVelocity, startInset } from './flow/flowMath';
+import { READER_BARS_PX, startInset } from './bars';
+import { CHAPTER_END_PX, clamp, pageStep, ScrollVelocity } from './flow/flowMath';
 import { FlowSlots, type AnchorStats } from './flow/flowSlots';
 import type { SectionFrame } from './flow/sectionFrame';
 import { positionBox, rangeTop, targetTop } from './flow/sectionText';

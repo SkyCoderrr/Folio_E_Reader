@@ -1,12 +1,13 @@
 import type { Locator } from '@contract/types';
+import { READER_BAR_PX, READER_FOOTER_PX } from '../../engine/renderers/bars';
 import type { ScrollRenderer } from '../../engine/renderers/createRenderer';
 
 /** A match, or any other place in the text. */
 type Target = { locator: Locator };
 
 /** Bars that can cover the text: the reader's title bar and footer, with a line of air. */
-const TOP_PX = 64;
-const BOTTOM_PX = 56;
+const TOP_PX = READER_BAR_PX + 24;
+const BOTTOM_PX = READER_FOOTER_PX + 8;
 
 /** The match can be read where it is: there is nothing to go to. */
 export function hitInView(renderer: ScrollRenderer, hit: Target, surface: Element): boolean {

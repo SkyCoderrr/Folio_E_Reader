@@ -7,6 +7,7 @@ import {
   caretAt,
   offsetOfBoundary,
 } from '../../engine/renderers/flow/sectionText';
+import { READER_BAR_PX } from '../../engine/renderers/bars';
 import { readingBlocks } from '../../engine/search';
 import { readPassage, type Passage } from '../passages/passage';
 import { outsideUrl } from './externalUrl';
@@ -144,7 +145,7 @@ export function readerContext(
 export const fromKeyboard = (e: MouseEvent): boolean => e.button < 0;
 
 /** Clear of the title bar that can cover the top of the page. */
-const TOP_PX = 64;
+const TOP_PX = READER_BAR_PX + 24;
 const EDGE_PX = 24;
 
 /** The sections on screen, and what is selected in them where it can be seen. */

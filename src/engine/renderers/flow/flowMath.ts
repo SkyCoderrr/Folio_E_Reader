@@ -1,4 +1,5 @@
 /** Pure math for FlowRenderer: page step, column width, anchoring, progress, velocity. */
+import { READER_FOOTER_PX } from '../bars';
 
 /** Narrowest column the renderer will produce, even when margins exceed the window. */
 export const MIN_COLUMN_PX = 160;
@@ -20,23 +21,8 @@ export function columnWidth(containerPx: number, marginXPx: number, maxLineWidth
   return Math.floor(Math.max(Math.min(containerPx, MIN_COLUMN_PX), w));
 }
 
-/** Height of the reader's top bar, which is drawn over the text while it is shown. */
-export const READER_BAR_PX = 40;
-
-/** Height of the reader's footer, drawn over the text in the same way (--reader-footer-h). */
-const READER_FOOTER_PX = 48;
-export const READER_BARS_PX = READER_BAR_PX + READER_FOOTER_PX;
 /** Below the last line of a chapter: the footer, and the way back that floats above it. */
 export const CHAPTER_END_PX = READER_FOOTER_PX + 56;
-
-/** Space kept above the first line of the book and the target of a jump: the vertical margin, and never less than the top bar. */
-export function startInset(marginYPx: number): number {
-  return Math.round(Math.max(READER_BAR_PX, marginYPx));
-}
-/** Space below the last line of the book. The bars can stay, and there is nothing further to scroll to. */
-export function endInset(marginYPx: number): number {
-  return Math.round(Math.max(READER_FOOTER_PX, marginYPx));
-}
 
 /**
  * Chapter separator height: a calm gap with a centred rule, at least 48 px or 3 lines. It holds the

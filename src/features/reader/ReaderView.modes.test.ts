@@ -527,6 +527,20 @@ it('H keeps the bars for every book and after a restart, and a screen is then wh
   expect(barsStay()).toBe(true); // they stay with an open panel too
 });
 
+it('pages leave room for the bars that H keeps, and not for those that an open panel keeps', async () => {
+  disk.reader.flow = 'paged';
+  disk.chrome.pinned = true;
+  await open();
+  expect(vi.mocked(createRenderer).mock.calls.at(-1)![1]).toMatchObject({ barsKept: true });
+  await key('KeyH');
+  expect(mocks.barsKept).toHaveBeenLastCalledWith(false);
+  mocks.barsKept.mockClear();
+  await key('KeyT');
+  expect(mocks.barsKept).not.toHaveBeenCalledWith(true);
+  await key('KeyH');
+  expect(mocks.barsKept).toHaveBeenLastCalledWith(true);
+});
+
 it('preserves the locator after four PageDowns across M and two-page switches', async () => {
   await open();
   const original = { ...mocks.current };

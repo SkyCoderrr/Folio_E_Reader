@@ -604,6 +604,7 @@ export class ReaderSession {
           : createLocatorBridge(source.sections.length, () => this.#sectionChars, contentsAnchors(source)),
         pageOverlapLines: settings.scroll.pageOverlapLines,
         barsStay: this.#barsStay,
+        barsKept: settings.chrome.pinned,
         minSpreadWidthPx: settings.layout.minSpreadWidthPx,
       },
     );
@@ -637,6 +638,7 @@ export class ReaderSession {
     const latest = useSettings.getState().settings;
     renderer.setMinSpreadWidth(latest.layout.minSpreadWidthPx);
     if (renderer.kind === 'continuous') renderer.setPageOverlapLines(latest.scroll.pageOverlapLines);
+    else renderer.setBarsKept(latest.chrome.pinned);
     this.#scroller = new SmoothScroller(renderer, latest.scroll, undefined, this.#motionQuery.matches);
     this.#auto = new AutoScroller(renderer, latest.autoscroll, this.#motionQuery.matches, (state) =>
       this.#autoChanged(state),
@@ -1558,6 +1560,7 @@ export class ReaderSession {
     if (this.#auto) this.#auto.settings = s.autoscroll;
     if (s.layout.minSpreadWidthPx !== previous.settings.layout.minSpreadWidthPx)
       renderer.setMinSpreadWidth(s.layout.minSpreadWidthPx);
+    if (renderer.kind === 'paged') renderer.setBarsKept(s.chrome.pinned);
     if (JSON.stringify(s.scroll) !== JSON.stringify(previous.settings.scroll)) {
       if (this.#scroller) this.#scroller.settings = s.scroll;
       if (renderer.kind === 'continuous') renderer.setPageOverlapLines(s.scroll.pageOverlapLines);

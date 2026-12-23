@@ -5,13 +5,12 @@
  */
 import type { BookSource } from '../../book/BookSource';
 import type { CompiledStyle } from '../../style/types';
+import { endInset, startInset } from '../bars';
 import { failedNotice, NOTICE_HEIGHT_PX } from './failedNotice';
 import {
   anchorCorrection,
   columnWidth,
-  endInset,
   separatorHeight,
-  startInset,
   tailHeight,
   type AnchorState,
 } from './flowMath';

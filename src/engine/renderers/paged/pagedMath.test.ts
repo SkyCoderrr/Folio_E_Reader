@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pagedFrameCss } from './pagedCss';
+import { pageRoom, READER_BAR_PX, READER_FOOTER_PX } from '../bars';
 import {
   columnOfBox,
   columnOfX,
@@ -17,7 +18,7 @@ import {
   WheelPager,
 } from './pagedMath';
 
-const base = { viewportH: 1000, gapPx: 48, marginXPx: 48, marginYPx: 40, maxLineWidthPx: 648 as number | null };
+const base = { viewportH: 1000, gapPx: 48, marginXPx: 48, room: { top: 40, bottom: 40 }, maxLineWidthPx: 648 as number | null };
 
 describe('pagedGeometry: one page = one text column at every width (LM-03)', () => {
   it.each([480, 800, 1280, 1920, 2560, 3440, 5120])('one page at %i px shows exactly one column', (w) => {
@@ -247,16 +248,16 @@ describe('wholeLines / pagedGeometry lineHeightPx (t24u: no uneven empty band at
     const g = pagedGeometry({ ...base, viewportH: h, viewportW: 1920, cols: 2, lineHeightPx: lh });
     expect(g.textH % lh).toBe(0);
     expect(g.textH).toBeLessThanOrEqual(h - 80);
-    const top = g.marginY;
-    const bottom = h - g.marginY - g.textH;
+    const top = g.textTop;
+    const bottom = h - g.textTop - g.textH;
     expect(top).toBeGreaterThanOrEqual(40);
     expect(Math.abs(bottom - top)).toBeLessThanOrEqual(1);
     expect(h - bottom - top).toBe(g.textH); // nothing else is lost
   });
   it('no line height keeps the plain geometry; tiny pages are left alone', () => {
     expect(pagedGeometry({ ...base, viewportW: 1920, cols: 2 }).textH).toBe(920);
-    expect(wholeLines(40, 60, 35)).toEqual({ marginY: 40, textH: 60 });
-    expect(wholeLines(40, 920, 35)).toEqual({ marginY: 40 + 5, textH: 910 });
+    expect(wholeLines(40, 60, 35)).toEqual({ textTop: 40, textH: 60 });
+    expect(wholeLines(40, 920, 35)).toEqual({ textTop: 40 + 5, textH: 910 });
   });
   // t28u/t30u: the owner's second display (2560x1600 at 150 %) gives fractional CSS viewports when
   // maximized (1019.33) and in F11 (1067.33). The page box must stay centred there too: the strip
@@ -269,10 +270,10 @@ describe('wholeLines / pagedGeometry lineHeightPx (t24u: no uneven empty band at
   ])('at %f x %f (maximized / F11, 100 %% and 150 %%) top and bottom margins match', (w, h) => {
     for (const cols of [1, 2] as const) {
       const g = pagedGeometry({ ...base, viewportH: h, viewportW: w, cols, lineHeightPx: lh });
-      const bottom = h - g.marginY - g.textH;
+      const bottom = h - g.textTop - g.textH;
       expect(g.textH % lh).toBe(0);
-      expect(Math.abs(bottom - g.marginY)).toBeLessThanOrEqual(1.5);
-      expect(bottom).toBeLessThan(base.marginYPx + lh); // never a line-sized empty band
+      expect(Math.abs(bottom - g.textTop)).toBeLessThanOrEqual(1.5);
+      expect(bottom).toBeLessThan(base.room.bottom + lh); // never a line-sized empty band
     }
   });
   it('fractional line heights never lose a line to rounding', () => {
@@ -281,7 +282,27 @@ describe('wholeLines / pagedGeometry lineHeightPx (t24u: no uneven empty band at
   });
 });
 
-const spreadBase = { viewportW: 1600, viewportH: 900, gapPx: 48, marginXPx: 48, marginYPx: 40, maxLineWidthPx: 720 };
+const spreadBase = { viewportW: 1600, viewportH: 900, gapPx: 48, marginXPx: 48, room: { top: 40, bottom: 40 }, maxLineWidthPx: 720 };
+
+describe('room for the bars', () => {
+  it.each([[40, 1.2, 800], [0, 1.75, 800], [150, 1.75, 800], [0, 1.4, 613.5]])(
+    'margin %i, line height %f, %f px tall: the text ends where the footer begins, and keeps a larger margin',
+    (marginY, lineHeight, h) => {
+      for (const cols of [1, 2] as const) {
+        const at = (kept: boolean) =>
+          pagedGeometry({ ...base, viewportH: h, viewportW: 1280, cols, lineHeightPx: 20 * lineHeight, room: pageRoom(marginY, kept) });
+        const g = at(true);
+        expect(g.textTop).toBeGreaterThanOrEqual(Math.max(READER_BAR_PX, marginY));
+        expect(Math.floor(h) - g.textTop - g.textH).toBeGreaterThanOrEqual(Math.max(READER_FOOTER_PX, marginY));
+        // Bars that come and go take no room: the margins are what was chosen, and both are the same.
+        const plain = at(false);
+        expect(plain.textTop).toBeLessThan(marginY + 20 * lineHeight);
+        expect(Math.abs(Math.floor(h) - 2 * plain.textTop - plain.textH)).toBeLessThanOrEqual(1);
+        expect(plain.pitch).toBe(g.pitch);
+      }
+    },
+  );
+});
 
 describe('spreadGeometry (two pages across the viewport)', () => {
   it('splits the viewport into two pages, each one viewport tall', () => {
@@ -318,7 +339,7 @@ describe('spreadGeometry (two pages across the viewport)', () => {
   it('shrinks the vertical margins on very short viewports', () => {
     const g = spreadGeometry({ ...spreadBase, viewportH: 100 });
     expect(g.textH).toBeGreaterThanOrEqual(48);
-    expect(g.textH + 2 * g.marginY).toBe(100);
+    expect(g.textH + 2 * g.textTop).toBe(100);
   });
 });
 

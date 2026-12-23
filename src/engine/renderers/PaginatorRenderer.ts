@@ -26,13 +26,14 @@ import { edgeTarget, endSection, firstOf, lastBefore, type ChapterEdge } from '.
 import type { BookSource } from '../book/BookSource';
 import type { FrameClock } from '../input/scrollAnimation';
 import type { CompiledStyle } from '../style/types';
+import { pageRoom } from './bars';
 import { forwardCtrlWheel, forwardKey } from './flow/eventForward';
 import { anchorCfi, isBookEnd, locatorAttempts, locatorOf, type Anchor, type LocatorBridge } from './flow/flowAnchor';
 import { beforeEnd, clamp } from './flow/flowMath';
 import type { SectionFrame } from './flow/sectionFrame';
 import { EdgeHints } from './paged/edgeHints';
 import { columnOfTarget, firstVisibleInColumn } from './paged/pagedAnchor';
-import { PagedFrames } from './paged/pagedFrames';
+import { PagedFrames, type PageRules } from './paged/pagedFrames';
 import {
   DEFAULT_MIN_SPREAD_WIDTH_PX,
   effectivePages,
@@ -56,6 +57,8 @@ export interface PaginatorRendererOptions {
   pagesPerView?: 1 | 2;
   /** layout.minSpreadWidthPx (default 1000). */
   minSpreadWidthPx?: number;
+  /** chrome.pinned (default false): the bars stay over the pages, which leave room for them. */
+  barsKept?: boolean;
   locatorBridge?: LocatorBridge;
   keyTarget?: EventTarget;
   /** Accepted for option parity with FlowRenderer and ignored: pages move whole. */
@@ -108,6 +111,7 @@ export class PaginatorRenderer implements Renderer {
   readonly kind = 'paged' as const;
   #requested: 1 | 2;
   #minSpread: number;
+  #barsKept: boolean;
   #opts: PaginatorRendererOptions;
   #book: BookSource | null = null;
   #style: CompiledStyle | null = null;
@@ -151,6 +155,7 @@ export class PaginatorRenderer implements Renderer {
     this.#opts = o;
     this.#requested = o.pagesPerView === 2 ? 2 : 1;
     this.#minSpread = o.minSpreadWidthPx ?? DEFAULT_MIN_SPREAD_WIDTH_PX;
+    this.#barsKept = o.barsKept ?? false;
     this.#motion = new StripMotion(
       (x) => this.#apply(x),
       () => this.#settled(),
@@ -179,8 +184,11 @@ export class PaginatorRenderer implements Renderer {
     this.#style = css;
     this.#sizes = book.sections.map((s) => Math.max(0, s.size || 0));
     const target = (): EventTarget => this.#opts.keyTarget ?? el;
-    const colsFor = (w: number): 1 | 2 => effectivePages(this.#requested, w, this.#minSpread);
-    const frames = new PagedFrames(el, book, css, css.pageGapPx, colsFor, {
+    const rules: PageRules = {
+      cols: (w) => effectivePages(this.#requested, w, this.#minSpread),
+      room: (marginYPx) => pageRoom(marginYPx, this.#barsKept),
+    };
+    const frames = new PagedFrames(el, book, css, css.pageGapPx, rules, {
       frame: {
         onKey: (e) => forwardKey(e, target()),
         onWheel: (e) => (e.ctrlKey ? forwardCtrlWheel(e, target()) : this.#onWheel(e)),
@@ -452,6 +460,12 @@ export class PaginatorRenderer implements Renderer {
     if (frames && effectivePages(this.#requested, frames.root.clientWidth, px) !== frames.geometry.cols) {
       this.#relayout('resize');
     }
+  }
+  /** chrome.pinned changed: the pages are laid out once with the other room, around the same place. */
+  setBarsKept(kept: boolean): void {
+    if (kept === this.#barsKept) return;
+    this.#barsKept = kept;
+    this.#relayout('style');
   }
   debugStats(): PaginatorDebugStats | null {
     const f = this.#frames;

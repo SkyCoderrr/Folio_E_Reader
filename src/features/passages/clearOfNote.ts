@@ -1,10 +1,11 @@
 import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
+import { READER_BAR_PX, READER_FOOTER_PX } from '../../engine/renderers/bars';
 import type { Box } from '../notes/beside';
 import { noteEditor } from '../notes/noteEditor';
 
-/** From the window: under the title bar, over the footer (NoteCard keeps to the same). */
-const TOP_PX = 60;
-const FOOT_PX = 64;
+/** From the window: clear of the title bar and of the footer. */
+const TOP_PX = READER_BAR_PX + 20;
+const FOOT_PX = READER_FOOTER_PX + 16;
 const GAP_PX = 8;
 /** The place, two lines of the passage and the button; with less there is nothing to read. */
 const LEAST_PX = 124;
