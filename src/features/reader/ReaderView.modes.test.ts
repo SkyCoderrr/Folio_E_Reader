@@ -10,6 +10,7 @@ import { mergePatch } from '../../state/appearance';
 import type { SettingsPatch } from '@contract/types';
 import defaults from '../../../contract/settings.defaults.json';
 import { ReaderView } from './ReaderView';
+import type { RendererEventMap } from '../../engine/renderers/Renderer';
 import { createRenderer } from '../../engine/renderers/createRenderer';
 import { epubSource } from '../../engine/book/epubSource';
 import { overlays } from '../../state/overlayStore';
@@ -165,7 +166,7 @@ it('defaults to one page and toggles twice with the locator and source preserved
   }
   expect(mocks.sourceDestroy).not.toHaveBeenCalled();
   expect(mocks.destroy).toHaveBeenCalledTimes(2);
-  expect(mocks.unsubscribe).toHaveBeenCalledTimes(10); // relocate, load, layout, pastEnd, spread per replaced renderer
+  expect(mocks.unsubscribe).toHaveBeenCalledTimes(12); // relocate, load, layout, retry, pastEnd, spread per replaced renderer
   expect(mocks.scroller).toHaveBeenCalledTimes(3);
   const created = vi.mocked(createRenderer).mock.results;
   expect(mocks.scroller.mock.calls[1]?.[0]).toBe(created[1]?.value.renderer);
@@ -392,7 +393,7 @@ it.each([
     if (reason === 'iframe')
       container
         .querySelector('.reader-mount')!
-        .dispatchEvent(new Event('reader-manual-input', { bubbles: true }));
+        .dispatchEvent(new CustomEvent('reader-manual-input', { bubbles: true, detail: new Event('pointerdown') }));
     if (reason === 'pointer')
       container
         .querySelector('.reader-mount')!

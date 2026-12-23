@@ -28,7 +28,7 @@ import type { FrameClock } from '../input/scrollAnimation';
 import type { CompiledStyle } from '../style/types';
 import { forwardCtrlWheel, forwardKey } from './flow/eventForward';
 import { anchorCfi, isBookEnd, locatorAttempts, locatorOf, type Anchor, type LocatorBridge } from './flow/flowAnchor';
-import { clamp } from './flow/flowMath';
+import { beforeEnd, clamp } from './flow/flowMath';
 import type { SectionFrame } from './flow/sectionFrame';
 import { EdgeHints } from './paged/edgeHints';
 import { columnOfTarget, firstVisibleInColumn } from './paged/pagedAnchor';
@@ -46,7 +46,7 @@ import {
 import { PagedPointer } from './paged/pagedPointer';
 import { locateColumn, stripBounds, visibleSections, type StripBlock, type StripBounds } from './paged/stripMath';
 import { StripMotion } from './paged/stripMotion';
-import { PinSet, prefersReducedMotion, RendererEmitter, resolveLink } from './rendererParts';
+import { PinSet, prefersReducedMotion, RendererEmitter } from './rendererParts';
 import type { GoToTarget, RelocateReason, Renderer, RendererEventMap, RendererEventName } from './Renderer';
 
 export { isForwardedEvent } from './flow/eventForward';
@@ -58,7 +58,6 @@ export interface PaginatorRendererOptions {
   minSpreadWidthPx?: number;
   locatorBridge?: LocatorBridge;
   keyTarget?: EventTarget;
-  onExternalLink?: (href: string) => void;
   /** Accepted for option parity with FlowRenderer and ignored: pages move whole. */
   pageOverlapLines?: number;
   /** Tests: frame clock for the strip motion, and the reduced-motion source. */
@@ -93,6 +92,12 @@ const NEIGHBOUR_WAIT_MS = 1000;
  */
 const eventTime = (e: UIEvent): number => e.timeStamp + (e.view?.performance.timeOrigin ?? 0);
 
+interface Next {
+  /** 'again': a section behind its placeholder. The pages can be turned meanwhile, which calls it off. */
+  kind: 'jump' | 'turn' | 'again';
+  signal?: AbortSignal;
+}
+
 interface Hold {
   dir: 1 | -1;
   source: 'key' | 'wheel';
@@ -114,10 +119,11 @@ export class PaginatorRenderer implements Renderer {
   #sizes: number[] = [];
   /** Strip base: the section whose first column is x = 0 (the left page's section at rest). */
   #base = -1;
-  #nav = 0;
-  #navigating = 0;
-  /** How many of those load a section again behind its placeholder: a page turn calls them off. */
-  #retrying = 0;
+  /**
+   * What is being loaded to be shown next; the newest one counts. It can be a page turn of its own
+   * into the next section, so this is not only where the reader was sent to (`signal`).
+   */
+  #next: Next | null = null;
   #section = -1;
   #lastKey = '';
   #hold: Hold | null = null;
@@ -178,7 +184,6 @@ export class PaginatorRenderer implements Renderer {
       frame: {
         onKey: (e) => forwardKey(e, target()),
         onWheel: (e) => (e.ctrlKey ? forwardCtrlWheel(e, target()) : this.#onWheel(e)),
-        onLink: (f, href) => this.#onLink(f, href),
       },
       onSectionReady: (f) => {
         if (f.doc && !frames.isPlaceholder(f.index)) this.#events.emit('load', { index: f.index, doc: f.doc });
@@ -225,9 +230,9 @@ export class PaginatorRenderer implements Renderer {
     this.#relayout('style');
   }
 
-  async goTo(target: GoToTarget): Promise<void> {
+  async goTo(target: GoToTarget, signal?: AbortSignal): Promise<void> {
     if (!('href' in target)) {
-      await this.#goToLocator(target, 'goto');
+      await this.#goToLocator(target, 'goto', signal);
       return;
     }
     const r = this.#book?.resolveHref(target.href);
@@ -241,7 +246,7 @@ export class PaginatorRenderer implements Renderer {
       // An empty anchor can be left behind at the foot of the page before its heading.
       const range = firstOf(f, t);
       return { column: columnOfTarget(range ?? t, this.#g()) ?? 0, range };
-    });
+    }, 'goto', signal);
   }
 
   getLocatorRect(locator: Locator) {
@@ -320,7 +325,7 @@ export class PaginatorRenderer implements Renderer {
 
   canPage(dir: 1 | -1): boolean {
     const b = this.#bounds();
-    if (!b) return !!this.#frames && this.#navigating > 0; // between sections: wait
+    if (!b) return !!this.#frames && this.#next !== null; // between sections: wait
     const rest = this.#restColumn(b);
     return dir > 0 ? !(b.atBookEnd && rest >= b.max) : !(b.atBookStart && rest <= b.min);
   }
@@ -353,7 +358,7 @@ export class PaginatorRenderer implements Renderer {
   }
 
   destroy(): void {
-    this.#nav++;
+    this.#next = null;
     this.#motion.stop();
     this.#hold = null;
     cancelAnimationFrame(this.#resizeRaf);
@@ -391,10 +396,10 @@ export class PaginatorRenderer implements Renderer {
     return Math.max(0, this.#section);
   }
   /** Home/End: first/last page(s) of the section; Ctrl+Home/End: of the first/last section. */
-  goToSectionEdge(index: number, edge: 'start' | 'end'): Promise<void> {
-    return this.#goToEdge(index, edge, 'goto');
+  goToSectionEdge(index: number, edge: 'start' | 'end', signal?: AbortSignal): Promise<void> {
+    return this.#goToEdge(index, edge, 'goto', signal);
   }
-  async #goToEdge(index: number, edge: 'start' | 'end', reason: RelocateReason): Promise<void> {
+  async #goToEdge(index: number, edge: 'start' | 'end', reason: RelocateReason, signal?: AbortSignal): Promise<void> {
     const n = this.sectionCount;
     if (n === 0) return;
     const i = clamp(Math.floor(index), 0, n - 1);
@@ -406,6 +411,7 @@ export class PaginatorRenderer implements Renderer {
         return edge === 'start' || last < 0 ? this.#startOf(f) : { column: last, range: null };
       },
       reason,
+      signal,
     );
   }
   /**
@@ -420,7 +426,7 @@ export class PaginatorRenderer implements Renderer {
    * The end of a chapter: its last page, on the right of a spread. `end` is where the next one
    * starts, null at the end of the book. A chapter that fits the view is shown from its start.
    */
-  async goToChapterEnd(start: ChapterEdge, end: ChapterEdge | null): Promise<void> {
+  async goToChapterEnd(start: ChapterEdge, end: ChapterEdge | null, signal?: AbortSignal): Promise<void> {
     const index = endSection(end, this.sectionCount);
     if (index < 0 || index >= this.sectionCount) return;
     await this.#navigate(index, (f) => {
@@ -432,7 +438,7 @@ export class PaginatorRenderer implements Renderer {
       const own = edgeTarget(this.#book, start, f);
       const first = own ? columnOf(own) : 0;
       return column > first ? { column, range: null } : { column: first, range: firstOf(f, own) };
-    });
+    }, 'goto', signal);
   }
   /** Pages per view actually shown: the request, or 1 below layout.minSpreadWidthPx. */
   getEffectivePagesPerView(): 1 | 2 {
@@ -482,8 +488,11 @@ export class PaginatorRenderer implements Renderer {
     return clamp(Math.round(this.#motion.target / this.#pitch()), b.min, b.max);
   }
 
-  /** A navigation is loading the section to show next. */
-  #busy = (): boolean => this.#navigating > this.#retrying;
+  /** The section to show next is being loaded: no page turns until it is there. */
+  #busy = (): boolean => !!this.#next && this.#next.kind !== 'again' && !this.#next.signal?.aborted;
+  get loading(): boolean {
+    return this.#busy() && this.#next!.kind === 'jump';
+  }
 
   /** One page in `dir` from the current target; across a section not loaded yet: navigate. */
   #step(dir: 1 | -1): void {
@@ -491,7 +500,7 @@ export class PaginatorRenderer implements Renderer {
     if (!frames || this.#busy()) return;
     let b = this.#bounds();
     if (!b) return;
-    if (this.#navigating > 0) this.#nav++; // a retry: read on, it goes on loading behind its page
+    this.#next = null; // a retry goes on loading behind its page
     const from = this.#restColumn(b);
     if (dir > 0 && from + 1 > b.max && frames.remeasure(b.block.last)) b = this.#bounds()!; // late reflow
     const to = from + dir;
@@ -711,9 +720,9 @@ export class PaginatorRenderer implements Renderer {
     if (column !== null && column !== rest.column) this.#place(f.index, column);
   }
 
-  async #goToLocator(loc: Locator, reason: RelocateReason): Promise<boolean> {
+  async #goToLocator(loc: Locator, reason: RelocateReason, signal?: AbortSignal): Promise<boolean> {
     if (isBookEnd(loc) && this.sectionCount > 0) {
-      await this.#goToEdge(this.sectionCount - 1, 'end', reason);
+      await this.#goToEdge(this.sectionCount - 1, 'end', reason, signal);
       return true;
     }
     for (const attempt of locatorAttempts(loc, this.#sizes, this.#opts.locatorBridge)) {
@@ -732,29 +741,31 @@ export class PaginatorRenderer implements Renderer {
           return { column: p.range ? (columnOfTarget(p.range, this.#g()) ?? 0) : 0, range: p.range };
         },
         reason,
+        signal,
       );
-      if (r !== false) return true; // done, or superseded by a newer navigation
+      if (r !== false) return true; // done, or called off
     }
     return false;
   }
 
   /**
-   * Mount `index` (pinned meanwhile), then show the picked page instantly. 'stale' = superseded.
+   * Mount `index` (pinned meanwhile), then show the picked page instantly. 'stale' = called off
+   * (`signal`), or something newer is loading.
    * A step across an unloaded section boundary ('scroll') keeps a held key going from the new page.
    * Every other navigation tries a section that could not be shown again.
    */
-  async #navigate(index: number, pick: ColumnPick, reason: RelocateReason = 'goto'): Promise<boolean | 'stale'> {
+  async #navigate(index: number, pick: ColumnPick, reason: RelocateReason, signal?: AbortSignal): Promise<boolean | 'stale'> {
     const frames = this.#frames;
     if (!frames) return false;
-    const token = ++this.#nav;
-    const again = reason !== 'scroll' && frames.isPlaceholder(index);
+    if (signal?.aborted) return 'stale';
+    const kind = reason === 'scroll' ? 'turn' : frames.isPlaceholder(index) ? 'again' : 'jump';
+    const mine: Next = (this.#next = { kind, signal });
+    const stale = () => this.#next !== mine || !!signal?.aborted;
     this.#pins.pin(index, 1);
-    this.#navigating++;
-    if (again) this.#retrying++;
     try {
       const f = await frames.ensureMounted(index, reason !== 'scroll');
-      if (f && token === this.#nav) await this.#pageBeside(index);
-      if (token !== this.#nav || this.#frames !== frames) return 'stale';
+      if (f && !stale()) await this.#pageBeside(index);
+      if (stale()) return 'stale';
       if (!f) return false;
       const p = pick(f);
       if (!p) return false;
@@ -765,8 +776,7 @@ export class PaginatorRenderer implements Renderer {
       if (!hold) this.#emitRelocate(reason);
       return true;
     } finally {
-      this.#navigating--;
-      if (again) this.#retrying--;
+      if (this.#next === mine) this.#next = null;
       this.#pins.pin(index, -1);
     }
   }
@@ -899,16 +909,13 @@ export class PaginatorRenderer implements Renderer {
     if (!frames || !b) return;
     frames.root.parentElement?.focus({ preventScroll: true }); // the button goes away
     const lost = this.#lost;
-    if (lost?.index === index) void this.#goToLocator(lost.locator, 'goto');
+    if (lost?.index === index) this.#events.emit('retry', lost.locator);
     // On the right of two pages: load it in place, the view stays where it is.
     else if (index !== locateColumn(b.block, this.#restColumn(b)).index) void frames.ensureMounted(index, true);
-    else void this.#navigate(index, () => ({ column: 0, range: null }));
-  }
-
-  #onLink(f: SectionFrame, raw: string): void {
-    const link = resolveLink(this.#book, f.index, raw);
-    if (!link) return;
-    if ('external' in link) this.#opts.onExternalLink?.(link.external);
-    else void this.goTo({ href: link.href });
+    else {
+      // Turned to page by page: its start, which at the end of the book reads as the end itself.
+      const here = this.getLocator();
+      this.#events.emit('retry', { ...here, charOffset: 0, progress: beforeEnd(here.progress) });
+    }
   }
 }

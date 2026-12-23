@@ -38,10 +38,9 @@ export const READ_MS = 12_000;
  * Where the reader jumped from (Contents, bookmarks, links in the text, Home/End, the scrubber, go
  * to position), so that a jump never costs them their place.
  *
- * A jump has two halves: `begin(from)` when it starts, and `arrived(...)` when the renderer reports
- * where it went. A link inside the book has only the second half, because the renderer follows it by
- * itself: an arrival nobody announced is such a link. A step of the history itself also counts only
- * once it has arrived: a chapter that cannot be loaded must not use up the way back.
+ * A jump has two halves: `leave(...)` when it starts, and `arrived(...)` when it got there. What lies
+ * between the two is the Navigator's: a jump that is called off, or whose chapter cannot be loaded,
+ * never gets to the second half, and neither does a step of the history itself (`entry`, `stepped`).
  *
  * Hopping from place to place without reading in between (looking for a chapter in Contents) keeps
  * one entry, the page the reader left, so one step back always returns to it. Reading is turning a
@@ -54,11 +53,6 @@ export const READ_MS = 12_000;
 export class JumpHistory {
   #back: Locator[] = [];
   #forward: Locator[] = [];
-  #pending: Locator | null = null;
-  /** The jump under way is a glide: it arrives as ordinary scrolling. */
-  #gliding = false;
-  /** A step of the history on its way, `count` entries far. */
-  #step: { direction: 'back' | 'forward'; from: Locator; count: number } | null = null;
   /** A search being stepped through: the page it was started from, and where it is now. */
   #trail: { from: Locator; at: Locator } | null = null;
   /** Where the last jump arrived, until the reader is well past it. */
@@ -87,78 +81,52 @@ export class JumpHistory {
     };
   }
 
-  /** Where one step back leads. */
-  backTo(): Locator | null {
-    return this.#back.at(-1) ?? null;
-  }
-
   snapshot(): JumpSnapshot {
     return { back: [...this.#back], landed: this.#landed, read: this.#read, offer: this.#offer };
   }
 
   /**
-   * A jump starts here. A second one before the first arrives still leaves from the first place.
-   * `match`: it goes to a search match, and on from the last one unless the reader has read on.
+   * A jump starts at `here`: returns the place the way back will lead to. `match`: it goes to a
+   * search match, and on from the last one unless the reader has read on.
    */
-  begin(from: Locator, match = false): void {
-    this.#readOn(); // a page turned just now may not have been reported yet
-    this.#step = null;
-    this.#gliding = false;
+  leave(here: Locator, match = false): Locator {
+    this.readOn(); // a page turned just now may not have been reported yet
     if (!match) this.#trail = null;
     else if (!this.#trail || (this.#landed && this.#read) || this.#view.pagesAway(this.#trail.at) >= A_PAGE)
-      this.#trail = { from, at: from };
-    this.#pending ??= this.#trail?.from ?? from;
+      this.#trail = { from: here, at: here };
+    return this.#trail?.from ?? here;
   }
 
-  /** The reader moved by themselves: a jump that has not arrived by now never went anywhere. */
-  cancel(): void {
-    this.#pending = null;
-  }
-
-  /** The place cannot be shown: nothing has changed, and the way back is still there. */
-  failed(): void {
-    this.#pending = null;
-    this.#step = null;
-  }
-
-  /** The place is close, and the view glides there instead of being put there. */
-  glides(at: Locator): void {
-    if (this.#step) this.arrived(at, null);
-    else this.#gliding = this.#pending !== null;
-  }
-
-  /**
-   * One step back or forward from `from`: the place to go to, or null when there is none. Pressed
-   * again before the first step arrives, it goes one further.
-   */
-  step(direction: 'back' | 'forward', from: Locator): Locator | null {
-    const entries = direction === 'back' ? this.#back : this.#forward;
-    const under = this.#step?.direction === direction ? this.#step : null;
-    const count = Math.min(entries.length, (under?.count ?? 0) + 1);
-    if (!count) return null;
-    this.#pending = null;
-    this.#trail = null;
-    this.#step = { direction, from: under?.from ?? from, count };
-    return entries.at(-count)!;
-  }
-
-  /** The renderer put the view at a place it was sent to; `before` is the last one it reported. */
-  arrived(at: Locator, before: Locator | null): void {
-    if (!this.#pending) this.#trail = null; // a link in the text
-    else if (this.#trail) this.#trail.at = at;
-    const from = this.#pending ?? before;
-    this.#pending = null;
-    if (this.#step) this.#stepped();
-    else if (from) this.#commit(from, at);
-  }
-
-  /** The view moved by scrolling or turning pages. */
-  scrolled(at: Locator): void {
-    if (!this.#pending) return this.#readOn();
-    if (!this.#gliding) return; // the place is still loading; this is the rest of earlier scrolling
-    const from = this.#pending;
-    this.#pending = null;
+  /** The jump that left from `from` has arrived. */
+  arrived(from: Locator, at: Locator): void {
+    if (this.#trail) this.#trail.at = at;
     this.#commit(from, at);
+  }
+
+  /** The place `count` steps back or forward, or the last one there is; null when there is none. */
+  entry(direction: 'back' | 'forward', count: number): { at: Locator; count: number } | null {
+    const entries = direction === 'back' ? this.#back : this.#forward;
+    count = Math.min(entries.length, count);
+    return count ? { at: entries.at(-count)!, count } : null;
+  }
+
+  /** `count` steps from `from` have been taken. */
+  stepped(direction: 'back' | 'forward', from: Locator, count: number): void {
+    const [take, give] = direction === 'back' ? [this.#back, this.#forward] : [this.#forward, this.#back];
+    let place = from;
+    for (let i = 0; i < count; i++) {
+      give.push(place);
+      place = take.pop()!;
+    }
+    this.#settle();
+  }
+
+  /** The reader moved by scrolling or turning pages. */
+  readOn(): void {
+    if (!this.#landed) return;
+    const pages = this.#view.pagesAway(this.#landed);
+    if (pages >= A_PAGE) this.#read = true;
+    if (pages >= PILL_PAGES) this.#settle();
   }
 
   /** The text was in front of the reader for this much longer. */
@@ -177,29 +145,8 @@ export class JumpHistory {
     const fix = (at: Locator): Locator => ({ ...at, progress: progressOf(at) });
     this.#back = this.#back.map(fix);
     this.#forward = this.#forward.map(fix);
-    this.#pending = this.#pending && fix(this.#pending);
-    this.#step = this.#step && { ...this.#step, from: fix(this.#step.from) };
     this.#landed = this.#landed && fix(this.#landed);
     this.#trail = this.#trail && { from: fix(this.#trail.from), at: fix(this.#trail.at) };
-  }
-
-  #stepped(): void {
-    const { direction, from, count } = this.#step!;
-    const [take, give] = direction === 'back' ? [this.#back, this.#forward] : [this.#forward, this.#back];
-    let place = from;
-    for (let i = 0; i < count; i++) {
-      give.push(place);
-      place = take.pop()!;
-    }
-    this.#step = null;
-    this.#settle();
-  }
-
-  #readOn(): void {
-    if (!this.#landed) return;
-    const pages = this.#view.pagesAway(this.#landed);
-    if (pages >= A_PAGE) this.#read = true;
-    if (pages >= PILL_PAGES) this.#settle();
   }
 
   #settle(): void {

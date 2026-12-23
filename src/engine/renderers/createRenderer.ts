@@ -33,9 +33,9 @@ interface ReaderRenderer extends Renderer {
   isAtEnd(): boolean;
   getLineHeight(): number;
   getSectionIndex(): number;
-  goToSectionEdge(index: number, edge: 'start' | 'end'): Promise<void>;
+  goToSectionEdge(index: number, edge: 'start' | 'end', signal?: AbortSignal): Promise<void>;
   /** The last page of the chapter between `start` and `end`, the start of the next one. */
-  goToChapterEnd(start: ChapterEdge, end: ChapterEdge | null): Promise<void>;
+  goToChapterEnd(start: ChapterEdge, end: ChapterEdge | null, signal?: AbortSignal): Promise<void>;
   /** Pages actually shown (1 below layout.minSpreadWidthPx even when 2 is saved). */
   getEffectivePagesPerView(): 1 | 2;
   /** layout.minSpreadWidthPx changed at runtime (relayout, locator preserved). */
@@ -50,7 +50,10 @@ export interface ContinuousRenderer extends ReaderRenderer, ContinuousTarget {
 }
 
 /** PaginatorRenderer (paged + 1, two-page filmstrip): page keys are held like arrows (ADR-005). */
-export type PagedRenderer = ReaderRenderer & PagedTarget;
+export interface PagedRenderer extends ReaderRenderer, PagedTarget {
+  /** It is loading the place it was sent to, and turns no pages until it is there. */
+  readonly loading: boolean;
+}
 
 export type ScrollRenderer = ContinuousRenderer | PagedRenderer;
 
@@ -59,7 +62,6 @@ export type RendererKind = 'flow' | 'paged' | 'filmstrip';
 export interface CreateRendererOptions {
   locatorBridge?: LocatorBridge;
   keyTarget?: EventTarget;
-  onExternalLink?: (href: string) => void;
   /** scroll.pageOverlapLines (flow only; the paginator moves whole pages). */
   pageOverlapLines?: number;
   /** The reader's bars stay over the text (flow only; the margins of a page have room for them). */
@@ -67,7 +69,7 @@ export interface CreateRendererOptions {
   /** layout.minSpreadWidthPx (default 1000): two-page layouts show one page below this width. */
   minSpreadWidthPx?: number;
   /** Extra FlowRenderer options (spike switches). */
-  flow?: Omit<FlowRendererOptions, 'locatorBridge' | 'keyTarget' | 'onExternalLink' | 'pageOverlapLines' | 'barsStay'>;
+  flow?: Omit<FlowRendererOptions, 'locatorBridge' | 'keyTarget' | 'pageOverlapLines' | 'barsStay'>;
 }
 
 export interface CreatedRenderer {
@@ -83,7 +85,7 @@ export function chooseRenderer(layout: ReaderLayout): RendererKind {
 
 export function createRenderer(layout: ReaderLayout, o: CreateRendererOptions = {}): CreatedRenderer {
   const kind = chooseRenderer(layout);
-  const common = { locatorBridge: o.locatorBridge, keyTarget: o.keyTarget, onExternalLink: o.onExternalLink };
+  const common = { locatorBridge: o.locatorBridge, keyTarget: o.keyTarget };
   const minSpreadWidthPx = o.minSpreadWidthPx ?? DEFAULT_MIN_SPREAD_WIDTH_PX;
   const renderer: ScrollRenderer =
     kind === 'flow'

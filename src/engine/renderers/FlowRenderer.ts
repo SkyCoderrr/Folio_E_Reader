@@ -31,7 +31,6 @@ import { FlowSlots, type AnchorStats } from './flow/flowSlots';
 import type { SectionFrame } from './flow/sectionFrame';
 import { positionBox, rangeTop, targetTop } from './flow/sectionText';
 import { mountBudget, selectWindow } from './flow/slotWindow';
-import { resolveLink } from './rendererParts';
 import { edgeTarget, endSection, firstOf, lastBefore, type ChapterEdge } from './chapterEdge';
 import type {
   GoToTarget,
@@ -55,15 +54,13 @@ export interface FlowRendererOptions {
   locatorBridge?: LocatorBridge;
   /** Where key/Ctrl+wheel events from section iframes are re-dispatched (bubbling). Default: mount element. */
   keyTarget?: EventTarget;
-  /** External link clicked inside the book (internal links navigate by themselves). */
-  onExternalLink?: (href: string) => void;
   /** Quiet time after the last scroll before `relocate` fires. Default 150 ms. */
   settleMs?: number;
   /** Native CSS scroll anchoring in addition to manual correction. Default false (scroll audit). */
   nativeAnchoring?: boolean;
 }
 
-type Opts = Required<Omit<FlowRendererOptions, 'locatorBridge' | 'keyTarget' | 'onExternalLink'>> &
+type Opts = Required<Omit<FlowRendererOptions, 'locatorBridge' | 'keyTarget'>> &
   FlowRendererOptions;
 type Listeners = { [K in RendererEventName]: Set<(e: RendererEventMap[K]) => void> };
 
@@ -89,7 +86,7 @@ export class FlowRenderer implements Renderer {
   #book: BookSource | null = null;
   #style: CompiledStyle | null = null;
   #slots: FlowSlots | null = null;
-  #ls: Listeners = { relocate: new Set(), section: new Set(), load: new Set(), spread: new Set(), layout: new Set(), pastEnd: new Set() };
+  #ls: Listeners = { relocate: new Set(), section: new Set(), load: new Set(), spread: new Set(), layout: new Set(), pastEnd: new Set(), retry: new Set() };
   #pinned = new Set<number>();
   #pinCount = new Map<number, number>();
   #velocity = new ScrollVelocity();
@@ -99,7 +96,6 @@ export class FlowRenderer implements Renderer {
   /** When the movement not reported yet began; 0 = at rest. */
   #movingSince = 0;
   #resizeEnd = 0;
-  #nav = 0;
   #position = new ScrollPosition();
   #motion = new ScrollAnimation(this);
   #section = -1;
@@ -138,7 +134,6 @@ export class FlowRenderer implements Renderer {
       frame: {
         onKey: (e) => forwardKey(e, target()),
         onWheel: (e) => forwardCtrlWheel(e, target()),
-        onLink: (f, href) => this.#onLink(f, href),
         onPress: (f) => slots.clearSelections(f),
       },
       onSectionReady: (f) => this.#onSectionReady(f),
@@ -176,9 +171,9 @@ export class FlowRenderer implements Renderer {
     this.#emitRelocate('style');
   }
 
-  async goTo(target: GoToTarget): Promise<void> {
+  async goTo(target: GoToTarget, signal?: AbortSignal): Promise<void> {
     if (!('href' in target)) {
-      await this.#goToLocator(target, 'goto');
+      await this.#goToLocator(target, 'goto', signal);
       return;
     }
     const r = this.#book?.resolveHref(target.href);
@@ -186,7 +181,7 @@ export class FlowRenderer implements Renderer {
       console.warn(`[FlowRenderer] unresolved href ${target.href}`);
       return;
     }
-    await this.#navigate(r.index, hrefPlacement(r));
+    await this.#navigate(r.index, hrefPlacement(r), 'goto', undefined, signal);
   }
 
   getLocatorRect(locator: Locator) {
@@ -250,7 +245,6 @@ export class FlowRenderer implements Renderer {
     const sc = this.#slots?.scroller;
     if (!sc) return;
     if (dir > 0 && this.isAtEnd()) return this.#emit('pastEnd', null);
-    this.#nav++;
     const fromRest = !this.#motion.active;
     const base = fromRest ? sc.scrollTop : this.#motion.destination;
     this.#motion.to(base + dir * this.#screen(), this.#reducedMotion());
@@ -309,7 +303,6 @@ export class FlowRenderer implements Renderer {
 
   destroy(): void {
     this.cancelScrollAnimation();
-    this.#nav++;
     cancelAnimationFrame(this.#raf);
     cancelAnimationFrame(this.#resizeRaf);
     window.clearTimeout(this.#settle);
@@ -360,13 +353,11 @@ export class FlowRenderer implements Renderer {
     for (const first = layout.indexAt(y); i >= first; i--) if (!layout.isMeasured(i)) return i;
     return -1;
   }
-  /** Loads what shares the last screen, so that #endTop is right. False: superseded meanwhile. */
-  async #measureEnd(): Promise<boolean> {
+  /** Loads what shares the last screen, so that #endTop is right. False: called off meanwhile. */
+  async #measureEnd(signal?: AbortSignal): Promise<boolean> {
     const slots = this.#slots;
     if (!slots) return false;
     let i = this.#estimatedBelow(this.#endTop());
-    if (i < 0) return true;
-    const token = ++this.#nav;
     while (i >= 0) {
       this.#pin(i, 1);
       try {
@@ -374,7 +365,7 @@ export class FlowRenderer implements Renderer {
       } finally {
         this.#pin(i, -1);
       }
-      if (token !== this.#nav || this.#slots !== slots) return false;
+      if (signal?.aborted || this.#slots !== slots) return false;
       if (!slots.layout.isMeasured(i)) break;
       i = this.#estimatedBelow(this.#endTop());
     }
@@ -409,17 +400,17 @@ export class FlowRenderer implements Renderer {
     this.#opts.pageOverlapLines = Math.max(0, Math.floor(n));
   }
   /** Home/End: current section; Ctrl+Home/End: first/last (KB-04). */
-  goToSectionEdge(index: number, edge: 'start' | 'end'): Promise<void> {
-    return this.#goToEdge(index, edge, 'goto');
+  goToSectionEdge(index: number, edge: 'start' | 'end', signal?: AbortSignal): Promise<void> {
+    return this.#goToEdge(index, edge, 'goto', signal);
   }
-  async #goToEdge(index: number, edge: 'start' | 'end', reason: RelocateReason): Promise<void> {
+  async #goToEdge(index: number, edge: 'start' | 'end', reason: RelocateReason, signal?: AbortSignal): Promise<void> {
     const n = this.sectionCount;
     if (n === 0) return;
     const i = clamp(Math.floor(index), 0, n - 1);
     // The first section's start is the top of the book and the last section's end is its bottom
     // (the track's trailing padding included), so Ctrl+End really is the end of the book (N1).
     const bookEnd = edge === 'end' && i === n - 1;
-    if (bookEnd && this.#estimatedBelow(this.#endTop()) >= 0 && !(await this.#measureEnd())) return;
+    if (bookEnd && this.#estimatedBelow(this.#endTop()) >= 0 && !(await this.#measureEnd(signal))) return;
     const slots = this.#slots;
     if (slots?.frameAt(i)) {
       const top = slots.layout.contentTop(i);
@@ -431,7 +422,6 @@ export class FlowRenderer implements Renderer {
             : Math.max(0, top + slots.layout.contentHeight(i) - slots.scroller.clientHeight);
       // The start of a last short section lies beyond the reach of a scroll animation.
       if (y <= this.#endTop() && Math.abs(y - this.getScrollTop()) <= 2 * this.getViewportHeight()) {
-        this.#nav++;
         this.#motion.to(y, this.#reducedMotion());
         return;
       }
@@ -443,14 +433,14 @@ export class FlowRenderer implements Renderer {
         : bookEnd ? this.#endTop()
         : layout.contentTop(i) + layout.contentHeight(i) - scroller.clientHeight;
       return { y, range: null };
-    }, reason);
+    }, reason, undefined, signal);
   }
   /**
    * The end of a chapter: its last line at the bottom of the view, clear of what lies over it. `end` is
    * where the next one starts, null at the end of the book. A chapter that fits the view is shown from
    * its start, never with more above it.
    */
-  async goToChapterEnd(start: ChapterEdge, end: ChapterEdge | null): Promise<void> {
+  async goToChapterEnd(start: ChapterEdge, end: ChapterEdge | null, signal?: AbortSignal): Promise<void> {
     const index = endSection(end, this.sectionCount);
     const slots = this.#slots;
     if (!slots || index < 0 || index >= this.sectionCount) return;
@@ -473,11 +463,10 @@ export class FlowRenderer implements Renderer {
     };
     const to = place();
     if (to && !to.range && Math.abs(to.y - this.getScrollTop()) <= 2 * this.getViewportHeight()) {
-      this.#nav++;
       this.#motion.to(to.y, this.#reducedMotion());
       return;
     }
-    await this.#navigate(index, place);
+    await this.#navigate(index, place, 'goto', undefined, signal);
   }
   /** Dev perf overlay and spike measurements (ADR-001). */
   debugStats(): { mounted: number[]; pxPerUnit: number; anchoring: AnchorStats } | null {
@@ -579,10 +568,10 @@ export class FlowRenderer implements Renderer {
     return this.#slots!.layout.startY(i, startInset(this.#style?.marginYPx ?? 0));
   }
 
-  /** The chapter the reader is in is placed again from the saved position; others just fill in. */
+  /** The chapter the reader is in has to be placed again from the saved position; others just fill in. */
   #retry(i: number): void {
     const h = this.#held;
-    if (h?.locator && h.anchor.index === i && at(this.getScrollTop(), h.top)) void this.#goToLocator(h.locator, 'goto');
+    if (h?.locator && h.anchor.index === i && at(this.getScrollTop(), h.top)) this.#emit('retry', h.locator);
     else void this.#slots?.ensureMounted(i, Math.max(this.#budget, this.#opts.maxMounted));
   }
 
@@ -613,10 +602,10 @@ export class FlowRenderer implements Renderer {
     this.#emit('relocate', { locator, reason });
   }
 
-  async #goToLocator(loc: Locator, reason: RelocateReason): Promise<boolean> {
+  async #goToLocator(loc: Locator, reason: RelocateReason, signal?: AbortSignal): Promise<boolean> {
     if (isBookEnd(loc) && this.sectionCount > 0) {
-      if (!(await this.#measureEnd())) return true; // superseded
-      await this.#goToEdge(this.sectionCount - 1, 'end', reason);
+      if (!(await this.#measureEnd(signal))) return true; // called off
+      await this.#goToEdge(this.sectionCount - 1, 'end', reason, signal);
       // A last short section that was scrolled to its start shows the end of the book as well.
       if (!(loc.sectionIndex < this.sectionCount && this.#slots && this.#startY(loc.sectionIndex) > this.#endTop() + END_TOLERANCE_PX))
         return true;
@@ -624,8 +613,8 @@ export class FlowRenderer implements Renderer {
     for (const attempt of locatorAttempts(loc, this.#sizes, this.#opts.locatorBridge)) {
       const a = attempt();
       if (!a || !(a[0] >= 0 && a[0] < this.sectionCount)) continue;
-      const r = await this.#navigate(a[0], a[1], reason, loc);
-      if (r !== false) return true; // done, or superseded by a newer navigation: stop either way
+      const r = await this.#navigate(a[0], a[1], reason, loc, signal);
+      if (r !== false) return true; // done, or called off: stop either way
     }
     return false;
   }
@@ -635,22 +624,24 @@ export class FlowRenderer implements Renderer {
    * mounted first, so the old view stays on screen until the jump (no blank flash); neighbours mount
    * afterwards via #update and their measured heights are absorbed by anchoring.
    * A section that cannot be displayed is shown as such: its notice comes into view, and `loc` stays
-   * the reading position. Returns false if the placement failed, 'stale' if a newer navigation superseded this one.
+   * the reading position. Returns false if the placement failed, 'stale' if it was called off
+   * (`signal`): the reader has moved on by themselves or is being taken elsewhere.
    */
   async #navigate(
     index: number,
     place: Placement,
     reason: RelocateReason = 'goto',
     loc?: Locator,
+    signal?: AbortSignal,
   ): Promise<boolean | 'stale'> {
     const slots = this.#slots;
     if (!slots) return false;
+    if (signal?.aborted) return 'stale';
     this.cancelScrollAnimation();
-    const token = ++this.#nav;
     this.#pin(index, 1);
     try {
       const f = await slots.ensureMounted(index, Math.max(this.#budget, this.#opts.maxMounted));
-      if (token !== this.#nav || this.#slots !== slots) return 'stale';
+      if (signal?.aborted || this.#slots !== slots) return 'stale';
       const style = this.#style;
       const failed = !f && slots.hasFailed(index);
       if ((!f && !failed) || !style) return false;
@@ -688,13 +679,6 @@ export class FlowRenderer implements Renderer {
       this.#pinCount.delete(index);
       this.#pinned.delete(index);
     }
-  }
-
-  #onLink(f: SectionFrame, raw: string): void {
-    const link = resolveLink(this.#book, f.index, raw);
-    if (!link) return;
-    if ('external' in link) this.#opts.onExternalLink?.(link.external);
-    else void this.goTo({ href: link.href });
   }
 
   #emit<K extends RendererEventName>(ev: K, payload: RendererEventMap[K]): void {

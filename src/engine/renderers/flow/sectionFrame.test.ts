@@ -26,11 +26,10 @@ it('a chapter whose own style cannot be read is still shown', async () => {
   vi.unstubAllGlobals();
 });
 
-it('a middle click on a link opens no window and follows nothing', async () => {
+it('the browser follows no link by itself, and opens no window on a middle click', async () => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-  const onLink = vi.fn();
-  const frame = new SectionFrame(0, { onLink } as unknown as FrameHooks);
+  const frame = new SectionFrame(0, {} as FrameHooks);
   const doc = new DOMParser().parseFromString('<a href="https://example.com/"><i>out</i></a><b>text</b>', 'text/html');
   Object.defineProperty(doc, 'URL', { value: 'blob:chapter' });
   Object.defineProperty(frame.iframe, 'contentDocument', { value: doc });
@@ -42,9 +41,7 @@ it('a middle click on a link opens no window and follows nothing', async () => {
     return e.defaultPrevented;
   };
   expect([press('auxclick', 'i'), press('auxclick', 'b')]).toEqual([true, false]);
-  expect(onLink).not.toHaveBeenCalled();
   expect(press('click', 'i')).toBe(true);
-  expect(onLink).toHaveBeenCalledWith(frame, 'https://example.com/');
   frame.destroy();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();

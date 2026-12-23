@@ -48,6 +48,8 @@ export interface RendererEventMap {
   layout: null;
   /** A next page was asked for (key, click, wheel) where the book ends. */
   pastEnd: null;
+  /** "Try again" on the chapter the reader is in, which could not be shown: the place to go to once more (goTo). */
+  retry: Locator;
 }
 
 export type RendererEventName = keyof RendererEventMap;
@@ -58,7 +60,11 @@ export interface Renderer {
   mount(el: HTMLElement, book: BookSource, css: CompiledStyle, at?: Locator): Promise<void>;
   /** Must preserve the current locator (drift ≤ 1 line). */
   setStyle(css: CompiledStyle): Promise<void>;
-  goTo(target: GoToTarget): Promise<void>;
+  /**
+   * Loads the place, then puts the view there and reports it ('goto'). Nothing moves any more once
+   * `signal` is aborted. Over without a report: the place cannot be shown, or the view glides there.
+   */
+  goTo(target: GoToTarget, signal?: AbortSignal): Promise<void>;
   getLocator(): Locator;
   /** CFI of what getLocator starts at, also at an end without text, where the locator has none. */
   getAnchorCfi(): string | null;

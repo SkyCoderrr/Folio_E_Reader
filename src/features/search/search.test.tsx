@@ -139,8 +139,9 @@ describe('SearchController', () => {
       const { c, opened, done } = setup(at(10), LONG);
       c.setQuery('fox');
       await done();
-      c.step(1);
-      c.cancelStep();
+      const call = new AbortController();
+      c.step(1, call.signal);
+      call.abort();
       await vi.waitFor(() => expect(listed(c).from).toBeGreaterThan(0));
       await new Promise((r) => setTimeout(r, 20));
       expect(opened).toEqual([]);
@@ -183,8 +184,9 @@ describe('SearchController', () => {
       position: () => ({ sectionIndex: dir > 0 ? 2 : 0, charOffset: dir > 0 ? 5 : 0 }),
     });
     c.setQuery('fox');
-    c.step(dir);
-    c.cancelStep();
+    const call = new AbortController();
+    c.step(dir, call.signal);
+    call.abort();
     await done();
     expect(opened).toEqual([]);
     c.step(dir);

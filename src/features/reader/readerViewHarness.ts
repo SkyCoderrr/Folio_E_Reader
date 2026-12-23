@@ -144,6 +144,12 @@ export const relocate = (at: Partial<Locator>, reason: RendererEventMap['relocat
   mocks.getLocator.mockReturnValue(locator);
   return act(async () => emit('relocate', { locator, reason }));
 };
+/** A link in the text is followed, and the place arrives. */
+export const followLink = async (at: Partial<Locator>) => {
+  const doc = await loadSection('<a href="two">see there</a>');
+  await act(async () => doc.querySelector('a')!.click());
+  await relocate(at, 'goto');
+};
 export const rejecting = (command: string, error: unknown = { code: 'DB_ERROR', message: 'disk' }) => {
   const original = mocks.invoke.getMockImplementation()!;
   mocks.invoke.mockImplementation(async (name: string, args: never) => {

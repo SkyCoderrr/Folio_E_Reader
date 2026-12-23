@@ -12,36 +12,32 @@ function reader(perPage: number, pages = 1, start = 0, restored?: JumpSnapshot) 
   let here = start;
   const pagesAway = (l: Locator) => Math.abs(l.charOffset - here) / perPage;
   const history = new JumpHistory({ pagesAway, inSight: (l) => pagesAway(l) < pages }, restored);
-  const arrive = (to: number) => {
-    const before = at(here);
+  const go = (to: number, match = false) => {
+    const from = history.leave(at(here), match);
     here = to;
-    history.arrived(at(to), before);
+    history.arrived(from, at(to));
   };
   return {
     history,
-    arrive,
     get here() {
       return here;
     },
-    jump(to: number) {
-      history.begin(at(here));
-      arrive(to);
-    },
-    match(to: number) {
-      history.begin(at(here), true);
-      arrive(to);
-    },
+    jump: (to: number) => go(to),
+    match: (to: number) => go(to, true),
     move(chars: number) {
       here += chars;
-      history.scrolled(at(here));
+      history.readOn();
     },
     turn(n = 1) {
       for (let i = 0; i < Math.abs(n); i++) this.move(Math.sign(n) * perPage);
     },
-    step(direction: 'back' | 'forward') {
-      const to = history.step(direction, at(here));
-      if (to) arrive(to.charOffset);
-      return to && to.charOffset;
+    step(direction: 'back' | 'forward', count = 1) {
+      const to = history.entry(direction, count);
+      if (!to) return null;
+      const from = at(here);
+      here = to.at.charOffset;
+      history.stepped(direction, from, to.count);
+      return here;
     },
   };
 }
@@ -144,70 +140,35 @@ describe('JumpHistory', () => {
       { pagesAway: (l) => Math.abs(l.charOffset - here) / 1000, inSight: (l) => l.charOffset === here },
       r.history.snapshot(),
     );
-    h.begin(at(here));
+    const from = h.leave(at(here));
     here = 90_000;
-    h.arrived(at(here), at(68_000));
+    h.arrived(from, at(here));
     expect(h.view().back).toBe(0.69);
   });
 
-  it('takes an arrival nobody announced for a link inside the book', () => {
+  it('a link that leads back to the page it was left from: nothing to undo', () => {
     const r = reader(1000, 1, 30_000);
-    r.arrive(97_000);
-    expect(r.history.view()).toEqual({ back: 0.3, forward: null, offer: true });
-    r.arrive(30_400); // the note's own return link, somewhere on the page it was left from
+    r.jump(97_000);
+    r.jump(30_400); // the note's own return link, somewhere on that page
     expect(r.history.view()).toEqual({ back: null, forward: null, offer: false });
   });
 
-  it('counts a glide to a chapter end as a jump, and ignores moves within the screen', () => {
+  it('a jump within the screen is none', () => {
     const r = reader(1000, 1, 12_000);
-    r.history.begin(at(r.here));
-    r.move(1500); // the rest of earlier scrolling, while the place is loading
-    expect(r.history.view().offer).toBe(false);
-    r.history.glides(at(r.here));
-    r.move(2000);
-    expect(r.history.view()).toMatchObject({ back: 0.12, offer: true });
-    const near = reader(1000, 1, 12_000);
-    near.jump(12_400);
-    expect(near.history.view()).toEqual({ back: null, forward: null, offer: false });
+    r.jump(12_400);
+    expect(r.history.view()).toEqual({ back: null, forward: null, offer: false });
   });
 
-  it('forgets an announced jump that went nowhere as soon as the reader moves', () => {
-    const r = reader(1000, 1, 100_000);
-    r.history.begin(at(r.here)); // Ctrl+End at the end
-    r.history.glides(at(r.here));
-    r.history.cancel();
-    r.turn(-2);
-    expect(r.history.view().back).toBeNull();
-  });
-
-  it('leaves from the first place when a second jump starts before the first arrives', () => {
-    const r = reader(1000, 1, 12_000);
-    r.history.begin(at(12_000));
-    r.history.begin(at(12_200));
-    r.arrive(50_000);
-    expect(r.history.view().back).toBe(0.12);
-  });
-
-  it('a step that never arrives costs nothing, and the next link still counts', () => {
-    const r = reader(1000, 1, 12_000);
-    r.jump(68_000);
-    const before = r.history.view();
-    expect(r.history.step('back', at(r.here))).toEqual(at(12_000));
-    expect(r.history.view()).toEqual(before); // nothing has moved yet
-    r.history.failed();
-    expect(r.history.view()).toEqual(before);
-    r.turn(3);
-    r.arrive(90_000);
-    expect(r.history.view().back).toBe(0.71);
-  });
-
-  it('two steps in a row go two places back, even before the first has arrived', () => {
+  it('a step changes nothing until it is taken, and goes no further than there are places', () => {
     const r = reader(1000, 1, 12_000);
     r.jump(40_000);
     r.turn(3);
     r.jump(80_000);
-    r.history.step('back', at(r.here));
-    expect(r.step('back')).toBe(12_000);
+    const before = r.history.view();
+    expect(r.history.entry('back', 2)).toEqual({ at: at(12_000), count: 2 });
+    expect(r.history.entry('forward', 1)).toBeNull();
+    expect(r.history.view()).toEqual(before);
+    expect(r.step('back', 5)).toBe(12_000);
     expect(r.step('forward')).toBe(43_000);
     expect(r.step('forward')).toBe(80_000);
   });

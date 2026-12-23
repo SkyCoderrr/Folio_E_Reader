@@ -18,6 +18,7 @@ import type { LoadEvent, RelocateReason } from '../../../engine/renderers/Render
 import { BookSearcher, clearSearchHits, foldQuery, lineAt, paintSearchHits, type MarkColors, type SearchHit, type TextPoint } from '../../../engine/search';
 import { EarlierController } from '../../search/earlierController';
 import { SearchController, type BookSearch, type TextPosition } from '../../search/searchController';
+import type { Navigation } from './navigator';
 
 export type SearchScope = 'book' | 'earlier';
 type Shown = 'all' | 'current' | 'none';
@@ -25,6 +26,8 @@ type Shown = 'all' | 'current' | 'none';
 export interface ReaderSearchHooks {
   /** Goes to a match: one jump, however many matches are stepped through. */
   open(hit: SearchHit): void;
+  /** The reader asks for the next match, which may still have to be found. */
+  begin(): Navigation;
   position(): TextPosition | null;
   sectionChars(): readonly number[] | null;
   /** The match can be read on the page shown. */
@@ -48,6 +51,8 @@ export class ReaderSearch {
   #question: 'open' | 'over' | null = null;
   /** The match the reader was brought to, until they read on or go elsewhere. */
   #cameTo: SearchHit | null = null;
+  /** The way to the next match, while that is looked for. */
+  #step: Navigation | null = null;
   /** The one of the present scope. */
   #controller: BookSearch | null = null;
   #shown: Shown = 'none';
@@ -106,7 +111,7 @@ export class ReaderSearch {
     this.#chosen = chosen;
     this.#question = question;
     if (this.#scope !== before) {
-      this.cancelStep();
+      this.#dropStep();
       this.#controller = null;
     }
     this.#ensure();
@@ -131,24 +136,30 @@ export class ReaderSearch {
       if (this.#question === 'over') this.#startAgain(this.#chosen);
       // Now, before the sidebar changes how the page is laid out.
       this.#earlier?.refresh();
-    } else this.cancelStep();
+    } else this.#dropStep();
     this.#paintAs(on ? 'all' : 'none');
   }
 
   /** A sidebar that lay over the text is gone: the match it led to can be seen now. */
   keepCurrent(): void {
-    this.cancelStep();
+    this.#dropStep();
     this.#paintAs(this.#controller?.getState().active ? 'current' : 'none');
   }
 
-  /** The reader goes on by themselves: a step that still waits for its match must not move them. */
-  cancelStep(): void {
-    this.#controller?.cancelStep();
+  /** The next (1) or previous (-1) match. Asked again before it is found: one further. */
+  step(dir: 1 | -1): void {
+    const { status, count } = this.#controller?.getState() ?? {};
+    if (status !== 'searching' && !(status === 'done' && count)) return;
+    if (!this.#step || this.#step.signal.aborted) this.#step = this.#hooks.begin();
+    this.#controller!.step(dir, this.#step.signal);
+  }
+  /** The search is put away: a step that still waits for its match must not move the reader. */
+  #dropStep(): void {
+    this.#step?.callOff();
   }
 
   /** The reader goes to a place that is no match of the search. */
   leave(): void {
-    this.cancelStep();
     this.#cameTo = null;
     this.#made.earlier?.leave();
   }

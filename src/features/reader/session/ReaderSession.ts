@@ -5,10 +5,11 @@
  * locator bridge, 1 at the end, N1), position saving, reading stats, bookmarks, chapter visit
  * memory and the reader's keys. ReaderView subscribes to its state and draws it.
  *
- * The panels are in panels.ts. Rules that need no session live beside it: jumpHistory (the way back), places (naming and finding
- * a place), readerSearch (search in the book), bookmarksInView, chapterBounds (Home and End),
- * arrivalCue (the tick beside the line of a jump), timeLeft, screens (how much a screen holds),
- * endOfBook, openFailure, settle, frameWatch, newPages (a TXT place on pages made anew).
+ * The panels are in panels.ts, and where the reader is being taken in navigator.ts (with jumpHistory,
+ * the way back, chapterBounds, Home and End, and arrivalCue, the tick beside the line of a jump).
+ * Rules that need no session live beside it: places (naming and finding a place), readerSearch (search
+ * in the book), bookmarksInView, timeLeft, screens (how much a screen holds), endOfBook, openFailure,
+ * settle, frameWatch, newPages (a TXT place on pages made anew).
  */
 import { convertFileSrc } from '@tauri-apps/api/core';
 import type { ActionId, Bookmark, BookOpenResult, BookRecord, EpubSectionChars, ErrorCode, Locator, Settings, TxtManifest, TxtPrefsPatch } from '@contract/types';
@@ -41,7 +42,7 @@ import { overlays } from '../../../state/overlayStore';
 import { undoToast } from '../../../ui/undoToast';
 import { windowState } from '../../../ui/useWindowState';
 import type { BookSearch } from '../../search/searchController';
-import { hitInView, showHit } from '../../search/showHit';
+import { hitInView } from '../../search/showHit';
 import { prepareTxtPreferences } from '../../txt/txtSettings';
 import {
   buildTocSpans,
@@ -61,12 +62,13 @@ import { TWO_PAGES_TURN } from '../../settings/layoutCopy';
 import { contentsAnchors } from '../../toc/tocOffsets';
 import { ChapterMemory, type ChapterReadApi } from '../../toc/chapterMemory';
 import { sectionChapterLabels } from '../ReaderFooter.labels';
-import { ArrivalCue, sameCue, type Cue } from './arrivalCue';
+import { sameCue, type Cue } from './arrivalCue';
 import { bookmarksInView, placeKey, samePlace } from './bookmarksInView';
 import { EndOfBook } from './endOfBook';
 import { watchFrames } from './frameWatch';
 import { watchPointer } from './idleCursor';
-import { closedHistories, JumpHistory, type JumpHistoryView } from './jumpHistory';
+import { closedHistories, type JumpHistoryView } from './jumpHistory';
+import { Navigator, readsOn } from './navigator';
 import { placeOnNewPages } from './newPages';
 import { CLOSED, ReaderPanels, type PanelsState } from './panels';
 import { openFailureCopy } from './openFailure';
@@ -74,7 +76,6 @@ import { chapterAt, locatorAt, positionAt, progressOf } from './places';
 import { ReaderNotes } from './readerNotes';
 import { ReaderSearch, type SearchScope } from './readerSearch';
 import { isCjk, screenChars } from './screens';
-import { chapterBounds } from './chapterBounds';
 import { settleWithin } from './settle';
 import { NO_TIME_LEFT, timeLeft, type TimeLeft } from './timeLeft';
 import { TransitionQueue } from './transitionQueue';
@@ -207,17 +208,14 @@ export class ReaderSession {
   #lastLocator: Locator | null = null;
   #tracker: SessionTracker;
   #memory: ChapterMemory;
-  #history: JumpHistory;
+  /** Where the reader is being taken, and the way back. */
+  readonly #navigator: Navigator;
   #search: ReaderSearch;
-  /** The last place the renderer was sent to: whether it got there, and whether the reader moved on. */
-  #trip: { arrived: boolean; left: boolean; quiet: boolean; line: Locator | null } | null = null;
-  #cue = new ArrivalCue(() => this.#scheduleMarks());
   #end = new EndOfBook();
   #endAsked = false;
   /** Active reading time in this book, for the end panel. */
   #readMs = 0;
   #leaving: Promise<void> | undefined;
-  #jump = false;
   #bossHidden = false;
   #focused = true;
   #bookmarkWrites = Promise.resolve();
@@ -248,15 +246,23 @@ export class ReaderSession {
       },
       Date.now, this.#notify,
     );
-    this.#history = new JumpHistory(
+    this.#navigator = new Navigator(
       {
-        pagesAway: (at) => this.#renderer?.pagesAway(at) ?? Infinity,
-        inSight: (at) => (this.#renderer?.pagesAway(at) ?? Infinity) < this.#state.effectivePages,
+        host,
+        renderer: () => (this.#ready ? this.#renderer : null),
+        spans: () => this.#state.spans,
+        stopMotion: (glide) => (glide ? this.#scroller?.stop() : this.#stopMotion()),
+        leaveSearch: () => this.#search.leave(),
+        historyChanged: (history) => this.#set({ history }),
+        cueChanged: () => this.#scheduleMarks(),
+        failed: (error) =>
+          error ? this.#notify(error) : toast.error('This part of the book could not be opened.', { id: 'place' }),
       },
       closedHistories.take(book.id),
     );
     this.#search = new ReaderSearch({
       open: this.#goToHit,
+      begin: () => this.#navigator.begin('match'),
       position: () => (this.#ready && this.#renderer ? this.#renderer.getLocator() : null),
       sectionChars: () => this.#sectionChars,
       colors: () => searchMarks(useSettings.getState().effectiveStyle.colors),
@@ -317,7 +323,7 @@ export class ReaderSession {
       cue: null,
       bookmarked: false,
       labels: [],
-      history: this.#history.view(),
+      history: this.#navigator.view,
       estimates: NO_TIME_LEFT,
       effectivePages: 1,
       auto: { state: 'off', speed: useSettings.getState().settings.autoscroll.speed, visible: false },
@@ -366,7 +372,7 @@ export class ReaderSession {
     if (this.#disposed) return;
     this.#tracker.visibility(false);
     void this.save().catch(console.warn);
-    closedHistories.keep(this.book.id, this.#history.snapshot());
+    closedHistories.keep(this.book.id, this.#navigator.dispose());
     this.#disposed = true;
     running.delete(this);
     this.#queue.close();
@@ -374,7 +380,6 @@ export class ReaderSession {
     this.#memory.dispose();
     this.#auto?.stop();
     clearTimeout(this.#pillTimer);
-    this.#cue.clear();
     cancelAnimationFrame(this.#marksFrame);
     this.#stops.forEach((stop) => stop());
     this.#stops = [];
@@ -509,13 +514,12 @@ export class ReaderSession {
   async #visitNote(): Promise<void> {
     const id = takeNoteVisit(this.book.id);
     if (!id) return;
-    const visit = ++this.#noteVisit;
+    const { signal } = this.#navigator.begin('jump');
     const at = await this.notes.whenPlaced(id);
-    if (visit === this.#noteVisit) this.#goToNote(id, at);
+    if (!signal.aborted) this.#goToNote(id, at);
   }
   #goToNote(id: string, at: Locator | null): void {
-    if (this.#disposed) return;
-    if (at) return this.#goToPlace(at);
+    if (at) return this.#navigator.toPassage(at);
     const { unread, unsure } = this.notes.getState();
     toast(
       unread.has(id)
@@ -537,7 +541,7 @@ export class ReaderSession {
     this.#setTocBook({ offsets: new Map(Object.entries(metrics.tocFragmentOffsets)) });
     // Re-read the live position with real weights. Treat the basis change as a jump for stats.
     const weights = this.#weights();
-    this.#history.rescale((at) => progressOf(weights, at));
+    this.#navigator.rescale((at) => progressOf(weights, at));
     if (this.#ready && this.#renderer) this.#relocated(this.#renderer.getLocator(), 'measured');
     this.#tick();
     this.notes.refresh();
@@ -601,6 +605,7 @@ export class ReaderSession {
         this.notes.loaded(event);
         this.#cb.onSection?.(event, source);
       }),
+      renderer.on('retry', (at) => this.#navigator.again(at)),
       renderer.on('pastEnd', () => this.#end.asked() && this.showEnd()),
       renderer.on('layout', this.#scheduleMarks),
       renderer.on('spread', ({ pagesPerView }) => this.#set({ effectivePages: pagesPerView })),
@@ -638,7 +643,7 @@ export class ReaderSession {
   #teardownRenderer(): void {
     this.#ready = false;
     this.notes.unmounted();
-    this.#trip = null;
+    this.#navigator.unmounted();
     this.#auto?.stop();
     this.#auto = null;
     this.#scroller?.stop();
@@ -793,22 +798,11 @@ export class ReaderSession {
     if (this.#disposed || !this.#host.isConnected) return;
     const before = this.#lastLocator;
     this.#lastLocator = locator;
+    const taken = reason !== 'measured' && this.#navigator.relocated(locator, reason);
     // Up to a screen and a half counts as reading on (an estimate: page turns must not fall outside).
     this.#tracker.relocate(locator, this.#screenChars(locator) * 1.5,
-      this.#jump || reason !== 'scroll' || !this.#ready || this.#state.measuring);
-    this.#jump = false;
-    if (reason === 'goto') {
-      const trip = this.#trip?.arrived ? null : this.#trip;
-      if (trip) trip.arrived = true;
-      const far = !!before && (this.#renderer?.pagesAway(before) ?? 0) >= this.#state.effectivePages;
-      if (far && !trip?.quiet && (trip?.line || locator.progress < 1)) this.#cue.show(trip?.line ?? locator);
-      else this.#cue.clear();
-      this.#history.arrived(locator, before);
-    } else if (reason === 'scroll') {
-      this.#history.scrolled(locator);
-    }
+      taken || reason !== 'scroll' || !this.#ready || this.#state.measuring);
     this.#search.moved(reason, this.#hitOnPage);
-    this.#publishHistory();
     this.#end.relocated(locator.progress >= 1);
     this.#scheduleMarks();
     this.#setPosition(locator);
@@ -851,74 +845,7 @@ export class ReaderSession {
     this.#memory.visit(this.#suspended || measuring ? null : reading.currentChapterKey);
   }
 
-  navigate = (target: GoToTarget): void => {
-    if (!this.#ready || !this.#renderer) return;
-    this.#stopMotion();
-    this.#search.leave();
-    this.#history.begin(this.#renderer.getLocator());
-    this.#travel(this.#renderer.goTo(target), 'progress' in target && isBookEnd(target));
-  };
-
-  /**
-   * On the way to a place. The renderer reports the arrival before `move` is over; only the edge of
-   * a section close by is glided to (scroll flow), and that arrives as scrolling. No arrival at all
-   * means that the place cannot be shown. `quiet`: the target needs no tick beside it (ArrivalCue).
-   * `line`: where the tick goes when the target is not the first line of the view.
-   */
-  #travel(move: Promise<void>, toEdge: boolean, quiet = toEdge, line: Locator | null = null): void {
-    this.#noteVisit++;
-    const trip = { arrived: false, left: false, quiet, line };
-    this.#trip = trip;
-    this.#jump = true;
-    void move
-      .then(() => {
-        const renderer = this.#renderer;
-        if (this.#trip !== trip || trip.arrived || !renderer) return;
-        if (toEdge && renderer.kind === 'continuous') this.#history.glides(renderer.getLocator());
-        else {
-          this.#history.failed();
-          this.#jump = false;
-          if (!trip.left) toast.error('This part of the book could not be opened.', { id: 'place' });
-        }
-        this.#publishHistory();
-      })
-      .catch((e) => {
-        if (this.#trip === trip) this.#history.failed();
-        this.#notify(e);
-      });
-  }
-
-  /** The reader moves by themselves: that is reading on, whatever jump was still under way. */
-  #takeOver(): void {
-    this.#noteVisit++;
-    this.#search.cancelStep();
-    this.#history.cancel();
-    if (this.#trip) this.#trip.left = true;
-    if (this.#renderer?.kind === 'paged') this.#cue.clear(); // the page slides away under it
-  }
-
-  /** Start or end of a section (Home/End, Ctrl+Home/End). */
-  #goToEdge(index: number, at: 'start' | 'end'): void {
-    const renderer = this.#renderer;
-    if (!this.#ready || !renderer) return;
-    this.#scroller?.stop();
-    this.#search.leave();
-    this.#history.begin(renderer.getLocator());
-    this.#travel(renderer.goToSectionEdge(index, at), true);
-  }
-
-  /** Home and End: the chapter of the contents the reader is in, not the file (chapterBounds). */
-  #goToChapterEdge(edge: 'start' | 'end'): void {
-    const renderer = this.#renderer;
-    if (!this.#ready || !renderer) return;
-    const { start, end } = chapterBounds(this.#state.spans, renderer.getLocator(), renderer.sectionCount);
-    if (edge === 'start' && !start.href) return this.#goToEdge(start.index, 'start');
-    this.#scroller?.stop();
-    this.#search.leave();
-    this.#history.begin(renderer.getLocator());
-    if (edge === 'end') this.#travel(renderer.goToChapterEnd(start, end), true);
-    else this.#travel(renderer.goTo({ href: start.href! }), false, true);
-  }
+  navigate = (target: GoToTarget): void => this.#navigator.to(target);
 
   /** Contents and bookmark rows: a panel that floats over the text has done its job once used. */
   navigateHref = (href: string): void => {
@@ -936,35 +863,18 @@ export class ReaderSession {
   /** The search goes to a match, unless it can be read where it is. A panel that lies over the text makes way for it. */
   #goToHit = (hit: Pick<SearchHit, 'locator'>): void => {
     if (this.#ready) this.notes.deselect(); // a highlight or a note is meant for the match now
-    this.#goToText(hit, true);
+    this.#navigator.toMatch(hit.locator);
     this.panels.closeFloating();
   };
-  #goToText(hit: Pick<SearchHit, 'locator'>, stepping: boolean): void {
-    const renderer = this.#renderer;
-    if (!this.#ready || !renderer) return;
-    this.#stopMotion();
-    this.#noteVisit++; // also when there is nothing to go to: this is what the reader wants to see
-    if (hitInView(renderer, hit, this.#host)) return;
-    this.#history.begin(renderer.getLocator(), stepping);
-    // A match is marked itself; a passage gets the tick, wherever in the view it lands.
-    this.#travel(showHit(renderer, hit, this.#host), false, stepping, hit.locator);
-  }
   /** Enter in the search field, F3 anywhere: the next (1) or previous (-1) match. */
-  stepSearch = (dir: 1 | -1): void => {
-    this.#noteVisit++; // the match may still have to be found
-    this.#state.search?.step(dir);
-  };
+  stepSearch = (dir: 1 | -1): void => this.#search.step(dir);
   /** A row of the results. */
   openHit = (hit: SearchHit): void => this.#state.search?.open(hit);
 
-  #goToPlace(locator: Locator): void {
-    this.#search.leave();
-    this.#goToText({ locator }, false);
-  }
   /** The place of the passage kept beside the page. */
   goToPassage = (target: GoToTarget): void => {
     if ('href' in target) this.navigate(target);
-    else this.#goToPlace(target);
+    else this.#navigator.toPassage(target);
     this.panels.focusText();
   };
   /**
@@ -973,19 +883,17 @@ export class ReaderSession {
    */
   openNote = (id: string): void => {
     this.notes.setOpened(id);
-    const visit = ++this.#noteVisit;
     const go = (at: Locator | null) => {
       this.#goToNote(id, at);
       if (at) this.panels.closeFloating();
     };
     const at = this.notes.locatorOf(id);
     if (at) go(at);
-    else
-      void this.notes.whenPlaced(id).then((found) => {
-        if (visit === this.#noteVisit) go(found);
-      });
+    else {
+      const { signal } = this.#navigator.begin('jump');
+      void this.notes.whenPlaced(id).then((found) => !signal.aborted && go(found));
+    }
   };
-  #noteVisit = 0;
   /** Whether a passage can be read on the page shown, so that there is nothing to go to. */
   showsPassage = (target: GoToTarget): boolean =>
     this.#ready && !!this.#renderer && !('href' in target) &&
@@ -1029,27 +937,13 @@ export class ReaderSession {
   };
 
   /** One step through the jump history (the Back pill, Alt+Left / Alt+Right, mouse back/forward). */
-  stepHistory = (direction: 'back' | 'forward'): void => {
-    if (!this.#ready || !this.#renderer) return;
-    this.#stopMotion();
-    this.#search.leave();
-    const to = this.#history.step(direction, this.#renderer.getLocator());
-    if (to) this.#travel(this.#renderer.goTo(to), isBookEnd(to));
-  };
+  stepHistory = (direction: 'back' | 'forward'): void => this.#navigator.step(direction);
   /** The chapter the Back pill leads to. */
   backChapter = (): string | null => {
-    const to = this.#history.backTo();
+    const to = this.#navigator.backTo();
     return to && this.chapterOf(to);
   };
-  dismissBackOffer = (): void => {
-    this.#history.dismiss();
-    this.#publishHistory();
-  };
-  #publishHistory(): void {
-    const next = this.#history.view();
-    const now = this.#state.history;
-    if (next.back !== now.back || next.forward !== now.forward || next.offer !== now.offer) this.#set({ history: next });
-  }
+  dismissBackOffer = (): void => this.#navigator.dismissOffer();
 
   // ───────────── the end of the book ─────────────
 
@@ -1067,7 +961,7 @@ export class ReaderSession {
   closeEnd = (): void => this.#set({ end: null });
   readAgain = (): void => {
     this.closeEnd();
-    this.#goToEdge(0, 'start');
+    this.#navigator.toEdge(0, 'start');
   };
 
   // ───────────── bookmarks (N8: the locator the footer shows) ─────────────
@@ -1204,7 +1098,7 @@ export class ReaderSession {
             top: Math.max(bounds.top, rect.top) - bounds.top,
           });
       }
-      const cue = this.#cue.place((at) => this.#renderer?.getLocatorRect(at) ?? null, bounds);
+      const cue = this.#navigator.cue.place((at) => this.#renderer?.getLocatorRect(at) ?? null, bounds);
       if (!sameCue(cue, this.#state.cue)) this.#set({ cue });
       const bookmarked = marks.length > 0 || here.length > 0;
       if (bookmarked !== this.#state.bookmarked || !sameMarks(marks, this.#state.marks)) this.#set({ marks, bookmarked });
@@ -1379,7 +1273,6 @@ export class ReaderSession {
       const auto = this.#auto;
       if (phase === 'up' || !auto) return true;
       if (action !== 'autoscroll.toggle' || !this.stopAuto()) {
-        this.#takeOver();
         scroller.stop();
         if (renderer.kind === 'continuous') renderer.cancelScrollAnimation();
         if (action === 'autoscroll.toggle') auto.toggle();
@@ -1388,11 +1281,12 @@ export class ReaderSession {
           useSettings.getState().patch({
             autoscroll: { speed: auto.adjust(action === 'autoscroll.faster' ? 1 : -1) },
           });
+        if (auto.state === 'running') this.#navigator.takeOver();
       }
       return true;
     }
     if (phase === 'down') this.#auto?.pause();
-    if (phase === 'down' && /^(page|scroll)\./.test(action)) this.#takeOver();
+    if (phase === 'down' && /^(page|scroll)\./.test(action)) this.#navigator.takeOver();
     const held = HELD[action];
     if (held) {
       const [direction, unit] = held;
@@ -1419,13 +1313,13 @@ export class ReaderSession {
         break;
       case 'chapter.start':
       case 'chapter.end':
-        this.#goToChapterEdge(action === 'chapter.start' ? 'start' : 'end');
+        this.#navigator.toChapterEdge(action === 'chapter.start' ? 'start' : 'end');
         break;
       case 'book.start':
-        this.#goToEdge(0, 'start');
+        this.#navigator.toEdge(0, 'start');
         break;
       case 'book.end':
-        this.#goToEdge(renderer.sectionCount - 1, 'end');
+        this.#navigator.toEdge(renderer.sectionCount - 1, 'end');
         break;
       default:
         return false;
@@ -1544,22 +1438,19 @@ export class ReaderSession {
     });
     const timer = setInterval(() => {
       this.#tick();
-      if (this.#inFront()) this.#history.stayed(TICK_MS);
+      if (this.#inFront()) this.#navigator.stayed(TICK_MS);
     }, TICK_MS);
     this.#stops.push(() => clearInterval(timer));
-    // Manual input pauses auto-scroll. Within a panel beside the text (Tab, the wheel over a list)
-    // it does not move the reader.
-    const inPanel = ({ target }: Event) => target instanceof Element && !!target.closest('aside');
+    // Manual input pauses auto-scroll, whether or not it moves the text.
     const manual = (e: Event) => {
       this.#auto?.pause();
-      if (!inPanel(e)) this.#takeOver();
+      if (readsOn(e, this.#renderer)) this.#navigator.takeOver();
     };
-    on(host, 'reader-manual-input', manual);
-    on(host, 'reader-manual-input', (({ detail: e }: CustomEvent<Event | null>) => {
-      if (e?.type === 'wheel' && !(e as WheelEvent).ctrlKey) overlays.bookMoved();
+    on(host, 'reader-manual-input', (({ detail: e }: CustomEvent<Event>) => {
+      manual(e);
+      if (e.type === 'wheel' && !(e as WheelEvent).ctrlKey) overlays.bookMoved();
     }) as EventListener);
-    on(host, 'pointerdown', manual);
-    on(host, 'touchstart', manual);
+    for (const type of ['pointerdown', 'touchstart', 'touchmove']) on(host, type, manual);
     // F3 has no action of its own: in the field and here it only repeats Enter. What the reader has
     // given the key to do comes first (the router), and so does whatever covers the text.
     on(window, 'keydown', ((e: KeyboardEvent) => {
@@ -1571,7 +1462,7 @@ export class ReaderSession {
     on(window, 'keydown', ((e: KeyboardEvent) => {
       // Pressing a focused button is that button's business (the auto-scroll controls are buttons).
       if (isActivationKey(e) && keyOwner(e.target) === 'activator') return;
-      if (!e.defaultPrevented && !e.isComposing && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) manual(e);
+      if (!e.defaultPrevented && !e.isComposing && !['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) this.#auto?.pause();
     }) as EventListener);
     // Anything opening on top (menu, dialog, panel) pauses auto-scroll (AS-04.1); the stats clock
     // stops only while something covers the text.
@@ -1596,13 +1487,15 @@ export class ReaderSession {
         const onText = liesOnText(e);
         if (onText) this.#auto?.pause(); // a glide that is under way goes on from where it is
         else this.#stopMotion();
-        if (!inPanel(e)) this.#takeOver();
         if (e.ctrlKey && e.deltaY) {
           e.preventDefault();
           this.#changeFont(useSettings.getState().effectiveStyle.font.size + (e.deltaY < 0 ? 1 : -1));
         } else if (!e.ctrlKey) {
           if (onText) this.#scroller?.wheel(e);
-          if (onText || e.composedPath().includes(host)) overlays.bookMoved();
+          if (onText || e.composedPath().includes(host)) {
+            this.#navigator.takeOver();
+            overlays.bookMoved();
+          }
         }
       }) as EventListener,
       { passive: false },

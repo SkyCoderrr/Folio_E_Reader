@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { BookSource } from '../book/BookSource';
-import { PinSet, RendererEmitter, resolveLink } from './rendererParts';
+import { PinSet, RendererEmitter } from './rendererParts';
 
 describe('PinSet', () => {
   it('keeps a section pinned until every overlapping navigation released it', () => {
@@ -29,19 +28,5 @@ describe('RendererEmitter', () => {
     expect(got).toEqual([1]);
     expect(err).toHaveBeenCalledTimes(2);
     err.mockRestore();
-  });
-});
-
-describe('resolveLink', () => {
-  const book = {
-    sections: [{ id: 'text/ch1.xhtml', resolveHref: (h: string) => `text/${h}` }],
-  } as unknown as BookSource;
-
-  it('separates external links from in-book hrefs', () => {
-    expect(resolveLink(book, 0, 'https://example.org')).toEqual({ external: 'https://example.org' });
-    expect(resolveLink(book, 0, '#note1')).toEqual({ href: 'text/ch1.xhtml#note1' });
-    expect(resolveLink(book, 0, 'ch2.xhtml#a')).toEqual({ href: 'text/ch2.xhtml#a' });
-    expect(resolveLink(book, 0, 'blob:abc')).toEqual({ href: 'text/blob:abc' });
-    expect(resolveLink(book, 0, '')).toBeNull();
   });
 });

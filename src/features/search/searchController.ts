@@ -62,8 +62,8 @@ export interface BookSearch {
   getState(): SearchState;
   subscribe(fn: () => void): () => void;
   setQuery(query: string): void;
-  step(dir: 1 | -1): void;
-  cancelStep(): void;
+  /** The next or previous match. Nothing is opened any more once `signal` is aborted. */
+  step(dir: 1 | -1, signal?: AbortSignal): void;
   open(hit: SearchHit): void;
   showMore(dir: 1 | -1): void;
   retry(): void;
@@ -169,8 +169,8 @@ export class SearchController implements BookSearch {
   #abort: AbortController | null = null;
   /** Enter was pressed before its match was found. */
   #wanted: 1 | -1 | null = null;
-  /** Changes when a step is given up: a list on its way to its match then opens nothing. */
-  #given = 0;
+  /** The last step is called off by this: also a list on its way to its match then opens nothing. */
+  #signal: AbortSignal | undefined;
 
   constructor(source: BookSource, options: SearchControllerOptions) {
     this.#searcher =
@@ -206,19 +206,14 @@ export class SearchController implements BookSearch {
   };
 
   /** Next (1) or previous (-1) match; wraps around the book. */
-  step = (dir: 1 | -1): void => {
+  step = (dir: 1 | -1, signal?: AbortSignal): void => {
     if (this.#state.status !== 'searching' && this.#state.status !== 'done') return;
+    if (this.#signal?.aborted && this.#moving !== null) this.#moving = -1;
+    this.#signal = signal;
     this.#wanted = dir;
     if (this.#timer !== undefined)
       void this.#run(this.#state.query); // Enter: no need to wait
     else this.#resolveStep();
-  };
-
-  /** Gives up a step that still waits for its match: the reader has gone on without it. */
-  cancelStep = (): void => {
-    this.#wanted = null;
-    this.#given++;
-    if (this.#moving !== null) this.#moving = -1;
   };
 
   open = (hit: SearchHit): void => {
@@ -351,7 +346,7 @@ export class SearchController implements BookSearch {
   /** Lists the matches from number `from`, then opens match number `open` (-1 = none). */
   async #moveList(from: number, open: number): Promise<void> {
     const listing = ++this.#listing;
-    const given = this.#given;
+    const signal = this.#signal;
     this.#moving = open;
     const hits = await this.#describe(this.#matches.slice(from, from + this.#maxListed));
     if (listing !== this.#listing) return;
@@ -360,7 +355,7 @@ export class SearchController implements BookSearch {
     if (listing + 1 !== this.#listing) return;
     this.#set(this.#listed());
     const hit = this.#hits[open - from];
-    if (open >= 0 && hit && given === this.#given) this.open(hit);
+    if (open >= 0 && hit && !signal?.aborted) this.open(hit);
   }
 
   /** Not in the list when their section cannot be read again (the file is gone). */
@@ -379,6 +374,7 @@ export class SearchController implements BookSearch {
   }
 
   #resolveStep(): void {
+    if (this.#signal?.aborted) this.#wanted = null;
     const dir = this.#wanted;
     if (!dir || this.#timer !== undefined) return;
     const done = this.#state.status === 'done';

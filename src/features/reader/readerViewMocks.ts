@@ -13,8 +13,8 @@ export const mocks = {
   sourceDestroy: vi.fn(),
   setStyle: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
   page: vi.fn(),
-  edge: vi.fn(async () => undefined),
-  chapterEnd: vi.fn(async () => undefined),
+  edge: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
+  chapterEnd: vi.fn<(...args: unknown[]) => Promise<void>>(async () => undefined),
   invoke: vi.fn(),
   listeners: new Map<string, () => void>(),
   saved: null as Locator | null,
@@ -81,15 +81,16 @@ export const createRendererModule = async (original: Original) => ({
       destroy = mocks.destroy;
       setStyle = mocks.setStyle;
       page = mocks.page;
-      goToSectionEdge = mocks.edge;
-      goToChapterEnd = mocks.chapterEnd;
+      // Without the signal (navigator.test.ts).
+      goToSectionEdge = (...[index, edge]: unknown[]) => mocks.edge(index, edge);
+      goToChapterEnd = (...[start, end]: unknown[]) => mocks.chapterEnd(start, end);
       getSectionIndex = () => 1;
       getLocator = mocks.getLocator;
       on = (name: string, cb: (event: never) => void) => {
         mocks.events.set(name, cb);
         return mocks.unsubscribe;
       };
-      goTo = mocks.goTo;
+      goTo = (target: unknown) => mocks.goTo(target);
       setMinSpreadWidth = mocks.minSpread;
       setPageOverlapLines = mocks.overlap;
       getEffectivePagesPerView = () => mocks.effectivePages;

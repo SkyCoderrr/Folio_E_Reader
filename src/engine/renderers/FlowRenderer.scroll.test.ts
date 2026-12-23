@@ -95,7 +95,7 @@ beforeEach(async () => {
   document.body.append(host);
   await renderer.mount(
     host,
-    { sections: [{ size: 1 }, { size: 1 }, { size: 1 }] } as BookSource,
+    { sections: [{ size: 1 }, { size: 1 }, { size: 1 }], resolveHref: (href) => ({ index: +href }) } as BookSource,
     compileStyle(DEFAULT_READING_STYLE),
   );
 });
@@ -148,6 +148,30 @@ it('one screen is what can be read between bars that stay, for every key and for
   expect(renderer.canPage(-1)).toBe(true);
   expect(step(-1)).toBe(-88);
   expect([renderer.canPage(-1), renderer.canPage(1)]).toEqual([false, true]);
+});
+
+it.each<[string, (signal: AbortSignal) => Promise<void>]>([
+  ['a link', (signal) => renderer.goTo({ href: '2' }, signal)],
+  ['the end of the book', (signal) => renderer.goTo({ sectionIndex: 2, cfi: null, charOffset: 0, globalCharOffset: null, progress: 1, snippet: '' }, signal)],
+  ['the end of a chapter', (signal) => renderer.goToSectionEdge(1, 'end', signal)],
+])('%s that is called off while it loads never takes the reader away from where they have scrolled to', async (_, go) => {
+  const seen: string[] = [];
+  state.mounted.clear();
+  state.layout.setContentHeight(2, 70, false); // the end of the book has to be loaded first
+  renderer.on('relocate', ({ reason }) => seen.push(reason));
+  const loads = (signal: AbortSignal) => {
+    state.mounted.clear();
+    return go(signal);
+  };
+  const call = new AbortController();
+  const off = loads(call.signal);
+  renderer.scrollBy(600); // a held arrow, the wheel
+  call.abort();
+  await off;
+  expect([renderer.getScrollTop(), seen]).toEqual([600, []]);
+  await loads(new AbortController().signal);
+  expect(renderer.getScrollTop()).toBeGreaterThan(600);
+  expect(seen).toEqual(['goto']);
 });
 
 it('G-PM4: PgDn moves on every frame from the keydown to the end of its ease-out', () => {

@@ -19,8 +19,6 @@ export interface FrameHooks {
   onContentResize(frame: SectionFrame): void;
   onKey(e: KeyboardEvent): void;
   onWheel(e: WheelEvent): void;
-  /** A link was clicked; navigation inside the iframe has already been prevented. */
-  onLink(frame: SectionFrame, rawHref: string): void;
   /** Primary button pressed inside the document, before the press selects anything. */
   onPress?(frame: SectionFrame): void;
 }
@@ -142,12 +140,12 @@ export class SectionFrame {
       () => this.iframe.dispatchEvent(new Event('reader-pointer-activity', { bubbles: true })),
       { passive: true },
     );
-    for (const type of ['wheel', 'pointerdown', 'touchstart'] as const)
-      on(
-        type,
-        (e) => this.iframe.dispatchEvent(new CustomEvent<Event>('reader-manual-input', { bubbles: true, detail: e })),
-        { passive: true, capture: true },
-      );
+    const manual = (e: Event) =>
+      this.iframe.dispatchEvent(new CustomEvent<Event>('reader-manual-input', { bubbles: true, detail: e }));
+    for (const type of ['wheel', 'pointerdown', 'touchstart', 'touchmove'] as const)
+      on(type, manual, { passive: true, capture: true });
+    // Words are being selected: no other event tells that from a plain click.
+    on('selectionchange', (e) => !(doc.getSelection()?.isCollapsed ?? true) && manual(e), { passive: true });
     on(
       'pointerdown',
       (e) => {
@@ -160,16 +158,14 @@ export class SectionFrame {
     on('keyup', (e) => this.#hooks.onKey(e), { capture: true });
     // Passive: plain wheel scrolling bubbles natively to the parent scroller (compositor path).
     on('wheel', (e) => this.#hooks.onWheel(e), { passive: true, capture: true });
-    // The browser follows no link by itself. A middle click ('auxclick') would open a window.
-    const onLink = (e: Event): void => {
+    // The browser follows no link by itself (attachBookInteractions says where a click on one leads).
+    // A middle click ('auxclick') would open a window.
+    const holdLink = (e: Event): void => {
       const t = e.target as Element | null;
-      const a = t && typeof t.closest === 'function' ? t.closest('a[href], area[href]') : null;
-      if (!a) return;
-      e.preventDefault();
-      if (e.type === 'click') this.#hooks.onLink(this, a.getAttribute('href') ?? '');
+      if (typeof t?.closest === 'function' && t.closest('a[href], area[href]')) e.preventDefault();
     };
-    on('click', onLink, { capture: true });
-    on('auxclick', onLink, { capture: true });
+    on('click', holdLink, { capture: true });
+    on('auxclick', holdLink, { capture: true });
 
     this.#ro = new ResizeObserver(() => this.#onResize());
     this.#ro.observe(root);
