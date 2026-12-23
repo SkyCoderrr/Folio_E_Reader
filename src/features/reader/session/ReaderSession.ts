@@ -153,6 +153,7 @@ const HELD: Partial<Record<ActionId, [1 | -1, HoldUnit]>> = {
   'page.next': [1, 'page'],
   'page.prev': [-1, 'page'],
 };
+
 const chapterReadApi: ChapterReadApi = {
   get: async (bookId) => (await invoke('chapters_read_get', { bookId })).chapterKeys,
   mark: async (bookId, chapterKey) => (await invoke('chapter_mark_read', { bookId, chapterKey })).chapterKeys,
@@ -231,6 +232,8 @@ export class ReaderSession {
   #readMs = 0;
   #leaving: Promise<void> | undefined;
   #jump = false;
+  /** Search or Go to, asked for before there was a text to use it on. */
+  #asked: (() => void) | null = null;
   #bossHidden = false;
   #focused = true;
   #bookmarkWrites = Promise.resolve();
@@ -597,11 +600,11 @@ export class ReaderSession {
           ? createTxtLocatorBridge(this.#manifest)
           : createLocatorBridge(source.sections.length, () => this.#sectionChars, contentsAnchors(source)),
         pageOverlapLines: settings.scroll.pageOverlapLines,
+        barsStay: this.#barsStay,
         minSpreadWidthPx: settings.layout.minSpreadWidthPx,
       },
     );
     this.#renderer = renderer;
-        barsStay: this.#barsStay,
     this.#styleDirty = false;
     this.#rendererStops = [
       renderer.on('relocate', ({ locator, reason }) => this.#relocated(locator, reason)),
@@ -612,10 +615,10 @@ export class ReaderSession {
         this.#cb.onSection?.(event, source);
       }),
       renderer.on('pastEnd', () => this.#end.asked() && this.showEnd()),
+      renderer.on('layout', this.#scheduleMarks),
       renderer.on('spread', ({ pagesPerView }) => this.#set({ effectivePages: pagesPerView })),
     ];
     try {
-      renderer.on('layout', this.#scheduleMarks),
       await renderer.mount(
         this.#host, source,
         compileStyle(style, { styleOverride: settings.epub.styleOverride, format: this.book.format }),
@@ -641,6 +644,9 @@ export class ReaderSession {
     this.#visibility();
     this.#scheduleMarks();
     this.#focusIfNobodyHas();
+    const asked = this.#asked;
+    this.#asked = null;
+    if (!overlays.covering()) asked?.();
     // Settings that changed while mounting are applied by the queued transitions they scheduled.
   }
 
@@ -1261,6 +1267,7 @@ export class ReaderSession {
 
   /** `toggle`: asked for again, the tab that is shown closes. */
   showSidebar = (tab: SidebarTab, byKey: boolean, toggle = false): void => {
+    this.#asked = null;
     const { open, tab: shown } = this.#state.sidebar;
     if (toggle && open && shown === tab) return this.closeSidebar(byKey);
     if (byKey) this.#enterSidebar(true);
@@ -1323,6 +1330,7 @@ export class ReaderSession {
   }
 
   toggleAppearance = (byKey: boolean): void => {
+    this.#asked = null;
     if (this.#state.appearance.open) return this.closeAppearance(byKey);
     this.reference.setOpen(false);
     this.#set({ appearance: { open: true, byKey } });
@@ -1357,6 +1365,9 @@ export class ReaderSession {
     const { settings, patch } = useSettings.getState();
     patch({ chrome: { pinned: !settings.chrome.pinned } });
   }
+  /** The bars lie over the text for as long as it is read (ReaderView keeps them up for both panels). */
+  #barsStay = (): boolean =>
+    useSettings.getState().settings.chrome.pinned || this.#state.sidebar.open || this.#state.appearance.open;
 
   // ───────────── layout, font, window ─────────────
 
@@ -1367,9 +1378,6 @@ export class ReaderSession {
     if (pagesPerView === 1) this.setFlow(flow === 'scroll' ? 'paged' : 'scroll');
     else toast(`${TWO_PAGES_TURN} Choose one page to scroll.`, { id: 'flow', duration: 4000 });
   }
-  /** The bars lie over the text for as long as it is read (ReaderView keeps them up for both panels). */
-  #barsStay = (): boolean =>
-    useSettings.getState().settings.chrome.pinned || this.#state.sidebar.open || this.#state.appearance.open;
   setPages = (pages: 1 | 2): void => useSettings.getState().setReader({ reader: { pagesPerView: pages } });
 
   #changeFont(size: number): void {
@@ -1433,26 +1441,36 @@ export class ReaderSession {
    * or footer back to the text, else leave fullscreen. It never leaves the book.
    */
   #dismiss(): void {
+    this.#asked = null;
     if (this.#state.sidebar.open && inSidebar(focused())) return this.closeSidebar(true);
     if (overlays.dismissTop() || this.#search.dismissMark(this.#hitOnPage)) return;
     if (keyOwner(document.activeElement) && !this.#host.contains(document.activeElement)) this.focusText();
     else if (windowState.get()?.fullscreen) this.#setFullscreen(false);
   }
 
+  /** Now, or as soon as the text is there. Whatever panel is asked for meanwhile, and Escape, comes instead. */
+  #onceReady(act: () => void): void {
+    if (this.#ready) act();
+    else this.#asked = act;
+  }
+
   handle = (action: ActionId, phase: 'down' | 'up'): boolean => {
     if (this.#suspended) return false;
     switch (action) {
       case 'search.open':
-        if (phase === 'down') this.openSearch(true);
+        if (phase === 'down') this.#onceReady(() => this.openSearch(true));
         return true;
       case 'history.back':
       case 'history.forward':
         if (phase === 'down') this.stepHistory(action === 'history.back' ? 'back' : 'forward');
         return true;
       case 'position.goto':
-        if (phase === 'down') this.setGoto(!this.#state.goto, true);
+        if (phase === 'down') this.#onceReady(() => this.setGoto(!this.#state.goto, true));
         return true;
       // Chrome actions (also while opening and with a panel open).
+      case 'bookmark.toggle': // the text goes on: marking a place in passing never pauses auto-scroll
+        if (phase === 'down') this.toggleBookmark();
+        return true;
       case 'book.close':
         if (phase === 'down') this.back();
         return true;
@@ -1470,9 +1488,6 @@ export class ReaderSession {
         return true;
       case 'appearance.toggle':
         if (phase === 'down') this.toggleAppearance(true);
-      case 'bookmark.toggle': // the text goes on: marking a place in passing never pauses auto-scroll
-        if (phase === 'down') this.toggleBookmark();
-        return true;
         return true;
       case 'chrome.toggle':
         if (phase === 'down') this.#togglePinned();
@@ -1553,6 +1568,13 @@ export class ReaderSession {
     return true;
   };
 
+  /** Auto-scroll ends and its controls go. False when it was not on. */
+  stopAuto = (): boolean => {
+    if (!this.#auto || this.#auto.state === 'off') return false;
+    this.#auto.stop();
+    return true;
+  };
+
   #autoChanged(state: AutoScrollState): void {
     if (this.#disposed || !this.#auto) return;
     this.#tracker.autoScroll(state === 'running');
@@ -1570,13 +1592,6 @@ export class ReaderSession {
     const visible = auto.state !== 'off';
     if (!visible) this.#pillHeld = false;
     if (visible !== auto.visible) this.#set({ auto: { ...auto, visible } });
-  /** Auto-scroll ends and its controls go. False when it was not on. */
-  stopAuto = (): boolean => {
-    if (!this.#auto || this.#auto.state === 'off') return false;
-    this.#auto.stop();
-    return true;
-  };
-
     if (auto.state === 'running' && !this.#pillHeld)
       this.#pillTimer = setTimeout(() => this.#set({ auto: { ...this.#state.auto, visible: false } }), AUTO_PILL_MS);
   }
@@ -1767,6 +1782,7 @@ export class ReaderSession {
     };
     for (const type of ['mousedown', 'mouseup']) on(window, type, side as EventListener);
     this.#stops.push(
+      watchPointer(this.#host, () => this.#showAutoPill()),
       watchFrames(this.#host, (doc) => {
         doc.addEventListener('mousedown', side);
         doc.addEventListener('mouseup', side);
@@ -1783,7 +1799,6 @@ export class ReaderSession {
     previous: ReturnType<typeof useSettings.getState>,
   ): void {
     if (this.#disposed) return;
-      watchPointer(this.#host, () => this.#showAutoPill()),
     const s = next.settings;
     if (this.book.format === 'txt' && JSON.stringify(s.txt) !== JSON.stringify(previous.settings.txt)) {
       this.#txtRevision++;

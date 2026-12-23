@@ -1324,6 +1324,9 @@ it('uses paced page turns in paged mode and is over at the end of the book', asy
   mocks.page.mockClear();
   await frame(2000);
   expect(mocks.page).not.toHaveBeenCalled();
+  await key('Space'); // the reader's again: it asks for the end panel
+  expect(mocks.page).toHaveBeenCalledWith(1);
+});
 it('Ctrl+D marks the place in passing: auto-scroll goes on', async () => {
   const frame = controlledFrames();
   await open();
@@ -1332,9 +1335,6 @@ it('Ctrl+D marks the place in passing: auto-scroll goes on', async () => {
   expect(mocks.invoke).toHaveBeenCalledWith('bookmark_add', expect.anything());
   await frame(1000);
   expect(mocks.scrollBy).toHaveBeenLastCalledWith(40);
-});
-  await key('Space'); // the reader's again: it asks for the end panel
-  expect(mocks.page).toHaveBeenCalledWith(1);
 });
 it('H keeps the bars for every book and after a restart, and a screen is then what is left between them', async () => {
   const { ReaderChrome } = await import('./ReaderChrome');
@@ -1355,6 +1355,28 @@ it('H keeps the bars for every book and after a restart, and a screen is then wh
   await key('KeyT');
   expect(barsStay()).toBe(true); // they stay with an open panel too
 });
+describe('Search and Go to asked for while the book opens', () => {
+  const opening = async (...keys: [string, object?][]) => {
+    let ready!: () => void;
+    mocks.mount.mockImplementationOnce(() => new Promise<void>((resolve) => (ready = resolve)));
+    await open();
+    for (const [code, extra] of keys) await key(code, extra);
+    const before = [sidebar().getAttribute('data-open'), !!document.querySelector('#reader-goto')];
+    expect(before).toEqual([keys.some(([code]) => code === 'KeyT') ? 'true' : 'false', false]);
+    await act(async () => ready());
+    return { tab: sidebar().getAttribute('data-open') === 'true' && sidebar().querySelector('[role="tab"][aria-selected="true"]')?.textContent, goto: !!document.querySelector('#reader-goto') };
+  };
+  const ctrl = { ctrlKey: true };
+  it.each<[string, [string, object?][], { tab: string | false; goto: boolean }]>([
+    ['Ctrl+F', [['KeyF', ctrl]], { tab: 'Search', goto: false }],
+    ['the last one counts', [['KeyF', ctrl], ['KeyG', ctrl]], { tab: false, goto: true }],
+    ['Escape calls it off', [['KeyG', ctrl], ['Escape']], { tab: false, goto: false }],
+    ['another panel comes instead', [['KeyG', ctrl], ['KeyT']], { tab: 'Contents', goto: false }],
+    ['Ctrl+D is ignored and changes nothing', [['KeyF', ctrl], ['KeyD', ctrl]], { tab: 'Search', goto: false }],
+  ])('%s', async (_name, keys, expected) => {
+    expect(await opening(...keys)).toEqual(expected);
+    expect(mocks.invoke.mock.calls.some(([name]) => name === 'bookmark_add')).toBe(false);
+  });
 });
 
 it('preserves the locator after four PageDowns across M and two-page switches', async () => {
@@ -2095,6 +2117,25 @@ it('Ctrl+D on a page that shows a bookmark removes it instead of stacking anothe
   expect(sent).toEqual([['bookmark_remove', { bookmarkId: '1' }], ['bookmark_remove', { bookmarkId: '2' }]]);
   expect(mocks.toast).toHaveBeenLastCalledWith('2 bookmarks deleted', expect.anything());
 });
+it('the marks stay beside their lines while a panel moves the text aside, and follow a new layout', async () => {
+  window.innerWidth = 1400;
+  let marginLeft = 100;
+  withBookmarks([mark('1', 50)]);
+  mocks.rect.mockImplementation(() => ({ left: 260, right: 270, top: 200, bottom: 224, marginLeft }));
+  await open();
+  const layer = () => container.querySelector<HTMLElement>('[data-bookmark-marks]')!;
+  const painted = () => act(async () => void (await new Promise((done) => setTimeout(done, 40))));
+  await painted();
+  expect(layer().querySelectorAll('button')).toHaveLength(1);
+  await key('KeyT');
+  expect(layer().style.marginLeft).toBe('var(--sidebar-width)');
+  marginLeft = 60;
+  await act(async () => emit('layout', null));
+  await painted();
+  expect((layer().firstElementChild as HTMLElement).style.left).toBe('42px');
+  await key('KeyA');
+  expect(layer().querySelectorAll('button')).toHaveLength(1);
+});
 it('deleting bookmarks by key keeps the focus in the list', async () => {
   withBookmarks([mark('1', 1), mark('2', 2)]);
   await open();
@@ -2117,25 +2158,6 @@ it('the end panel comes only when more is asked for at the end, and leads back o
   const panel = () => document.querySelector('[role="dialog"]');
   // The renderer says so, whatever asked for the page: a key, a click or the wheel.
   const askAt = (t: number) => {
-it('the marks stay beside their lines while a panel moves the text aside, and follow a new layout', async () => {
-  window.innerWidth = 1400;
-  let marginLeft = 100;
-  withBookmarks([mark('1', 50)]);
-  mocks.rect.mockImplementation(() => ({ left: 260, right: 270, top: 200, bottom: 224, marginLeft }));
-  await open();
-  const layer = () => container.querySelector<HTMLElement>('[data-bookmark-marks]')!;
-  const painted = () => act(async () => void (await new Promise((done) => setTimeout(done, 40))));
-  await painted();
-  expect(layer().querySelectorAll('button')).toHaveLength(1);
-  await key('KeyT');
-  expect(layer().style.marginLeft).toBe('var(--sidebar-width)');
-  marginLeft = 60;
-  await act(async () => emit('layout', null));
-  await painted();
-  expect((layer().firstElementChild as HTMLElement).style.left).toBe('42px');
-  await key('KeyA');
-  expect(layer().querySelectorAll('button')).toHaveLength(1);
-});
     now = t;
     return act(async () => emit('pastEnd', null));
   };
@@ -2153,6 +2175,24 @@ it('the marks stay beside their lines while a panel moves the text aside, and fo
   await press('Back to library');
   expect(back).toHaveBeenCalledOnce();
 });
+it.each([['PageUp', {}], ['Space', { shiftKey: true }], ['ArrowLeft', {}], ['ArrowUp', {}]])(
+  '%s closes the end panel and turns no page', async (code, extra) => {
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    await open();
+    await relocate({ charOffset: 9000, progress: 1 });
+    now = 1000;
+    await act(async () => emit('pastEnd', null));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
+    const panel = () => document.querySelector('[role="dialog"]');
+    const press = (more: KeyboardEventInit) => act(async () => void panel()!.querySelector('button')!.dispatchEvent(
+      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...more })));
+    await press({ code: 'PageDown' });
+    expect(panel()).not.toBeNull();
+    await press({ code, ...extra });
+    expect(panel()).toBeNull();
+    expect(mocks.page).not.toHaveBeenCalled();
+  });
 it('selecting words on the last page, up to its right edge, is not asking for more', async () => {
   let now = 0;
   vi.spyOn(performance, 'now').mockImplementation(() => now);
@@ -2194,24 +2234,6 @@ it('a book that cannot be opened says why, and can be retried or left', async ()
   expect(container.querySelector('[role="alert"]')?.textContent).toContain('This book could not be opened');
   expect(document.activeElement?.textContent).toBe('Back to library');
   await act(async () => button('Try again').click());
-it.each([['PageUp', {}], ['Space', { shiftKey: true }], ['ArrowLeft', {}], ['ArrowUp', {}]])(
-  '%s closes the end panel and turns no page', async (code, extra) => {
-    let now = 0;
-    vi.spyOn(performance, 'now').mockImplementation(() => now);
-    await open();
-    await relocate({ charOffset: 9000, progress: 1 });
-    now = 1000;
-    await act(async () => emit('pastEnd', null));
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
-    const panel = () => document.querySelector('[role="dialog"]');
-    const press = (more: KeyboardEventInit) => act(async () => void panel()!.querySelector('button')!.dispatchEvent(
-      new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...more })));
-    await press({ code: 'PageDown' });
-    expect(panel()).not.toBeNull();
-    await press({ code, ...extra });
-    expect(panel()).toBeNull();
-    expect(mocks.page).not.toHaveBeenCalled();
-  });
   expect(container.querySelector('[role="alert"]')).toBeNull();
   expect(mocks.mount).toHaveBeenCalledOnce();
 });
