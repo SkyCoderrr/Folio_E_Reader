@@ -49,10 +49,9 @@ describe('tooltip timing', () => {
 
 describe('title bar drag', () => {
   it('drags on single primary press, maximizes on double, ignores other buttons', () => {
-    expect(dragAction({ button: 0, detail: 1 }, false)).toBe('drag');
-    expect(dragAction({ button: 0, detail: 2 }, true)).toBe('toggle-maximize');
-    expect(dragAction({ button: 0, detail: 2 }, false)).toBeNull(); // the first press was elsewhere
-    expect(dragAction({ button: 2, detail: 1 }, true)).toBeNull();
+    expect(dragAction({ button: 0, detail: 1 })).toBe('drag');
+    expect(dragAction({ button: 0, detail: 2 })).toBe('toggle-maximize');
+    expect(dragAction({ button: 2, detail: 1 })).toBeNull();
   });
 });
 

@@ -29,7 +29,6 @@ import {
   useNavigation,
   useNavigationKeys,
 } from '../state/navigation';
-import { useOverlay } from '../state/overlayStore';
 import { useSettingsNotice } from '../state/settingsNotice';
 import { bossKeyFailureCopy, errorCopy } from '../ipc/errorCopy';
 const report = (e: unknown) => {
@@ -40,13 +39,13 @@ export default function MainApp() {
   const [, layoutChanged] = useState(0);
   useEffect(() => watchKeyboardLayout(() => layoutChanged((v) => v + 1)), []);
   const { screen, settings: settingsOpen } = useNavigation();
-  useOverlay('app.settings', 'screen', settingsOpen, back); // #13: it covers what is below
   useSettingsNotice(!settingsOpen);
   const [bossStatus, setBossStatus] = useState<BossKeyStatus | null>(null);
   const info = useLibrary((s) => s.info);
   const [loaded, setLoaded] = useState(false);
   const opened = useLibrary((s) => s.opened);
   const openedData = useLibrary((s) => s.openedData);
+  const openedAt = useLibrary((s) => s.openedAt);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -153,6 +152,7 @@ export default function MainApp() {
             key={opened.id}
             book={opened}
             openedData={openedData ?? undefined}
+            openedAt={openedAt}
             onBack={closeBook}
             onQuit={quit}
             onSettings={openSettings}
@@ -179,7 +179,6 @@ export default function MainApp() {
           }}
         >
           <SettingsScreen
-            onBack={back}
             bossStatus={bossStatus}
             onBossStatus={setBossStatus}
             info={info}

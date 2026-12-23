@@ -4,10 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import openExample from '../../../contract/examples/book_open.json';
 import type { BookRecord } from '@contract/types';
 import type { Locator } from '@contract/types';
+import { here, openSettings } from '../../state/navigation';
 import { useSettings } from '../../state/settingsStore';
 import { epubSource } from '../../engine/book/epubSource';
 import { noteStore } from '../notes/noteStore';
-import { visitNote } from '../notes/noteVisit';
 import { noteRow } from '../notes/testRows';
 import { mocks } from './readerViewMocks';
 import { root, container, saveRef, back, disk, open, key, emit, button, controlledFrames, relocate, followLink, backPill, chars, bookWithText, typeQuery, inField } from './readerViewHarness';
@@ -84,10 +84,24 @@ it('the mouse side buttons retrace jumps', async () => {
   await open();
   await relocate({ sectionIndex: 0, charOffset: 12, globalCharOffset: 12, progress: 0.12 });
   await followLink({ charOffset: 9000, globalCharOffset: 9000, progress: 0.9 });
-  const up = new MouseEvent('mouseup', { button: 3, bubbles: true, cancelable: true });
-  await act(async () => void window.dispatchEvent(up));
-  expect(up.defaultPrevented).toBe(true);
+  const side = async (at: EventTarget, button: number) => {
+    const up = new MouseEvent('mouseup', { button, bubbles: true, cancelable: true });
+    await act(async () => void at.dispatchEvent(up));
+    expect(up.defaultPrevented).toBe(true);
+  };
+  mocks.goTo.mockClear();
+  // Settings goes, and the book under it stays where it is.
+  await act(async () => openSettings());
+  await side(window, 3);
+  expect(here()).toBe('book');
+  expect(mocks.goTo).not.toHaveBeenCalled();
+  await side(window, 3);
   expect(mocks.goTo).toHaveBeenLastCalledWith(expect.objectContaining({ progress: 0.12 }));
+  await relocate({ charOffset: 12, globalCharOffset: 12, progress: 0.12 }, 'goto');
+  // On the page too, which is a document of its own.
+  await side(container.querySelector('iframe')!.contentDocument!, 4);
+  expect(mocks.goTo).toHaveBeenLastCalledWith(expect.objectContaining({ progress: 0.9 }));
+  expect(mocks.goTo).toHaveBeenCalledTimes(2);
 });
 const enter = (input: HTMLInputElement) =>
   act(async () => void input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })));
@@ -265,8 +279,7 @@ describe('a book that is opened for a highlight', () => {
       return { annotations: [row], books: [] };
     });
     bookWithText();
-    visitNote(row.bookId, row.id);
-    await open();
+    await open(row.id);
     return () => act(async () => (answer(), void (await new Promise((done) => setTimeout(done, 50)))));
   };
   afterEach(() => noteStore.reset());
@@ -277,6 +290,21 @@ describe('a book that is opened for a highlight', () => {
     expect(mocks.goTo).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ sectionIndex: row.anchor.sectionIndex, charOffset: row.anchor.startChar }),
     );
+  });
+  it('goes there after a failure too, and only once', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mocks.mount.mockRejectedValueOnce({ code: 'IO_ERROR', message: '' });
+    const answer = await openForNote();
+    await act(async () => button('Try again').click());
+    await answer();
+    expect(mocks.goTo).toHaveBeenCalledOnce();
+    // Opened again by itself, the book opens where it was left.
+    mocks.mount.mockRejectedValueOnce({ code: 'IO_ERROR', message: '' });
+    await act(async () => useSettings.getState().setReader({ reader: { flow: 'paged' } }));
+    await act(async () => button('Try again').click());
+    await answer();
+    expect(button('Try again')).toBeUndefined();
+    expect(mocks.goTo).toHaveBeenCalledOnce();
   });
   it.each([
     ['has gone to a chapter', () => key('End', { ctrlKey: true })],

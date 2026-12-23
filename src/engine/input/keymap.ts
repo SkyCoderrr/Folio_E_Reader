@@ -58,14 +58,12 @@ export const DEFAULT_KEYMAP: Partial<Record<ActionId, string[]>> = {
  * text, and never use Space/Enter/bare arrows.
  */
 export const CHROME_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
-  'dismiss',
   'bookmark.toggle',
   'toc.toggle',
   'bookmarks.show',
   'notes.show',
   'appearance.toggle',
   'chrome.toggle',
-  'fullscreen.toggle',
   'font.increase',
   'font.decrease',
   'font.reset',
@@ -82,8 +80,6 @@ export const CHROME_ACTIONS: ReadonlySet<ActionId> = new Set<ActionId>([
 /** Whether `action` is routed in `scope` ('panel' carries the chrome subset of the reader). */
 export function inScope(action: ActionId, scope: Scope): boolean {
   if (scope === 'panel') return CHROME_ACTIONS.has(action);
-  // Elsewhere useFullscreenKeys has it; in a book the key arrives where the reader listens.
-  if (action === 'fullscreen.toggle') return scope === 'reader';
   return actionScope(action) === scope;
 }
 /** Where the action works: the shortcut editor groups by it and looks for conflicts in it. */
@@ -91,7 +87,7 @@ export function actionScope(action: ActionId): Scope {
   if (['autoscroll.pause', 'autoscroll.faster', 'autoscroll.slower'].includes(action))
     return 'reader.autoscroll';
   if (action.startsWith('library.')) return 'library';
-  if (['settings.open', 'app.quit', 'fullscreen.toggle'].includes(action)) return 'app';
+  if (['dismiss', 'settings.open', 'app.quit', 'fullscreen.toggle'].includes(action)) return 'app';
   return 'reader';
 }
 export function eventChord(e: KeyboardEvent): string {

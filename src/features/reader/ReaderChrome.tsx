@@ -9,6 +9,7 @@ import {
 import { flushSync } from 'react-dom';
 import { BookOpen } from 'lucide-react';
 import { reportPress, SURFACE_PRESS, type SurfacePress } from '../../engine/input/pressArbiter';
+import { here } from '../../state/navigation';
 import { overlays } from '../../state/overlayStore';
 import { TitleBar, type SidebarToggle } from '../../ui/TitleBar';
 import {
@@ -225,7 +226,8 @@ export const ReaderChrome = memo(function ReaderChrome({
   // the page, so the browser, which goes to any link of the chapter, has no say in the text.
   useEffect(() => {
     const onTab = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || overlays.covering()) return;
+      if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (overlays.covering() || here() === 'settings') return;
       if (!visibleRef.current) {
         flushSync(() => {
           setHideNow(false);

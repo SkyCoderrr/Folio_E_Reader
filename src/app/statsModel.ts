@@ -1,6 +1,6 @@
 import type { BookRecord, StatsQueryResult } from '@contract/types';
 import { timeLeftMs } from '../features/stats/format';
-import type { StatsBookVM, StatsDayVM } from '../features/stats/StatsPage';
+import type { StatsBookVM, StatsDayVM } from '../features/stats/StatsReport';
 
 /** Days in the chart. */
 const CHART_DAYS = 30;

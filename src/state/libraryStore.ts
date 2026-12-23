@@ -11,7 +11,6 @@ import { toast } from 'sonner';
 import { invoke, isAppError } from '../ipc/commands';
 import { listen } from '../ipc/events';
 import { useSettings } from './settingsStore';
-import { visitNote } from '../features/notes/noteVisit';
 import { bookNames, importSummary, mergeReports, type ImportReport } from './importSummary';
 import { undoToast } from '../ui/undoToast';
 import {
@@ -31,10 +30,12 @@ export interface LibraryState extends Preferences {
   loadError: unknown;
   opened: BookRecord | null;
   openedData: BookOpenResult | null;
+  /** The highlight it was opened for. */
+  openedAt: string | null;
   /** The book `open` is waiting for, and the highlight it is opened at. */
   opening: Opening | null;
-  /** A book that did not open, and why; `libraryOffline` as it was at that moment. */
-  openProblem: { book: BookRecord; error: unknown; libraryOffline: boolean } | null;
+  /** A book that did not open, at which highlight, and why; `libraryOffline` as it was at that moment. */
+  openProblem: { book: BookRecord; noteId: string | null; error: unknown; libraryOffline: boolean } | null;
   /** `libraryOffline` changes while Folio runs (a drive comes and goes): read with every list. */
   info: AppInfo | null;
   importing: { done: number; total: number } | null;
@@ -226,11 +227,11 @@ export function createLibraryStore(settings = useSettings) {
         const result = await invoke('book_open', { bookId });
         if (!wanted()) return false;
         upsert(result.book);
-        if (noteId) visitNote(bookId, noteId);
         toast.dismiss(SHOW_TOAST); // it would lead out of the book
         set({
           opened: result.book,
           openedData: result,
+          openedAt: noteId,
           opening: null,
           openProblem: null,
           selection: [bookId],
@@ -247,7 +248,7 @@ export function createLibraryStore(settings = useSettings) {
             : get().info;
         if (!wanted()) return false;
         const libraryOffline = info?.libraryOffline ?? false;
-        set({ opening: null, ...(book ? { openProblem: { book, error, libraryOffline } } : {}) });
+        set({ opening: null, ...(book ? { openProblem: { book, noteId, error, libraryOffline } } : {}) });
         if (!book) toast.error(errorMessage(error));
         // The file may have gone since the list was read: show that on the book too.
         void get()
@@ -263,6 +264,7 @@ export function createLibraryStore(settings = useSettings) {
       loadError: null,
       opened: null,
       openedData: null,
+      openedAt: null,
       opening: null,
       openProblem: null,
       info: null,
@@ -483,6 +485,7 @@ export function createLibraryStore(settings = useSettings) {
         set({
           opened: null,
           openedData: null,
+          openedAt: null,
           opening: null,
           // Reading it may have moved it in the list.
           reveal: opened ? { ids: [opened.id] } : reveal,

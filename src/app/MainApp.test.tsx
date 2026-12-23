@@ -30,9 +30,9 @@ vi.mock('../ui/TitleBar', () => ({
   TitleBar: ({ actions }: { actions?: React.ReactNode }) => <header>title bar{actions}</header>,
 }));
 vi.mock('../features/reader/ReaderView', () => ({
-  ReaderView: ({ book, saveRef }: { book: BookRecord; saveRef: RefObject<unknown> }) => {
+  ReaderView: ({ book, openedAt, saveRef }: { book: BookRecord; openedAt: string | null; saveRef: RefObject<unknown> }) => {
     saveRef.current = async () => void ipc.saves.push(book.id);
-    return <div data-reading-surface tabIndex={-1}>{`reading ${book.title}`}</div>;
+    return <div data-reading-surface tabIndex={-1}>{`reading ${book.title}${openedAt ? ` at ${openedAt}` : ''}`}</div>;
   },
 }));
 vi.mock('./SettingsScreen', () => ({ SettingsScreen: () => <button>pane</button> }));
@@ -55,7 +55,6 @@ vi.mock('./NotesScreen', () => ({
 import MainApp from './MainApp';
 import { noteEditor } from '../features/notes/noteEditor';
 import { noteStore, removeWithUndo } from '../features/notes/noteStore';
-import { takeNoteVisit } from '../features/notes/noteVisit';
 import { noteRow } from '../features/notes/testRows';
 import { NO_FILTER } from '../features/notes/noteText';
 import { useLibrary } from '../state/libraryStore';
@@ -263,23 +262,38 @@ it('opens a book from the Notes screen at the highlight, once', async () => {
   await act(async () => button('Notes').click());
   await act(async () => button('notes of all').click());
   await settle();
+  expect(host.textContent).toContain(`reading ${books[1]!.title} at 7`);
+  await act(async () => closeBook());
+  await act(async () => void useLibrary.getState().open(books[1]!.id));
   expect(host.textContent).toContain(`reading ${books[1]!.title}`);
-  expect(takeNoteVisit(books[1]!.id)).toBe('7');
-  expect(takeNoteVisit(books[1]!.id)).toBeNull();
+  expect(host.textContent).not.toContain('at 7');
 });
 
-it('does not go to the highlight later when its book did not open', async () => {
+it('goes to the highlight with Try again when its book did not open, and not at another time', async () => {
   await start();
+  let fails = true;
   const respond = ipc.invoke.getMockImplementation()!;
   ipc.invoke.mockImplementation(async (name: string, args: Record<string, unknown>) => {
-    if (name === 'book_open') throw { code: 'BOOK_FILE_MISSING', message: '' };
+    if (name === 'book_open' && fails) throw { code: 'IO_ERROR', message: '' };
     return respond(name, args);
   });
   await act(async () => button('Notes').click());
   await act(async () => button('notes of all').click());
   await settle();
   expect(host.textContent).toContain('notes of all');
-  expect(takeNoteVisit(books[1]!.id)).toBeNull();
+  fails = false;
+  await act(async () => button('Try again').click());
+  await settle();
+  expect(host.textContent).toContain(`reading ${books[1]!.title} at 7`);
+  await act(async () => closeBook());
+  fails = true;
+  await act(async () => button('notes of all at 9').click());
+  await settle();
+  await act(async () => button('Close').click());
+  fails = false;
+  await act(async () => void useLibrary.getState().open(books[1]!.id));
+  expect(host.textContent).toContain(`reading ${books[1]!.title}`);
+  expect(host.textContent).not.toContain('at 7');
 });
 
 it('takes over the value that is being typed before it quits', async () => {
@@ -340,6 +354,51 @@ it('every way back does the same on every screen, and nothing in the library', a
   expect(await side(3)).toBe(true); // never to the browser
   expect(await side(4)).toBe(true);
   expect(here()).toBe('library');
+});
+
+it('a book that takes the place of the open one takes over what is typed there', async () => {
+  await start();
+  await act(async () => void useLibrary.getState().open(books[2]!.id));
+  const field = document.querySelector('[data-reading-surface]')!.appendChild(document.createElement('input'));
+  const seen: string[] = [];
+  field.addEventListener('blur', () => seen.push(field.value), { once: true });
+  field.focus();
+  field.value = '27';
+  openFiles = ['C:\\x\\a.epub'];
+  await act(async () => ipc.listeners.get('app://open-files')!(null));
+  await imported(books[3]!);
+  expect(useLibrary.getState().opened?.id).toBe(books[3]!.id);
+  expect(seen).toEqual(['27']);
+});
+
+it('every way out of Settings takes over what is typed there, from the library and over a book', async () => {
+  await start();
+  for (const book of [null, books[1]!.id])
+    for (const go of [
+      () => press('KeyW', { ctrlKey: true }),
+      () => press('Comma', { ctrlKey: true }),
+      () => press('ArrowLeft', { altKey: true }),
+      () => side(3),
+      () => act(async () => ipc.listeners.get('tray://open-library')!(null)),
+      async () => {
+        openFiles = ['C:\\x\\a.epub'];
+        await act(async () => ipc.listeners.get('app://open-files')!(null));
+        await imported(books[3]!);
+      },
+    ]) {
+      if (book) await act(async () => void useLibrary.getState().open(book));
+      await act(async () => ipc.listeners.get('tray://open-settings')!(null));
+      const field = document.querySelector('[data-settings-screen]')!.appendChild(document.createElement('input'));
+      const seen: string[] = [];
+      field.addEventListener('blur', () => seen.push(field.value), { once: true });
+      field.focus();
+      field.value = '850';
+      await go();
+      await settle();
+      expect(here()).not.toBe('settings');
+      expect(seen, `${book} ${go}`).toEqual(['850']);
+      await act(async () => closeBook());
+    }
 });
 
 it('Ctrl+, opens Settings and closes it, back to where it was opened', async () => {

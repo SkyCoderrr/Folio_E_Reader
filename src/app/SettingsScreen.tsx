@@ -42,12 +42,10 @@ const folderProblem = (e: unknown) =>
     : errorCopy(e);
 
 export function SettingsScreen({
-  onBack,
   bossStatus,
   onBossStatus,
   info,
 }: {
-  onBack(): void;
   bossStatus: BossKeyStatus | null;
   onBossStatus(status: BossKeyStatus): void;
   info: AppInfo | null;
@@ -163,7 +161,6 @@ export function SettingsScreen({
               setMessage(errorMessage(e));
             }
           }}
-          onBack={onBack}
           bossStatus={bossStatus}
           debugBuild={info?.isDebugBuild}
           onBossShortcut={(chord) => boss('boss_set_shortcut', chord)}

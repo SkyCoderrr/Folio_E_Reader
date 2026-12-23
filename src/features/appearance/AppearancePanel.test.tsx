@@ -11,6 +11,7 @@ vi.mock('sonner', () => ({ toast: said, Toaster: () => null }));
 vi.mock('../../ipc/commands', () => ({ invoke: ipc.invoke }));
 
 import { useSettings } from '../../state/settingsStore';
+import { WindowShell } from '../../app/WindowShell';
 import { AppearancePanel } from './AppearancePanel';
 import { filterFonts } from './fontFilter';
 
@@ -392,14 +393,21 @@ it('a colour typed wrong is not saved over: the edit goes on, at that field', as
 });
 
 it('the second click of a double-click does not press the button that has come into its place', async () => {
-  const second = (text: string) =>
-    act(async () => void byText(text).dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 2 })));
+  await act(async () => root.render(<WindowShell><AppearancePanel open onClose={() => undefined} /></WindowShell>));
+  const click = (text: string, detail: number) =>
+    act(async () => {
+      for (const type of ['mousedown', 'mouseup', 'click'])
+        byText(text).dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, detail }));
+    });
   await editMine();
-  await clickText('Save changes');
-  await second('Edit theme…');
+  await click('Save changes', 1);
+  await click('Edit theme…', 2);
   expect(state().edit).toBeNull();
-  await second('Save as new…');
+  await click('Save as new…', 2);
   expect(document.querySelector('[role="dialog"]')).toBeNull();
+  await click('Edit theme…', 1);
+  expect(state().edit).not.toBeNull();
+  await click('Cancel', 1);
   await act(async () => q('button[aria-label="Dark"]')!.click());
 });
 

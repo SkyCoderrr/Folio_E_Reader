@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { BooksTable, type BooksTableProps } from './BooksTable';
 import { ReadingChart } from './ReadingChart';
-import { StatsFrame } from './StatsFrame';
 import { formatMinutes } from './format';
 import { statsTotals } from './statsTotals';
 import styles from './StatsPage.module.css';
@@ -134,12 +133,4 @@ function Figure({ text }: { text: string }) {
         part
       ),
     );
-}
-
-export function StatsPage({ onBack, ...report }: StatsReportProps & { onBack: () => void }) {
-  return (
-    <StatsFrame onBack={onBack}>
-      <StatsReport {...report} />
-    </StatsFrame>
-  );
 }

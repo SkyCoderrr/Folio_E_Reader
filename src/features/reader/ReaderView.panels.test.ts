@@ -6,11 +6,12 @@ import openExample from '../../../contract/examples/book_open.json';
 import type { BookRecord } from '@contract/types';
 import { useSettings } from '../../state/settingsStore';
 import type { Settings } from '@contract/types';
+import { here, openSettings } from '../../state/navigation';
 import { overlays } from '../../state/overlayStore';
 import { noteEditor } from '../notes/noteEditor';
 import { noteRow } from '../notes/testRows';
 import { mocks } from './readerViewMocks';
-import { container, saveRef, back, disk, open, key, emit, button, sidebar, controlledFrames, relocate, mark, bookWithText, field, inField, tabNow, loadSection, popup, surface } from './readerViewHarness';
+import { container, saveRef, back, disk, open, key, emit, button, sidebar, controlledFrames, relocate, mark, bookWithText, field, inField, tabNow, loadSection, popup, surface, holding } from './readerViewHarness';
 
 vi.mock('../../engine/book/epubSource', async () => (await import('./readerViewMocks')).epubSourceModule());
 vi.mock('../../engine/renderers/createRenderer', async (original) => (await import('./readerViewMocks')).createRendererModule(original));
@@ -37,6 +38,63 @@ it('toggles fullscreen, escapes fullscreen first, and flushes on boss hide', asy
   expect(mocks.saved).toEqual(mocks.current);
   await saveRef.current?.();
   expect(mocks.saved).toEqual(mocks.current);
+});
+describe('with Settings over the book', () => {
+  const resize = (width: number) =>
+    act(async () => {
+      window.innerWidth = width;
+      window.dispatchEvent(new Event('resize'));
+    });
+  const isOpen = () => sidebar().getAttribute('data-open') === 'true';
+  const remembered = () => useSettings.getState().settings.ui.tocOpen;
+  it('Escape leaves Settings, whatever the window has done to the sidebar under it', async () => {
+    disk.ui.tocOpen = true;
+    window.innerWidth = 900;
+    await open();
+    expect(isOpen()).toBe(false);
+    await act(async () => openSettings());
+    await resize(1500);
+    await key('Escape');
+    expect(here()).toBe('book');
+    expect([isOpen(), remembered()]).toEqual([true, true]); // it has its room again
+    await key('Escape');
+    expect([isOpen(), remembered()]).toEqual([false, false]); // and now the reader closed it
+  });
+  it('what opens in Settings does not close the panels of the book', async () => {
+    disk.ui.tocOpen = true;
+    window.innerWidth = 1500;
+    await open();
+    await key('KeyA');
+    await act(async () => openSettings());
+    await act(async () => overlays.open({ id: 'x', kind: 'popover', close: () => undefined }));
+    await key('Escape');
+    expect(here()).toBe('settings');
+    await key('Escape');
+    expect(isOpen()).toBe(true);
+    expect(overlays.snapshot().map((o) => o.id)).toEqual(['reader.sidebar', 'reader.appearance']);
+  });
+  it('Escape does not reach the panels and the note of the book', async () => {
+    window.innerWidth = 1500;
+    await open();
+    await key('KeyT');
+    await act(async () => void noteEditor.open({ row: noteRow('1') }));
+    await act(async () => openSettings());
+    await key('Escape');
+    expect(here()).toBe('book');
+    expect(isOpen()).toBe(true);
+    expect(noteEditor.get()).not.toBeNull();
+    noteEditor.discard();
+  });
+  it('a search that was asked for before the text was there does not open under it', async () => {
+    const ready = holding('bookmarks_list');
+    await open();
+    await key('KeyF', { ctrlKey: true });
+    await act(async () => openSettings());
+    await ready();
+    await key('Escape');
+    expect(here()).toBe('book');
+    expect(isOpen()).toBe(false);
+  });
 });
 it('returns focus to the reader when Escape closes a focused TOC', async () => {
   await open();

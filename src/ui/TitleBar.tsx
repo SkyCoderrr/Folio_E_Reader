@@ -1,6 +1,7 @@
 import { useContext, useLayoutEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 import { invoke } from '../ipc/commands';
 import { CaptionButtons } from './CaptionButtons';
+import { setFullscreen } from './fullscreen';
 import { IconButton } from './IconButton';
 import { PanelLeftCloseIcon, PanelLeftIcon } from './icons';
 import { NO_DRAG_SELECTOR, dragAction } from './titleBarActions';
@@ -75,17 +76,13 @@ export function TitleBar({
     if (document.activeElement === document.body && bar.current) focusOnce(bar.current);
   }, [fullscreen]);
 
-  /** The last press was on the empty part of this bar. */
-  const pressed = useRef(false);
   const onMouseDown = (e: MouseEvent<HTMLElement>) => {
     // React bubbles events from portals (menus, popovers) through the component tree, so a press on a
     // ⋯ menu item reaches this handler; starting a native drag there swallowed the click (t41u).
     if (!e.currentTarget.contains(e.target as Node)) return;
-    const again = pressed.current;
-    pressed.current = !(e.target as Element).closest(NO_DRAG_SELECTOR);
-    if (!pressed.current) return;
+    if ((e.target as Element).closest(NO_DRAG_SELECTOR)) return;
     e.preventDefault(); // it moves the window: the focus stays where it is
-    const action = dragAction(e, again);
+    const action = dragAction(e);
     if (action === 'toggle-maximize') void invoke('window_toggle_maximize', {}).catch(warn);
     else if (action === 'drag') void invoke('window_start_drag', {}).catch(warn);
   };
@@ -103,6 +100,7 @@ export function TitleBar({
     <header
       ref={bar}
       className={styles.bar}
+      data-title-bar=""
       data-inactive={windowState?.focused === false || undefined}
       onMouseDown={onMouseDown}
       onContextMenu={onContextMenu}
@@ -129,7 +127,7 @@ export function TitleBar({
         <button
           type="button"
           className={styles.exitFullscreen}
-          onClick={() => void invoke('window_set_fullscreen', { fullscreen: false }).catch(warn)}
+          onClick={() => setFullscreen(false)}
         >
           Exit full screen
           {fullscreenKey ? <kbd className={styles.kbd}>{fullscreenKey}</kbd> : null}

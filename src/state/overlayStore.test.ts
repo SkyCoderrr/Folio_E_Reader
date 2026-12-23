@@ -15,7 +15,6 @@ const things = {
   docked: { kind: 'panel', kept: () => true },
   note: { kind: 'panel', kept: () => true },
   dialog: { kind: 'modal', close: undefined },
-  settings: { kind: 'screen', close: undefined },
 } satisfies Record<string, Omit<Overlay, 'id'>>;
 type Name = keyof typeof things;
 
@@ -50,7 +49,6 @@ describe('a press on the text', () => {
   it.each<[Name, 'press' | false]>([
     ['docked', false],
     ['note', false],
-    ['settings', false],
     ['dialog', 'press'], // it waits for an answer; the text behind it does nothing
   ])('leaves: %s', (name, used) => {
     open(name);
@@ -145,5 +143,39 @@ describe('Escape', () => {
     open('appearance');
     expect(overlays.dismissTop(true)).toBe(true);
     expect(left()).toEqual(['docked']);
+  });
+});
+
+describe('under Settings', () => {
+  it('the panels are out of reach and wait, and the rest goes', () => {
+    open('docked', 'note', 'goto');
+    overlays.cover(true);
+    expect(closed).toEqual(['goto opener']);
+    expect(overlays.dismissTop()).toBe(false);
+    open('fonts'); // in Settings: it takes the place of nothing under it
+    expect(left()).toEqual(['fonts']);
+    expect(overlays.dismissTop()).toBe(true);
+    overlays.cover(false);
+    expect(left()).toEqual(['docked', 'note']);
+    expect(closed).toEqual(['goto opener', 'fonts escape']);
+  });
+  it('a panel that finds room there, or loses it, is not on top of Settings', () => {
+    open('appearance');
+    overlays.cover(true);
+    overlays.cover(true); // asked for again, by the tray
+    open('docked');
+    expect(overlays.any()).toBe(false);
+    overlays.close('appearance');
+    overlays.cover(false);
+    expect(left()).toEqual(['docked']);
+    expect(closed).toEqual([]);
+  });
+  it('two that cannot lie side by side any more do not come back together', () => {
+    open('appearance');
+    overlays.cover(true);
+    open('floating');
+    overlays.cover(false);
+    expect(left()).toEqual(['floating']);
+    expect(closed).toEqual(['appearance opener']);
   });
 });

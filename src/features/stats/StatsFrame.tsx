@@ -6,12 +6,10 @@ import styles from './StatsPage.module.css';
 /** The screen around the stats: the same title bar while they load, fail or show. */
 export function StatsFrame({
   page: given,
-  onBack,
   children,
 }: {
   /** The part that scrolls. */
   page?: RefObject<HTMLElement | null>;
-  onBack?: () => void;
   children: ReactNode;
 }) {
   const own = useRef<HTMLElement>(null);
@@ -27,7 +25,7 @@ export function StatsFrame({
             Reading stats
           </h1>
         }
-        leading={<BackButton onClick={onBack} />}
+        leading={<BackButton />}
       />
       <main
         ref={page}

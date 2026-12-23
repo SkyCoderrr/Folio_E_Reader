@@ -28,7 +28,6 @@ export interface SettingsPageProps {
   pane: SettingsPane;
   onPaneChange: (pane: SettingsPane) => void;
   onPatch: (patch: SettingsPatch) => void;
-  onBack: () => void;
   bossStatus: BossKeyStatus | null;
   debugBuild?: boolean;
   onBossShortcut: (chord: Chord) => Promise<void>;
@@ -95,7 +94,7 @@ export function SettingsPage(p: SettingsPageProps) {
     <div className={styles.page}>
       <TitleBar
         title={<h1 className={styles.title}>Settings</h1>}
-        leading={<BackButton onClick={p.onBack} />}
+        leading={<BackButton />}
       />
       <div className={styles.body}>
         <nav

@@ -38,9 +38,9 @@ import { listen } from '../../../ipc/events';
 import { errorCopy } from '../../../ipc/errorCopy';
 import { useSettings, loadSettings, flushSettings } from '../../../state/settingsStore';
 import { notifySettingsError } from '../../../state/settingsNotice';
+import { onSideButtons } from '../../../state/navigation';
 import { overlays } from '../../../state/overlayStore';
 import { undoToast } from '../../../ui/undoToast';
-import { windowState } from '../../../ui/useWindowState';
 import type { BookSearch } from '../../search/searchController';
 import { hitInView } from '../../search/showHit';
 import { prepareTxtPreferences } from '../../txt/txtSettings';
@@ -56,7 +56,6 @@ import {
   type TocSpan,
 } from '../../toc/tocModel';
 import { noteEditor } from '../../notes/noteEditor';
-import { takeNoteVisit } from '../../notes/noteVisit';
 import { ReferenceShelf } from '../../passages/reference';
 import { TWO_PAGES_TURN } from '../../settings/layoutCopy';
 import { contentsAnchors } from '../../toc/tocOffsets';
@@ -184,6 +183,8 @@ export class ReaderSession {
   readonly panels: ReaderPanels;
   #cb: ReaderSessionCallbacks;
   #openedData?: BookOpenResult;
+  /** The highlight the book is opened for, until the reader has been taken there. */
+  #openedAt: { current: string | null };
   #host: HTMLElement;
   #state: ReaderState;
   #listeners = new Set<() => void>();
@@ -233,9 +234,16 @@ export class ReaderSession {
   #pillHeld = false;
   #motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  constructor(book: BookRecord, host: HTMLElement, callbacks: ReaderSessionCallbacks, openedData?: BookOpenResult) {
+  constructor(
+    book: BookRecord,
+    host: HTMLElement,
+    callbacks: ReaderSessionCallbacks,
+    openedData?: BookOpenResult,
+    openedAt: { current: string | null } = { current: null },
+  ) {
     this.book = book;
     this.#openedData = openedData;
+    this.#openedAt = openedAt;
     this.#host = host;
     this.#cb = callbacks;
     const stats = useSettings.getState().settings.stats;
@@ -451,7 +459,10 @@ export class ReaderSession {
   setSuspended(suspended: boolean): void {
     if (this.#suspended === suspended) return;
     this.#suspended = suspended;
-    if (suspended) this.#auto?.pause();
+    if (suspended) {
+      this.#auto?.pause();
+      this.panels.callOff();
+    }
     this.#visibility();
     this.#visitChapter();
     if (!suspended) this.#applyTxtIfDirty(); // N9: a global TXT change made in Settings, once
@@ -512,8 +523,9 @@ export class ReaderSession {
    * Whoever reads on or goes elsewhere before its place is known stays there.
    */
   async #visitNote(): Promise<void> {
-    const id = takeNoteVisit(this.book.id);
+    const id = this.#openedAt.current;
     if (!id) return;
+    this.#openedAt.current = null;
     const { signal } = this.#navigator.begin('jump');
     const at = await this.notes.whenPlaced(id);
     if (!signal.aborted) this.#goToNote(id, at);
@@ -1143,11 +1155,6 @@ export class ReaderSession {
     this.#set({ sizeLabel: { px: useSettings.getState().effectiveStyle.font.size, stamp: s.stamp + 1 } });
   }
 
-  toggleFullscreen = (): void => this.#setFullscreen(!windowState.get()?.fullscreen);
-  #setFullscreen(fullscreen: boolean): void {
-    void invoke('window_set_fullscreen', { fullscreen }).catch(this.#notify);
-  }
-
   // ───────────── input ─────────────
 
   #stopMotion(): void {
@@ -1164,7 +1171,7 @@ export class ReaderSession {
    * Space/Enter; anywhere else the reading keys work, whether or not a panel is open.
    */
   #scopes = (e: KeyboardEvent): Scope[] => {
-    if (this.#suspended || overlays.has('modal') || overlays.has('screen')) return [];
+    if (this.#suspended || overlays.has('modal')) return [];
     const owner = keyOwner(e.target);
     if (overlays.has('popover') || owner === 'entry' || owner === 'navigation' || (owner === 'activator' && isActivationKey(e)))
       return ['panel'];
@@ -1192,8 +1199,9 @@ export class ReaderSession {
   };
 
   /**
-   * Escape does the first of these that there is something to do for, one with each press. It never
-   * leaves the book. (A note with the focus in it, and a dialog, answer it themselves.)
+   * Escape does the first of these that there is something to do for, one with each press, and leaves
+   * full screen when there is none (navigation.ts). It never leaves the book. (A note with the focus
+   * in it, and a dialog, answer it themselves.)
    */
   readonly #escapes: readonly (() => boolean | void)[] = [
     () => this.panels.callOff(),
@@ -1209,8 +1217,8 @@ export class ReaderSession {
       const at = document.activeElement;
       return keyOwner(at) !== null && !this.#host.contains(at) && (this.panels.focusText(), true);
     },
-    () => !!windowState.get()?.fullscreen && (this.#setFullscreen(false), true),
   ];
+  escape = (): boolean => this.#escapes.some((step) => step());
 
   handle = (action: ActionId, phase: 'down' | 'up'): boolean => {
     if (this.#suspended) return false;
@@ -1233,9 +1241,6 @@ export class ReaderSession {
       case 'book.close':
         if (phase === 'down') this.back();
         return true;
-      case 'dismiss':
-        if (phase === 'down') this.#escapes.some((step) => step());
-        return true;
       case 'toc.toggle':
         if (phase === 'down') this.panels.show('contents', true, true);
         return true;
@@ -1250,9 +1255,6 @@ export class ReaderSession {
         return true;
       case 'chrome.toggle':
         if (phase === 'down') this.#togglePinned();
-        return true;
-      case 'fullscreen.toggle':
-        if (phase === 'down') this.toggleFullscreen();
         return true;
       case 'font.increase':
       case 'font.decrease':
@@ -1478,7 +1480,7 @@ export class ReaderSession {
     on(window, 'resize', this.panels.resized);
     for (const type of ['click', 'auxclick']) on(window, type, this.#pointerFocus as EventListener);
     on(host, 'scroll', this.#scheduleMarks, true);
-    this.#listenToPointer(on);
+    this.#stops.push(watchPointer(host, () => this.#showAutoPill()), watchFrames(host, onSideButtons));
     on(
       window,
       'wheel',
@@ -1534,31 +1536,6 @@ export class ReaderSession {
       }),
     );
     this.#stops.push(useSettings.subscribe((next, previous) => this.#settingsChanged(next, previous)));
-  }
-
-  /** What the mouse does over the text, in the app's own document and inside the book's frames. */
-  #listenToPointer(
-    on: <T extends EventTarget>(target: T, type: string, fn: EventListener, opts?: AddEventListenerOptions | boolean) => void,
-  ): void {
-    // The side buttons go back and forward through jumps, as in a browser (and never through the
-    // WebView's own history).
-    const side = (e: MouseEvent) => {
-      if (e.button !== 3 && e.button !== 4) return;
-      e.preventDefault();
-      if (e.type === 'mouseup' && !this.#suspended && !overlays.covering()) this.stepHistory(e.button === 3 ? 'back' : 'forward');
-    };
-    for (const type of ['mousedown', 'mouseup']) on(window, type, side as EventListener);
-    this.#stops.push(
-      watchPointer(this.#host, () => this.#showAutoPill()),
-      watchFrames(this.#host, (doc) => {
-        doc.addEventListener('mousedown', side);
-        doc.addEventListener('mouseup', side);
-        return () => {
-          doc.removeEventListener('mousedown', side);
-          doc.removeEventListener('mouseup', side);
-        };
-      }),
-    );
   }
 
   #settingsChanged(
