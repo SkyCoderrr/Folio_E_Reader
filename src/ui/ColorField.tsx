@@ -9,11 +9,20 @@ export interface ColorFieldProps {
   onCommit: (value: string) => void;
 }
 
-/** Native picker commits live; typed hex validates on blur/Enter. */
+/**
+ * Native picker commits live; typed hex validates on blur/Enter. What was typed belongs to the colour
+ * it was typed over: another one from outside (a reset) ends it.
+ */
 export function ColorField({ label, value, onCommit }: ColorFieldProps) {
   const errorId = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const [invalid, setInvalid] = useState(false);
+  const [over, setOver] = useState(value);
+  if (over !== value) {
+    setOver(value);
+    setDraft(null);
+    setInvalid(false);
+  }
   const commit = () => {
     if (draft === null) return;
     const n = normalizeHex(draft);

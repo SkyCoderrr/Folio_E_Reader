@@ -367,7 +367,7 @@ it('an edit takes the message of an earlier step away: its Undo would end the ed
   await act(async () => q('button[aria-label="Dark"]')!.click());
   said.dismiss.mockClear();
   await editMine();
-  expect(said.dismiss).toHaveBeenCalledWith('theme-switch');
+  expect(said.dismiss).toHaveBeenCalledWith(said.mock.lastCall![1].id);
   expect(state().edit?.id).toBe('custom.a');
   await act(async () => void state().cancelEdit());
 });
@@ -401,4 +401,58 @@ it('the second click of a double-click does not press the button that has come i
   await second('Save as new…');
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   await act(async () => q('button[aria-label="Dark"]')!.click());
+});
+
+it('the first click in a number field selects the value, the next one places the caret', async () => {
+  const input = q('input[aria-label="Text size value"]') as HTMLInputElement;
+  const click = (caret: number) =>
+    act(async () => {
+      input.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+      input.focus();
+      input.setSelectionRange(caret, caret); // where the browser puts it
+      input.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }));
+    });
+  await click(1);
+  expect(input.value.slice(input.selectionStart!, input.selectionEnd!)).toBe(input.value);
+  await click(1);
+  expect([input.selectionStart, input.selectionEnd]).toEqual([1, 1]);
+});
+
+it('a colour typed wrong goes with a reset or another theme, not with any other change', async () => {
+  await act(async () => state().selectPreset('builtin.dark'));
+  if (!q('input[aria-label="Background"]')) await clickText('Custom colours');
+  const field = () => q('input[aria-label="Background"]') as HTMLInputElement;
+  const wrong = async () => {
+    await act(async () => field().focus());
+    await type(field(), '12zz');
+    await press(field(), 'Enter');
+    expect(field().getAttribute('aria-invalid')).toBe('true');
+  };
+  const gone = () => {
+    expect(field().value).toMatch(/^#[0-9A-F]{6}$/i);
+    expect(field().getAttribute('aria-invalid')).not.toBe('true');
+  };
+  await wrong();
+  await act(async () => state().patchStyle({ font: { size: 31 } }));
+  expect(field().value).toBe('12zz');
+  await act(async () => state().revertPreset()); // the background was never another one
+  gone();
+  await wrong();
+  await act(async () => state().selectPreset('builtin.sepia'));
+  gone();
+  await act(async () => state().patchStyle({ colors: { background: '#FFFFFF' } }));
+  await wrong();
+  await act(async () => state().resetStyleKey('colors.background'));
+  gone();
+  await act(async () => state().selectPreset('builtin.dark'));
+});
+
+it('what unfolds is brought into view', async () => {
+  const seen = vi.fn();
+  Element.prototype.scrollIntoView = seen;
+  if (q('input[aria-label="Background"]')) await clickText('Custom colours');
+  seen.mockClear();
+  await clickText('Custom colours');
+  expect(seen.mock.contexts.at(-1)).toBe(q('section[aria-label="Custom colours"]'));
+  delete (Element.prototype as Partial<Element>).scrollIntoView;
 });

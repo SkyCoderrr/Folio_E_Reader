@@ -144,6 +144,7 @@
   overflow-y: auto;
   /* bottom: clear the 28 px reader footer that overlays the panel's foot */
   padding: 0 var(--space-5) calc(28px + var(--space-5));
+  scroll-padding-bottom: calc(28px + var(--space-3));
   scrollbar-gutter: stable;
 }
 .section {
@@ -353,6 +354,8 @@
 }
 .theme:hover .themeMore,
 .theme:focus-within .themeMore,
+.theme[data-active='true'] .themeMore,
+:global(:root[data-touch]) .themeMore,
 .themeMore[data-popup-open] {
   opacity: 1;
 }
