@@ -960,3 +960,50 @@ it('says that the list could not be read, and reads it again', async () => {
   await notes.load();
   expect(notes.getState()).toMatchObject({ status: 'ready', rows: [{ id: '1' }] });
 });
+
+describe('Ctrl+C', () => {
+  /** What the browser sends to the document that has the focus; '' when it is left to copy by itself. */
+  const copy = (target: Element) => {
+    let put = '';
+    const e = Object.assign(new Event('copy', { bubbles: true, cancelable: true }), {
+      clipboardData: { setData: (_type: string, text: string) => void (put = text) },
+    });
+    target.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(put !== '');
+    return put;
+  };
+  it('takes the text that is seen selected, wherever the focus is', async () => {
+    await open();
+    const doc = mount(0, ONE);
+    const other = mount(1, TWO);
+    expect(copy(surface)).toBe('');
+    select(doc, 'bright cold');
+    expect(copy(surface)).toBe('bright cold');
+    expect(copy(other.body)).toBe('bright cold');
+    expect(copy(doc.body)).toBe(''); // the browser does that
+  });
+  it('leaves a field its own selection', async () => {
+    await open();
+    select(mount(0, ONE), 'bright cold');
+    const field = document.createElement('input');
+    field.value = 'zebra';
+    document.body.append(field);
+    field.setSelectionRange(0, 3);
+    expect(copy(field)).toBe('');
+    field.setSelectionRange(2, 2);
+    expect(copy(field)).toBe('bright cold');
+  });
+  it('takes nothing that is out of sight, and nothing after the book was closed', async () => {
+    await open();
+    const doc = mount(0, ONE);
+    select(doc, 'bright cold');
+    const { prototype } = (doc.defaultView as unknown as { Range: typeof Range }).Range;
+    const rects = prototype.getClientRects;
+    prototype.getClientRects = () => [{ left: 10, top: -90, right: 60, bottom: -70 }] as unknown as DOMRectList;
+    expect(copy(surface)).toBe('');
+    prototype.getClientRects = rects;
+    expect(copy(surface)).toBe('bright cold');
+    notes.dispose();
+    expect(copy(surface)).toBe('');
+  });
+});
