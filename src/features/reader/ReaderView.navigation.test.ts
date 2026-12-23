@@ -8,7 +8,6 @@ import { here, openSettings } from '../../state/navigation';
 import { useSettings } from '../../state/settingsStore';
 import { epubSource } from '../../engine/book/epubSource';
 import { noteStore } from '../notes/noteStore';
-import { visitNote } from '../notes/noteVisit';
 import { noteRow } from '../notes/testRows';
 import { mocks } from './readerViewMocks';
 import { root, container, saveRef, back, disk, open, key, emit, button, controlledFrames, relocate, followLink, backPill, chars, bookWithText, typeQuery, inField } from './readerViewHarness';
@@ -280,8 +279,7 @@ describe('a book that is opened for a highlight', () => {
       return { annotations: [row], books: [] };
     });
     bookWithText();
-    visitNote(row.bookId, row.id);
-    await open();
+    await open(row.id);
     return () => act(async () => (answer(), void (await new Promise((done) => setTimeout(done, 50)))));
   };
   afterEach(() => noteStore.reset());
@@ -292,6 +290,21 @@ describe('a book that is opened for a highlight', () => {
     expect(mocks.goTo).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ sectionIndex: row.anchor.sectionIndex, charOffset: row.anchor.startChar }),
     );
+  });
+  it('goes there after a failure too, and only once', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mocks.mount.mockRejectedValueOnce({ code: 'IO_ERROR', message: '' });
+    const answer = await openForNote();
+    await act(async () => button('Try again').click());
+    await answer();
+    expect(mocks.goTo).toHaveBeenCalledOnce();
+    // Opened again by itself, the book opens where it was left.
+    mocks.mount.mockRejectedValueOnce({ code: 'IO_ERROR', message: '' });
+    await act(async () => useSettings.getState().setReader({ reader: { flow: 'paged' } }));
+    await act(async () => button('Try again').click());
+    await answer();
+    expect(button('Try again')).toBeUndefined();
+    expect(mocks.goTo).toHaveBeenCalledOnce();
   });
   it.each([
     ['has gone to a chapter', () => key('End', { ctrlKey: true })],

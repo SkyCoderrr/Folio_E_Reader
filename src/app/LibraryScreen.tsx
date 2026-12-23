@@ -147,7 +147,7 @@ export function LibraryDialogs() {
         <OpenProblemDialog
           {...problem}
           onClose={() => useLibrary.setState({ openProblem: null })}
-          onRetry={() => open(problem.book.id)}
+          onRetry={() => void openBook(problem.book.id, problem.noteId)}
           onAddAgain={addBooks}
           onRemove={() => setRemoving(problem.book)}
         />

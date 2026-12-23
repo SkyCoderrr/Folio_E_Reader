@@ -47,6 +47,8 @@ import { ReaderSession, type ReaderSessionCallbacks, type ReaderState } from './
 interface Props {
   book: BookRecord;
   openedData?: BookOpenResult;
+  /** The highlight it is opened for. */
+  openedAt?: string | null;
   onBack(): void;
   onQuit(): void;
   onSettings?(): void;
@@ -79,10 +81,13 @@ function useReaderSession(
   suspended: boolean,
   saveRef: RefObject<(() => Promise<void>) | null>,
   openedData: BookOpenResult | undefined,
+  openedAt: string | null,
   attempt: number,
   onSection: RefObject<ReaderSessionCallbacks['onSection']>,
 ): [ReaderSession | null, ReaderState | null] {
   const [session, setSession] = useState<ReaderSession | null>(null);
+  /** Once, by the session that gets that far: opened again by itself, the book opens where it was left. */
+  const goTo = useRef(openedAt);
   const backRef = useRef(onBack);
   useEffect(() => {
     backRef.current = onBack;
@@ -91,7 +96,7 @@ function useReaderSession(
     const s = new ReaderSession(book, host.current!, {
       onBack: () => backRef.current(),
       onSection: (event, source) => onSection.current?.(event, source),
-    }, openedData);
+    }, openedData, goTo);
     s.start();
     setSession(s);
     // Quitting and the tray leave the book as well: bounded, and never held up by a failed write.
@@ -106,11 +111,11 @@ function useReaderSession(
   return [session, state];
 }
 
-export function ReaderView({ book, openedData, onBack, onQuit, saveRef, onSettings, suspended = false }: Props) {
+export function ReaderView({ book, openedData, openedAt = null, onBack, onQuit, saveRef, onSettings, suspended = false }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
   const onSection = useRef<ReaderSessionCallbacks['onSection']>(undefined);
-  const [session, state] = useReaderSession(book, host, onBack, suspended, saveRef, openedData, attempt, onSection);
+  const [session, state] = useReaderSession(book, host, onBack, suspended, saveRef, openedData, openedAt, attempt, onSection);
   // The side buttons do what Alt+Left and Alt+Right do.
   useScreenKeys({
     escape: () => session?.escape() ?? false,

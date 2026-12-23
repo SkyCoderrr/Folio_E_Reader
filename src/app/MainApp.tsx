@@ -45,6 +45,7 @@ export default function MainApp() {
   const [loaded, setLoaded] = useState(false);
   const opened = useLibrary((s) => s.opened);
   const openedData = useLibrary((s) => s.openedData);
+  const openedAt = useLibrary((s) => s.openedAt);
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -151,6 +152,7 @@ export default function MainApp() {
             key={opened.id}
             book={opened}
             openedData={openedData ?? undefined}
+            openedAt={openedAt}
             onBack={closeBook}
             onQuit={quit}
             onSettings={openSettings}

@@ -13,7 +13,6 @@ import { createSettingsStore } from './settingsStore';
 import { createLibraryStore } from './libraryStore';
 import { importSummary, moveSummary, type ImportReport } from './importSummary';
 import { mergePatch } from './appearance';
-import { takeNoteVisit } from '../features/notes/noteVisit';
 
 const ipc = vi.hoisted(() => ({
   invoke: vi.fn(),
@@ -522,7 +521,7 @@ it('opens a book once however often it is asked for, and at the highlight it was
   expect(ipc.invoke.mock.calls.filter(([n]) => n === 'book_open')).toHaveLength(1);
   answers[0]!(example.result);
   expect(await Promise.all([first, second])).toEqual([true, true]);
-  expect(takeNoteVisit(book.id)).toBe('7');
+  expect(store.getState().openedAt).toBe('7');
   store.getState().close();
   // Another highlight of the same book is another place: the last one asked for counts.
   slow();
@@ -532,7 +531,7 @@ it('opens a book once however often it is asked for, and at the highlight it was
   answers[1]!(example.result);
   answers[2]!(example.result);
   expect([await seventh, await eighth]).toEqual([false, true]);
-  expect(takeNoteVisit(book.id)).toBe('8');
+  expect(store.getState().openedAt).toBe('8');
 });
 
 it('a book that is not wanted any more stays closed, and leaves no highlight to go to', async () => {
@@ -544,8 +543,7 @@ it('a book that is not wanted any more stays closed, and leaves no highlight to 
   expect(store.getState().cancelOpen()).toBe(true);
   answer(example.result);
   expect(await opened).toBe(false);
-  expect(store.getState()).toMatchObject({ opened: null, opening: null });
-  expect(takeNoteVisit(book.id)).toBeNull();
+  expect(store.getState()).toMatchObject({ opened: null, openedAt: null, opening: null });
 });
 
 it('Show brings the library to the front first, and the message stays while that has to wait', async () => {

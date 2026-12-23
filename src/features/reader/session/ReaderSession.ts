@@ -56,7 +56,6 @@ import {
   type TocSpan,
 } from '../../toc/tocModel';
 import { noteEditor } from '../../notes/noteEditor';
-import { takeNoteVisit } from '../../notes/noteVisit';
 import { ReferenceShelf } from '../../passages/reference';
 import { TWO_PAGES_TURN } from '../../settings/layoutCopy';
 import { contentsAnchors } from '../../toc/tocOffsets';
@@ -184,6 +183,8 @@ export class ReaderSession {
   readonly panels: ReaderPanels;
   #cb: ReaderSessionCallbacks;
   #openedData?: BookOpenResult;
+  /** The highlight the book is opened for, until the reader has been taken there. */
+  #openedAt: { current: string | null };
   #host: HTMLElement;
   #state: ReaderState;
   #listeners = new Set<() => void>();
@@ -233,9 +234,16 @@ export class ReaderSession {
   #pillHeld = false;
   #motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  constructor(book: BookRecord, host: HTMLElement, callbacks: ReaderSessionCallbacks, openedData?: BookOpenResult) {
+  constructor(
+    book: BookRecord,
+    host: HTMLElement,
+    callbacks: ReaderSessionCallbacks,
+    openedData?: BookOpenResult,
+    openedAt: { current: string | null } = { current: null },
+  ) {
     this.book = book;
     this.#openedData = openedData;
+    this.#openedAt = openedAt;
     this.#host = host;
     this.#cb = callbacks;
     const stats = useSettings.getState().settings.stats;
@@ -515,8 +523,9 @@ export class ReaderSession {
    * Whoever reads on or goes elsewhere before its place is known stays there.
    */
   async #visitNote(): Promise<void> {
-    const id = takeNoteVisit(this.book.id);
+    const id = this.#openedAt.current;
     if (!id) return;
+    this.#openedAt.current = null;
     const { signal } = this.#navigator.begin('jump');
     const at = await this.notes.whenPlaced(id);
     if (!signal.aborted) this.#goToNote(id, at);

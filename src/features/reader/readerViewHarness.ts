@@ -96,10 +96,11 @@ function App(props: ComponentProps<typeof ReaderView>) {
   useNavigationKeys(quit);
   return createElement(ReaderView, { ...props, suspended: useNavigation().settings });
 }
-export async function open() {
+/** `openedAt`: the highlight it is opened for. */
+export async function open(openedAt?: string) {
   const book = openExample.result.book as BookRecord;
   useLibrary.setState({ opened: book });
-  await act(async () => root.render(createElement(App, { book, onBack: back, onQuit: quit, saveRef })));
+  await act(async () => root.render(createElement(App, { book, openedAt, onBack: back, onQuit: quit, saveRef })));
 }
 export async function key(code: string, extra = {}) {
   await act(async () => {
