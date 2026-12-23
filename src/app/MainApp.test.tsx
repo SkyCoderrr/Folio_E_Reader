@@ -444,6 +444,17 @@ it('every way out of Settings takes over what is typed there, from the library a
     }
 });
 
+// jsdom draws nothing: that this puts Settings over a note card (z-index 41) was seen in the browser.
+it('the screen under Settings is a layer of its own', async () => {
+  await start();
+  await act(async () => void useLibrary.getState().open(books[2]!.id));
+  await press('Comma', { ctrlKey: true });
+  const settings = document.querySelector('[data-settings-screen]')!;
+  const screen = document.querySelector('[data-reading-surface]')!.closest<HTMLElement>('[inert]')!;
+  expect(settings.previousElementSibling).toBe(screen);
+  expect(screen.style.isolation).toBe('isolate');
+});
+
 it('Ctrl+, opens Settings and closes it, back to where it was opened', async () => {
   await start();
   await act(async () => button('Notes').click());

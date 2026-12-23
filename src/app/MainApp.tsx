@@ -156,7 +156,8 @@ export default function MainApp() {
   return (
     <QuitContext.Provider value={quit}>
       <Toaster />
-      <div inert={settingsOpen || undefined}>
+      {/* A layer of its own: nothing in a screen can lie over Settings or a dialog, whatever its z-index. */}
+      <div inert={settingsOpen || undefined} style={{ isolation: 'isolate' }}>
         {opened ? (
           <ReaderView
             key={opened.id}
