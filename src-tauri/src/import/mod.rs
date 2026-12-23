@@ -91,6 +91,11 @@ impl Library {
                 if db.available().is_err() {
                     return;
                 }
+                // First, because what follows changes the library, and a move can take long.
+                let today = chrono::Local::now().date_naive();
+                if let Err(e) = crate::db::backup::daily(&db.profile.database, today) {
+                    log::error!("copy of the library: {e}");
+                }
                 let mut changed = false;
                 if let Err(e) = crate::library_folder::resume(&db, &access, &closing, &mut changed)
                 {
@@ -433,6 +438,11 @@ mod upkeep_tests {
             ids.push(id);
         }
         assert_eq!(changes(open()), 0);
+        // The library was copied on the way.
+        let copies = crate::storage::copies(&profile.database, |rest| {
+            rest.strip_prefix("bak-")?.parse::<chrono::NaiveDate>().ok()
+        });
+        assert!(!copies.is_empty());
         std::fs::write(
             profile.root.join("folder-move.json"),
             serde_json::json!({"from":[old],"to":root}).to_string(),

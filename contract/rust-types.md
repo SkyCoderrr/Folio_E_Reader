@@ -34,7 +34,7 @@ Other rules:
 ## Code
 
 ```rust
-// src-tauri/src/contract/mod.rs — contract v0.11.0. Do not edit; see contract/README.md.
+// src-tauri/src/contract/mod.rs: the block of contract/rust-types.md. Do not edit; see contract/README.md.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 

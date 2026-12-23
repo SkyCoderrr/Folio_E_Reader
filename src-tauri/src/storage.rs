@@ -2,7 +2,11 @@ use crate::{
     contract::{AppError, ErrorCode},
     profile::{canonical_future, is_reparse},
 };
-use std::{fs, io::Write, path::Path};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+};
 
 type Update<T> = Box<dyn FnOnce(&mut T) + Send>;
 /// One writer owns persistence. Readers only lock an in-memory snapshot; no lock
@@ -141,32 +145,62 @@ pub(crate) fn holds_book(path: &Path, id: &str) -> std::io::Result<bool> {
     hash.update_reader(fs::File::open(path)?)?;
     Ok(hash.finalize().to_hex()[..32] == *id)
 }
+/// A name beside `path` that nothing has yet: `<name>.<label>-<unixMs>`, counted up until free.
+pub(crate) fn free_name(path: &Path, label: &str) -> std::io::Result<PathBuf> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let mut stamp = crate::db::now();
+    loop {
+        let free = path.with_file_name(format!("{name}.{label}-{stamp}"));
+        if !free.try_exists()? {
+            return Ok(free);
+        }
+        stamp += 1;
+    }
+}
+/// The files named `<name>.<rest>` beside `path` for which `age` finds an age in `rest`, oldest
+/// first.
+pub(crate) fn copies<K: Ord>(path: &Path, age: impl Fn(&str) -> Option<K>) -> Vec<PathBuf> {
+    let name = format!(
+        "{}.",
+        path.file_name().unwrap_or_default().to_string_lossy()
+    );
+    let folder = path.parent().map(fs::read_dir);
+    let mut copies: Vec<_> = folder
+        .into_iter()
+        .flatten()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            Some((
+                age(entry.file_name().to_str()?.strip_prefix(&name)?)?,
+                entry,
+            ))
+        })
+        .collect();
+    copies.sort_by(|a, b| a.0.cmp(&b.0));
+    copies.into_iter().map(|(_, entry)| entry.path()).collect()
+}
+/// Deletes all but the last `keep` of `copies`. One that is in use goes another time.
+pub(crate) fn keep_newest<K: Ord>(path: &Path, keep: usize, age: impl Fn(&str) -> Option<K>) {
+    let copies = copies(path, age);
+    for old in &copies[..copies.len().saturating_sub(keep)] {
+        if let Err(e) = fs::remove_file(old) {
+            log::warn!("old copy {}: {e}", old.display());
+        }
+    }
+}
 /// Frees a managed name without losing what is there: a hash-shaped name alone does not
 /// prove that Folio wrote the file.
 pub(crate) fn set_aside(path: &Path) -> std::io::Result<()> {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let mut stamp = crate::db::now();
-    let mut spare = path.with_file_name(format!("{name}.bak-{stamp}"));
-    while spare.try_exists()? {
-        stamp += 1;
-        spare = path.with_file_name(format!("{name}.bak-{stamp}"));
-    }
+    let spare = free_name(path, "bak")?;
     log::warn!("{} set aside as {}", path.display(), spare.display());
     fs::rename(path, spare)
 }
+/// The same for a file of Folio's own that cannot be read as what it should be.
 pub fn quarantine(path: &Path) -> Result<(), AppError> {
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(io_error)?
-        .as_millis();
-    fs::rename(
-        path,
-        path.with_file_name(format!(
-            "{}.corrupt-{now}",
-            path.file_name().unwrap().to_string_lossy()
-        )),
-    )
-    .map_err(io_error)
+    let spare = free_name(path, "corrupt").map_err(io_error)?;
+    log::warn!("{} set aside as {}", path.display(), spare.display());
+    fs::rename(path, spare).map_err(io_error)
 }
 
 #[cfg(test)]

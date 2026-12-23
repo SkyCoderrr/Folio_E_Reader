@@ -39,6 +39,19 @@ fn book(db: &Database) -> BookRecord {
 fn locator(progress: f64) -> serde_json::Value {
     json!({"sectionIndex":2,"cfi":null,"charOffset":12,"globalCharOffset":null,"progress":progress,"snippet":"中文😀"})
 }
+/// The copies made before a migration from `version`, oldest first.
+fn migration_copies(p: &Profile, version: i64) -> Vec<std::path::PathBuf> {
+    let mut copies: Vec<_> = fs::read_dir(&p.root)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|path| {
+            let name = path.file_name().unwrap().to_string_lossy();
+            name.starts_with(&format!("library.db.bak-v{version}-"))
+        })
+        .collect();
+    copies.sort();
+    copies
+}
 #[test]
 fn schema_is_exact_contract_snapshot_and_strict_with_pragmas() {
     let (_temp, db) = database();
@@ -93,7 +106,7 @@ fn older_database_backup_includes_committed_wal_and_is_preserved() {
     source.execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; CREATE TABLE sentinel(value TEXT); INSERT INTO sentinel VALUES ('WAL data');").unwrap();
     let db = Database::open(p.clone(), p.root.join("library"));
     db.available().unwrap();
-    let backup = p.root.join("library.db.bak-v0");
+    let backup = migration_copies(&p, 0).remove(0);
     let bytes = fs::read(&backup).unwrap();
     let saved = Connection::open(&backup).unwrap();
     assert_eq!(
@@ -114,7 +127,75 @@ fn older_database_backup_includes_committed_wal_and_is_preserved() {
     Database::open(p.clone(), p.root.join("library"))
         .available()
         .unwrap();
-    assert_eq!(bytes, fs::read(backup).unwrap());
+    assert_eq!(bytes, fs::read(&backup).unwrap());
+    assert_eq!(migration_copies(&p, 0), [backup]);
+}
+#[test]
+fn every_migration_gets_a_copy_of_its_own_and_the_last_three_stay() {
+    let (_temp, p) = profile();
+    let library = p.default_library(|| panic!("Documents")).unwrap();
+    // As earlier builds named it, and never replaced it.
+    let first = p.root.join("library.db.bak-v3");
+    fs::write(&first, "from the first upgrade").unwrap();
+    let mut made = Vec::new();
+    // Version 1 comes back with its library, is used for a while and is upgraded again.
+    for title in ["one", "two", "three", "four"] {
+        for end in ["", "-wal", "-shm"] {
+            let _ = fs::remove_file(p.root.join(format!("library.db{end}")));
+        }
+        version_1(&p, &library);
+        Connection::open(&p.database)
+            .unwrap()
+            .execute("UPDATE books SET title=?1", [title])
+            .unwrap();
+        Database::open(p.clone(), library.clone())
+            .available()
+            .unwrap();
+        made.push(migration_copies(&p, 3).pop().unwrap());
+    }
+    assert_eq!(migration_copies(&p, 3), made[1..]);
+    for (copy, title) in made[1..].iter().zip(["two", "three", "four"]) {
+        let found: String = Connection::open(copy)
+            .unwrap()
+            .query_row("SELECT title FROM books", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(found, title);
+    }
+    assert_eq!(fs::read(first).unwrap(), b"from the first upgrade");
+}
+#[test]
+fn a_library_that_cannot_be_copied_is_not_migrated() {
+    let (_temp, p) = profile();
+    let library = p.default_library(|| panic!("Documents")).unwrap();
+    version_1(&p, &library);
+    // The copy cannot be written there, as on a full disk.
+    let blocked = p.root.join("library.db.copy.tmp");
+    fs::create_dir(&blocked).unwrap();
+    let before = fs::read(&p.database).unwrap();
+    let db = Database::open(p.clone(), library.clone());
+    assert_eq!(db.list().unwrap_err().code, ErrorCode::DbError);
+    assert_eq!(fs::read(&p.database).unwrap(), before);
+    assert!(migration_copies(&p, 3).is_empty());
+    fs::remove_dir(blocked).unwrap();
+    assert_eq!(Database::open(p, library).list().unwrap().len(), 1);
+}
+#[test]
+fn migrations_that_fail_push_out_no_earlier_copy() {
+    let (_temp, p) = profile();
+    let good = p.root.join("library.db.bak-v0-1");
+    fs::write(&good, "the last good one").unwrap();
+    Connection::open(&p.database)
+        .unwrap()
+        .execute_batch("CREATE TABLE books(conflict TEXT)")
+        .unwrap();
+    for _ in 0..4 {
+        assert!(
+            Database::open(p.clone(), p.root.join("library"))
+                .available()
+                .is_err()
+        );
+    }
+    assert!(good.exists());
 }
 #[test]
 fn failed_migration_rolls_back_and_disables_only_database() {
@@ -174,7 +255,7 @@ fn newer_database_is_untouched_and_all_repositories_reject() {
     assert_eq!(db.get("bad").unwrap_err().code, ErrorCode::InvalidArgument);
     assert_eq!(before, fs::read(&p.database).unwrap());
     assert!(!p.root.join("library.db-wal").exists());
-    assert!(!p.root.join("library.db.bak-v999").exists());
+    assert!(migration_copies(&p, 999).is_empty());
 }
 #[test]
 fn crud_open_and_position_round_trip_survive_reopen() {

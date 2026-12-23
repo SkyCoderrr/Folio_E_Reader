@@ -1,4 +1,5 @@
 pub mod annotations;
+pub(crate) mod backup;
 mod bookmarks;
 mod chapters;
 mod epub_chars;
