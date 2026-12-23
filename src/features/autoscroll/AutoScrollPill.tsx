@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import type { ActionId } from '@contract/types';
 import { Minus, Pause, Play, Plus, X } from 'lucide-react';
+import { Tooltip } from '../../ui/Tooltip';
 import { useShortcuts } from '../../ui/useShortcut';
 import { useFocusReturn } from '../reader/useFocusReturn';
 import styles from './AutoScrollPill.module.css';
@@ -35,15 +36,16 @@ export function AutoScrollPill({
   const button = (label: string, action: ActionId, key: ActionId, icon: React.ReactNode) => {
     const shortcut = sc(key);
     return (
-      <button
-        type="button"
-        className={styles.button}
-        aria-label={label}
-        title={shortcut ? `${label} (${shortcut})` : label}
-        onClick={() => onAction(action)}
-      >
-        {icon}
-      </button>
+      <Tooltip label={label} shortcut={shortcut}>
+        <button
+          type="button"
+          className={styles.button}
+          aria-label={label}
+          onClick={() => onAction(action)}
+        >
+          {icon}
+        </button>
+      </Tooltip>
     );
   };
   return (

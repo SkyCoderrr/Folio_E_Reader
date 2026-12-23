@@ -10,6 +10,7 @@ import {
 import { NOTE_MAX } from '../../ipc/annotationLimits';
 import { overlays } from '../../state/overlayStore';
 import { Button } from '../../ui/Button';
+import { Tooltip } from '../../ui/Tooltip';
 import { useFocusReturn } from '../reader/useFocusReturn';
 import { placeBeside } from './beside';
 import { ColorDots } from './ColorDots';
@@ -194,15 +195,16 @@ function Card({ draft, focusHome, lines, layout }: CardProps & { draft: NoteDraf
             Cancel
           </Button>
         )}
-        <Button
-          variant="primary"
-          aria-disabled={!canSave || saving || undefined}
-          aria-keyshortcuts="Control+Enter"
-          title="Save (Ctrl+Enter)"
-          onClick={() => canSave && void noteEditor.save()}
-        >
-          Save
-        </Button>
+        <Tooltip label="Save" shortcut="Ctrl+Enter">
+          <Button
+            variant="primary"
+            aria-disabled={!canSave || saving || undefined}
+            aria-keyshortcuts="Control+Enter"
+            onClick={() => canSave && void noteEditor.save()}
+          >
+            Save
+          </Button>
+        </Tooltip>
       </div>
     </aside>
   );

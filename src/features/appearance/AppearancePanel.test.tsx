@@ -324,7 +324,7 @@ it('a change to a saved theme says so, and offers to save it there or as a new t
   await act(async () => q('button[aria-label="Mine"]')!.click());
   expect(bar().textContent).toBe('MineEdit theme…Save as new…');
   await act(async () => state().patchStyle({ font: { size: 33 } }));
-  expect(bar().textContent).toBe('MineUnsaved changesSave changesSave as new…Reset changes');
+  expect(bar().textContent).toBe('MineUnsaved changesSave changesSave as new…');
   await act(async () => q('button[aria-label="Mine"]')!.click()); // already in use: nothing is lost
   expect(state().effectiveStyle.font.size).toBe(33);
   await clickText('Save as new…');

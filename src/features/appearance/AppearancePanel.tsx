@@ -153,7 +153,7 @@ export function AppearancePanel({ open, instant = false, onClose }: Props) {
       <div className={styles.top}>
         <header className={styles.header}>
           <h2 className={styles.title}>{editing ? 'Edit theme' : 'Appearance'}</h2>
-          <IconButton label="Close" align="end" action="appearance.toggle" onClick={onClose}>
+          <IconButton label="Close" action="appearance.toggle" onClick={onClose}>
             <X size={16} strokeWidth={1.5} aria-hidden />
           </IconButton>
         </header>

@@ -5,6 +5,7 @@ import { Button } from '../../ui/Button';
 import { moveInRows } from '../../ui/listKeys';
 import { useLongList } from '../../ui/listPlaces';
 import { Segmented } from '../../ui/Segmented';
+import { Tooltip } from '../../ui/Tooltip';
 import { bookPercent } from '../toc/bookPercent';
 import type { SearchGroup, SearchState } from './searchController';
 import { count, earlierLabel, emptyText, idleHint, statusText } from './searchStatus';
@@ -148,18 +149,19 @@ export function SearchPanel({
             onKeyDown={onFieldKey}
           />
           {query && (
-            <button
-              type="button"
-              className={styles.icon}
-              aria-label="Clear search"
-              title="Clear"
-              onClick={() => {
-                onQueryChange('');
-                field.current?.focus();
-              }}
-            >
-              <X size={16} strokeWidth={1.5} aria-hidden />
-            </button>
+            <Tooltip label="Clear">
+              <button
+                type="button"
+                className={styles.icon}
+                aria-label="Clear search"
+                onClick={() => {
+                  onQueryChange('');
+                  field.current?.focus();
+                }}
+              >
+                <X size={16} strokeWidth={1.5} aria-hidden />
+              </button>
+            </Tooltip>
           )}
         </div>
         {onScopeChange && (
@@ -181,26 +183,28 @@ export function SearchPanel({
             <span className={styles.status} role="status">
               {statusText(state)}
             </span>
-            <button
-              type="button"
-              className={styles.icon}
-              aria-label={previous}
-              title={`${previous} (Shift+Enter)`}
-              disabled={!canStep}
-              onClick={() => onStep(-1)}
-            >
-              <ArrowUp size={16} strokeWidth={1.5} aria-hidden />
-            </button>
-            <button
-              type="button"
-              className={styles.icon}
-              aria-label={next}
-              title={`${next} (Enter)`}
-              disabled={!canStep}
-              onClick={() => onStep(1)}
-            >
-              <ArrowDown size={16} strokeWidth={1.5} aria-hidden />
-            </button>
+            <Tooltip label={previous} shortcut="Shift+Enter">
+              <button
+                type="button"
+                className={styles.icon}
+                aria-label={previous}
+                disabled={!canStep}
+                onClick={() => onStep(-1)}
+              >
+                <ArrowUp size={16} strokeWidth={1.5} aria-hidden />
+              </button>
+            </Tooltip>
+            <Tooltip label={next} shortcut="Enter">
+              <button
+                type="button"
+                className={styles.icon}
+                aria-label={next}
+                disabled={!canStep}
+                onClick={() => onStep(1)}
+              >
+                <ArrowDown size={16} strokeWidth={1.5} aria-hidden />
+              </button>
+            </Tooltip>
           </div>
         )}
         <div className={styles.progress} data-on={status === 'searching'} aria-hidden>
@@ -358,15 +362,16 @@ const Group = memo(
                   </span>
                 </button>
                 {onKeep && (
-                  <button
-                    type="button"
-                    className={styles.keep}
-                    aria-label="Keep beside the page"
-                    title="Keep beside the page"
-                    onClick={() => onKeep(h)}
-                  >
-                    <PanelRight size={16} strokeWidth={1.5} aria-hidden />
-                  </button>
+                  <Tooltip label="Keep beside the page">
+                    <button
+                      type="button"
+                      className={styles.keep}
+                      aria-label="Keep beside the page"
+                      onClick={() => onKeep(h)}
+                    >
+                      <PanelRight size={16} strokeWidth={1.5} aria-hidden />
+                    </button>
+                  </Tooltip>
                 )}
               </li>
             ))}

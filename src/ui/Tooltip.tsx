@@ -1,14 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { overlays } from '../state/overlayStore';
 import { currentTooltipDelay, noteTooltipClosed } from './tooltipTiming';
 import styles from './Tooltip.module.css';
 
 export interface TooltipProps {
-  label: string;
+  /** Without a label and a shortcut there is nothing to say. */
+  label?: string | null;
   /** Shown beside the label, e.g. "T" or "Ctrl+W". */
   shortcut?: string;
-  align?: 'start' | 'center' | 'end';
-  /** Over the control, at the lower edge of the window. */
+  /** Over the control, away from what lies below it. */
   above?: boolean;
   /** The control's own menu is open: it says more than the tooltip. */
   hidden?: boolean;
@@ -28,18 +29,18 @@ function watchKeys(): void {
 }
 
 /**
- * 500 ms delay, 125 ms fade, adjacent tooltips open instantly (PRD 6.6). It comes from a pointer that
+ * 500 ms delay, 125 ms fade in, adjacent tooltips open instantly (PRD 6.6). It comes from a pointer that
  * rests on the control, or from going there with the keyboard; never with a focus that the app gives
  * back. Whatever the reader does next takes it away: a key, a press, scrolling, something that opens.
  */
-export function Tooltip({ label, shortcut, align = 'center', above, hidden, children }: TooltipProps) {
+export function Tooltip({ label, shortcut, above = false, hidden, children }: TooltipProps) {
   const wrap = useRef<HTMLSpanElement>(null);
   /** 'due': it comes after the delay. */
   const [state, setState] = useState<'off' | 'due' | 'open'>('off');
   const live = state !== 'off';
   const isOpen = useRef(false);
   const show = () => {
-    if (!hidden) setState('due');
+    if (!hidden && (label || shortcut)) setState('due');
   };
   const hide = () => {
     if (isOpen.current) noteTooltipClosed();
@@ -83,10 +84,35 @@ export function Tooltip({ label, shortcut, align = 'center', above, hidden, chil
       onBlur={hide}
     >
       {children}
-      <span role="tooltip" className={styles.tip} data-open={state === 'open'} data-align={align} data-above={above}>
-        {label}
-        {shortcut ? <kbd className={styles.kbd}>{shortcut}</kbd> : null}
-      </span>
+      {state === 'open' &&
+        createPortal(
+          <Tip of={wrap} above={above}>
+            {label}
+            {shortcut ? <kbd className={styles.kbd}>{shortcut}</kbd> : null}
+          </Tip>,
+          document.body,
+        )}
+    </span>
+  );
+}
+
+const GAP_PX = 8;
+
+/** On the page itself: no panel, list or bar the control is in cuts it off. Always whole inside the window. */
+function Tip({ of, above, children }: { of: RefObject<Element | null>; above: boolean; children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const tip = ref.current!;
+    const box = of.current!.firstElementChild!.getBoundingClientRect();
+    const [over, under] = [box.top - GAP_PX - tip.offsetHeight, box.bottom + GAP_PX];
+    const up = above ? over >= 0 : under + tip.offsetHeight > window.innerHeight;
+    const middle = box.left + (box.width - tip.offsetWidth) / 2;
+    tip.style.top = `${up ? over : under}px`;
+    tip.style.left = `${Math.max(GAP_PX, Math.min(middle, window.innerWidth - GAP_PX - tip.offsetWidth))}px`;
+  });
+  return (
+    <span ref={ref} role="tooltip" className={styles.tip}>
+      {children}
     </span>
   );
 }

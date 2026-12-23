@@ -13,6 +13,7 @@ import {
   startThemeEdit,
 } from './themeActions';
 import kit from '../../ui/kit.module.css';
+import { Tooltip } from '../../ui/Tooltip';
 import styles from './appearance.module.css';
 
 export function ThemeNameDialog({
@@ -106,29 +107,31 @@ function ThemeCard({
   const { colors, font } = preset.style;
   return (
     <div className={styles.theme} data-active={active} data-theme-id={preset.id}>
-      <button
-        type="button"
-        className={styles.themeCard}
-        aria-label={preset.name}
-        aria-pressed={active}
-        title={preset.builtIn && preset.name === shortName(preset) ? undefined : preset.name}
-        onClick={() => selectTheme(preset)}
-      >
-        <span
-          className={styles.swatch}
-          style={
-            {
-              '--theme-bg': colors.background,
-              '--theme-text': colors.text,
-              '--theme-accent': colors.accent,
-              fontFamily: `"${font.latin}", ${font.fallback}`,
-            } as CSSProperties
-          }
-        />
-        <span className={styles.themeName}>{shortName(preset)}</span>
-      </button>
+      <Tooltip label={preset.builtIn && preset.name === shortName(preset) ? undefined : preset.name}>
+        <button
+          type="button"
+          className={styles.themeCard}
+          aria-label={preset.name}
+          aria-pressed={active}
+          onClick={() => selectTheme(preset)}
+        >
+          <span
+            className={styles.swatch}
+            style={
+              {
+                '--theme-bg': colors.background,
+                '--theme-text': colors.text,
+                '--theme-accent': colors.accent,
+                fontFamily: `"${font.latin}", ${font.fallback}`,
+              } as CSSProperties
+            }
+          />
+          <span className={styles.themeName}>{shortName(preset)}</span>
+        </button>
+      </Tooltip>
       {preset.builtIn ? null : (
         <Menu
+          tooltip={{ label: `${preset.name} options` }}
           trigger={
             <button
               type="button"

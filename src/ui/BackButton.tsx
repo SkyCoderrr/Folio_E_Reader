@@ -8,7 +8,6 @@ export function BackButton({ onClick = back }: { onClick?: () => void }) {
     <IconButton
       label={useBackLabel()}
       action="dismiss"
-      align="start"
       onClick={(e) => e.detail < 2 && onClick()}
     >
       <ArrowLeftIcon />

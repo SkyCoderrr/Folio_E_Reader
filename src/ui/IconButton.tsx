@@ -4,14 +4,15 @@ import { Tooltip } from './Tooltip';
 import { useShortcut } from './useShortcut';
 import styles from './IconButton.module.css';
 
-interface Props extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label' | 'children'> {
+interface Props extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label' | 'children' | 'title'> {
   /** Accessible name and tooltip text. */
   label: string;
   /** Shortcut shown in the tooltip, e.g. "T". */
   shortcut?: string;
   /** Keymap action: the tooltip shows its current binding (wins over `shortcut`). */
   action?: ActionId;
-  align?: 'start' | 'center' | 'end';
+  /** The tooltip over the button, away from what lies below it. */
+  above?: boolean;
   children: ReactNode;
 }
 
@@ -20,14 +21,14 @@ export function IconButton({
   label,
   shortcut: fixed,
   action,
-  align = 'center',
+  above,
   children,
   ...rest
 }: Props) {
   const live = useShortcut(action);
   const shortcut = live ?? fixed;
   return (
-    <Tooltip label={label} shortcut={shortcut} align={align}>
+    <Tooltip label={label} shortcut={shortcut} above={above}>
       <button
         type="button"
         className={styles.btn}

@@ -14,6 +14,7 @@ import { moveInRows, rowInView } from '../../ui/listKeys';
 import { useLongList } from '../../ui/listPlaces';
 import { quietFocus } from '../../ui/quietFocus';
 import { SearchField } from '../../ui/SearchField';
+import { Tooltip } from '../../ui/Tooltip';
 import { bookPercent } from '../toc/bookPercent';
 import { OpeningMark } from '../library/OpeningMark';
 import { COLOR_NAMES, type NoteFilter } from './noteText';
@@ -107,24 +108,26 @@ const Row = memo(function Row({
         </button>
       )}
       <span className={styles.rowActions}>
-        <button
-          type="button"
-          className={styles.icon}
-          aria-label={row.note ? 'Edit note' : 'Add note'}
-          title={row.note ? 'Edit note' : 'Add note'}
-          onClick={(e) => onEdit(row, e.currentTarget)}
-        >
-          <Pencil size={16} strokeWidth={1.5} aria-hidden />
-        </button>
-        <button
-          type="button"
-          className={styles.icon}
-          aria-label={`Remove ${kind}`}
-          title={`Remove ${kind}`}
-          onClick={() => onRemove(row)}
-        >
-          <Trash2 size={16} strokeWidth={1.5} aria-hidden />
-        </button>
+        <Tooltip label={row.note ? 'Edit note' : 'Add note'}>
+          <button
+            type="button"
+            className={styles.icon}
+            aria-label={row.note ? 'Edit note' : 'Add note'}
+            onClick={(e) => onEdit(row, e.currentTarget)}
+          >
+            <Pencil size={16} strokeWidth={1.5} aria-hidden />
+          </button>
+        </Tooltip>
+        <Tooltip label={`Remove ${kind}`}>
+          <button
+            type="button"
+            className={styles.icon}
+            aria-label={`Remove ${kind}`}
+            onClick={() => onRemove(row)}
+          >
+            <Trash2 size={16} strokeWidth={1.5} aria-hidden />
+          </button>
+        </Tooltip>
       </span>
     </li>
   );
@@ -344,18 +347,18 @@ export function NoteFilterBar({
       <div className={styles.tools}>
         <span className={styles.dots} role="group" aria-label="Show one colour">
           {ANNOTATION_COLORS.map((c) => (
-            <button
-              key={c}
-              type="button"
-              className={styles.dotButton}
-              data-note-color={c}
-              aria-label={COLOR_NAMES[c]}
-              title={color === c ? 'Show all colours' : `Only ${COLOR_NAMES[c].toLowerCase()}`}
-              aria-pressed={color === c}
-              onClick={() => onChange({ ...filter, color: color === c ? null : c })}
-            >
-              <span className={styles.dot} />
-            </button>
+            <Tooltip key={c} label={color === c ? 'Show all colours' : `Only ${COLOR_NAMES[c].toLowerCase()}`}>
+              <button
+                type="button"
+                className={styles.dotButton}
+                data-note-color={c}
+                aria-label={COLOR_NAMES[c]}
+                aria-pressed={color === c}
+                onClick={() => onChange({ ...filter, color: color === c ? null : c })}
+              >
+                <span className={styles.dot} />
+              </button>
+            </Tooltip>
           ))}
         </span>
         <span className={styles.space} />

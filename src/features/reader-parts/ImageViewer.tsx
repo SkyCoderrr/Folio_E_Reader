@@ -324,7 +324,7 @@ function Viewer({
           )}
         </IconButton>
         <span className={styles.divider} aria-hidden />
-        <IconButton label="Close" shortcut="Esc" align="end" onClick={onClose}>
+        <IconButton label="Close" shortcut="Esc" onClick={onClose}>
           <X size={20} strokeWidth={1.5} aria-hidden />
         </IconButton>
       </div>

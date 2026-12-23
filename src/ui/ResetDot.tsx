@@ -9,14 +9,12 @@ import styles from './kit.module.css';
 export function ResetDot({
   label,
   onReset,
-  align = 'end',
 }: {
   label: string;
   onReset: () => void;
-  align?: 'start' | 'end';
 }) {
   return (
-    <Tooltip label="Reset to default" align={align}>
+    <Tooltip label="Reset to default">
       <button
         type="button"
         className={styles.resetDot}

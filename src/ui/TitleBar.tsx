@@ -113,7 +113,6 @@ export function TitleBar({
             label={sidebar.open && sidebar.other ? 'Close sidebar' : 'Contents'}
             action={sidebar.open && sidebar.other ? undefined : 'toc.toggle'}
             shortcut={sidebar.shortcut}
-            align="start"
             aria-pressed={sidebar.open}
             onClick={sidebar.onToggle}
           >

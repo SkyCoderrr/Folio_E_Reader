@@ -587,7 +587,7 @@ export function LibraryView(props: LibraryViewProps) {
             />
           )}
           {ready && (
-            <Tooltip label="Add books" shortcut={shortcut('library.import')} align="end">
+            <Tooltip label="Add books" shortcut={shortcut('library.import')}>
               <Button
                 ref={addRef}
                 variant="primary"

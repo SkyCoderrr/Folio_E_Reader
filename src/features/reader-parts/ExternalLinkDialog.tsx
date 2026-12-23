@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 import { Dialog } from '../../ui/Dialog';
 import { Button } from '../../ui/Button';
+import { Tooltip } from '../../ui/Tooltip';
 import { copyText } from './clipboard';
 import { parseExternalUrl } from './externalUrl';
 import { useLast } from './useLast';
@@ -104,19 +105,20 @@ function LinkDialog({
           {link.destination && <p className={styles.linkHost}>{link.destination}</p>}
           <p className={styles.linkUrl}>{link.url}</p>
         </div>
-        <button
-          type="button"
-          className={styles.linkCopy}
-          aria-label={mail ? 'Copy address' : 'Copy link'}
-          title={mail ? 'Copy address' : 'Copy link'}
-          onClick={() => void copy()}
-        >
-          {copied ? (
-            <Check size={16} strokeWidth={1.5} aria-hidden />
-          ) : (
-            <Copy size={16} strokeWidth={1.5} aria-hidden />
-          )}
-        </button>
+        <Tooltip label={mail ? 'Copy address' : 'Copy link'}>
+          <button
+            type="button"
+            className={styles.linkCopy}
+            aria-label={mail ? 'Copy address' : 'Copy link'}
+            onClick={() => void copy()}
+          >
+            {copied ? (
+              <Check size={16} strokeWidth={1.5} aria-hidden />
+            ) : (
+              <Copy size={16} strokeWidth={1.5} aria-hidden />
+            )}
+          </button>
+        </Tooltip>
       </div>
       <p className={styles.linkStatus} role="status">
         {state === 'failed'

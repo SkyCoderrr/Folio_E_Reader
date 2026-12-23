@@ -2,7 +2,8 @@ import type { ButtonHTMLAttributes, Ref } from 'react';
 import clsx from 'clsx';
 import styles from './kit.module.css';
 
-export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+/** No `title`: a hint is a Tooltip. */
+export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title'> {
   variant?: 'primary' | 'secondary' | 'ghost' | 'danger';
   ref?: Ref<HTMLButtonElement>;
 }

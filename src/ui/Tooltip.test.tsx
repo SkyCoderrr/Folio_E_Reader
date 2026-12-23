@@ -25,7 +25,8 @@ const show = (hidden = false) =>
     ),
   );
 const button = () => document.querySelector('button')!;
-const isOpen = () => document.querySelector<HTMLElement>('[role="tooltip"]')!.dataset.open === 'true';
+const tip = () => document.querySelector<HTMLElement>('[role="tooltip"]');
+const isOpen = () => tip() !== null;
 const wait = () => act(async () => vi.advanceTimersByTime(600));
 const point = () =>
   act(async () => {
@@ -72,4 +73,33 @@ it('stays away while the menu of its control is open', async () => {
   await point();
   await wait();
   expect(isOpen()).toBe(false);
+});
+
+it('says nothing without a label and a shortcut', async () => {
+  await act(async () => root.render(<Tooltip label={null}><button /></Tooltip>));
+  await point();
+  await wait();
+  expect(isOpen()).toBe(false);
+});
+
+it.each([
+  ['under the control', { left: 400, top: 100 }, false, { left: '370px', top: '132px' }],
+  ['whole at the left edge', { left: 4, top: 100 }, false, { left: '8px', top: '132px' }],
+  ['whole at the right edge', { left: 980, top: 100 }, false, { left: '892px', top: '132px' }],
+  ['over a control at the lower edge', { left: 400, top: 740 }, false, { left: '370px', top: '708px' }],
+  ['over the control where that is asked for', { left: 400, top: 100 }, true, { left: '370px', top: '68px' }],
+  ['but never over the top of the window', { left: 400, top: 10 }, true, { left: '370px', top: '42px' }],
+])('it stands on the page itself, %s', async (_, at, above, expected) => {
+  vi.stubGlobal('innerWidth', 1024);
+  vi.stubGlobal('innerHeight', 768);
+  const size = (name: 'offsetWidth' | 'offsetHeight', px: number) => vi.spyOn(HTMLElement.prototype, name, 'get').mockReturnValue(px);
+  const mocked = [size('offsetWidth', 124), size('offsetHeight', 24)];
+  await act(async () => root.render(<Tooltip label="Search" above={above}><button /></Tooltip>));
+  button().getBoundingClientRect = () => new DOMRect(at.left, at.top, 64, 24);
+  await point();
+  await wait();
+  expect(tip()!.parentElement).toBe(document.body); // no panel cuts it off
+  expect(tip()!.style).toMatchObject(expected);
+  mocked.forEach((m) => m.mockRestore());
+  vi.unstubAllGlobals();
 });

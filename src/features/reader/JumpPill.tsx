@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Undo2, X } from 'lucide-react';
+import { Tooltip } from '../../ui/Tooltip';
 import { useShortcut } from '../../ui/useShortcut';
 import { bookPercent } from '../toc/bookPercent';
 import { useFocusReturn } from './useFocusReturn';
@@ -37,25 +38,27 @@ export function JumpPill({ to, chapter, onBack, onDismiss, focusHome, compact = 
   }, [brief, to, onDismiss]);
   return (
     <div ref={ref} className={styles.pill} data-compact={compact || undefined} role="group" aria-label="Return to where you were">
-      <button
-        type="button"
-        className={styles.back}
-        title={[chapter, shortcut && `(${shortcut})`].filter(Boolean).join(' ') || undefined}
-        aria-keyshortcuts={shortcut}
-        onClick={onBack}
-      >
-        <Undo2 size={16} strokeWidth={1.5} aria-hidden />
-        Back to {bookPercent(to)}
-      </button>
-      <button
-        type="button"
-        className={styles.dismiss}
-        aria-label="Stay here"
-        title="Stay here"
-        onClick={onDismiss}
-      >
-        <X size={14} strokeWidth={1.5} aria-hidden />
-      </button>
+      <Tooltip label={chapter} shortcut={shortcut}>
+        <button
+          type="button"
+          className={styles.back}
+          aria-keyshortcuts={shortcut}
+          onClick={onBack}
+        >
+          <Undo2 size={16} strokeWidth={1.5} aria-hidden />
+          Back to {bookPercent(to)}
+        </button>
+      </Tooltip>
+      <Tooltip label="Stay here">
+        <button
+          type="button"
+          className={styles.dismiss}
+          aria-label="Stay here"
+          onClick={onDismiss}
+        >
+          <X size={14} strokeWidth={1.5} aria-hidden />
+        </button>
+      </Tooltip>
     </div>
   );
 }

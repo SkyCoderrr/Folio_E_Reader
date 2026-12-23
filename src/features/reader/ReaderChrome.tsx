@@ -259,7 +259,7 @@ export const ReaderChrome = memo(function ReaderChrome({
         {layout ? (
           <Popover
             label="Layout"
-            tooltip={{ label: 'Layout', align: 'end' }}
+            tooltip={{ label: 'Layout' }}
             open={layoutOpen}
             onOpenChange={setLayoutOpen}
             over={APPEARANCE}
@@ -324,7 +324,7 @@ export const ReaderChrome = memo(function ReaderChrome({
         ) : null}
         {commands ? (
           <Menu
-            tooltip={{ label: 'More', align: 'end' }}
+            tooltip={{ label: 'More' }}
             onOpenChange={setCommandsOpen}
             items={commands}
             trigger={

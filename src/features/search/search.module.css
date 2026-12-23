@@ -197,7 +197,7 @@
   opacity: 0;
 }
 /* It has its own room at the end of every row: the excerpt never runs under it. */
-.row:has(> .keep) .hit {
+.row:has(.keep) .hit {
   padding-inline-end: calc(var(--icon-button-dense) + 2 * var(--space-1));
 }
 .row:focus-within .keep {
