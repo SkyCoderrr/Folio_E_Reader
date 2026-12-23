@@ -58,7 +58,7 @@ export function ImageViewer({
 }: ImageViewerProps) {
   const open = current !== null;
   const image = useLast(current);
-  useOverlay(useId(), 'modal', open);
+  useOverlay(useId(), 'modal', open, onClose); // what is opened from the title bar takes its place
   return (
     <Dialog.Root
       open={open}

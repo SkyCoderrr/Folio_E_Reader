@@ -98,6 +98,16 @@ describe('a window that gets narrow', () => {
     resize(1400);
     expect(shown()).toBe('contents');
   });
+  it('brings it back under what the reader has open by then', () => {
+    panels.show('contents', false);
+    resize(900);
+    const close = vi.fn();
+    overlays.open({ id: 'picture', kind: 'modal', close });
+    resize(1400);
+    expect(shown()).toBe('contents');
+    expect(close).not.toHaveBeenCalled();
+    expect(overlays.top()?.id).toBe('picture');
+  });
   it('leaves it closed when the reader closed it', () => {
     panels.show('contents', false);
     panels.close(false);

@@ -117,6 +117,13 @@ it('a book that moves takes along what was opened at a place, not what a setting
   }
 });
 
+it('what is there again by itself closes nothing and comes under what is open', () => {
+  open('appearance', 'menu');
+  overlays.restore({ id: 'back again', kind: 'panel', kept: () => true });
+  expect(closed).toEqual([]);
+  expect(left()).toEqual(['back again', 'appearance', 'menu']);
+});
+
 it('makeWay closes menus, popovers and the bar, and leaves the panels', () => {
   open('docked', 'appearance', 'layout');
   overlays.makeWay();

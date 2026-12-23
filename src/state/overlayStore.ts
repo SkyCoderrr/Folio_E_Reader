@@ -5,8 +5,8 @@ import type { SurfacePress } from '../engine/input/pressArbiter';
  * What is open on top of the current screen (#13). Each thing that opens registers here once, with
  * its nature and its close(), and this store alone decides what a press on the text, Escape, another
  * thing that opens, or a book that moves closes. No DOM queries, no observers.
- *  - 'modal': a menu or a dialog. It has the keyboard to itself. A menu passes a close() and is
- *    temporary; a dialog passes none, only its own answer (or Escape) closes it.
+ *  - 'modal': a menu, a picture or a dialog. It has the keyboard to itself. The first two pass a
+ *    close() and are temporary; a dialog passes none, only its own answer (or Escape) closes it.
  *  - 'popover': Go to, Layout, a footnote, a font list. Temporary. Reading keys are off, the
  *    shortcuts of the reader's other parts are not.
  *  - 'bar': the small bar at a passage. Temporary, and it takes no keys at all.
@@ -64,6 +64,10 @@ export const overlays = {
   open(overlay: Overlay): void {
     stack = stack.filter((o) => o.id !== overlay.id);
     closeAll((o) => makesWay(o, overlay), 'opener', overlay);
+  },
+  /** It is there again without being asked for: under what the reader has opened, which stays. */
+  restore(overlay: Overlay): void {
+    publish([overlay, ...stack.filter((o) => o.id !== overlay.id)]);
   },
   /** It has closed. */
   close(id: string): void {
