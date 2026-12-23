@@ -2693,6 +2693,23 @@ it('a bookmark keeps whole words to know its place by, and the place itself as i
   );
 });
 
+it('Earlier mentions end when the search is closed: Ctrl+F then searches the whole book', async () => {
+  bookWithText();
+  await open();
+  const doc = await loadSection(bodies[1]!);
+  const text = doc.querySelector('p')!.firstChild!;
+  doc.getSelection()!.setBaseAndExtent(text, 4, text, 7);
+  await act(async () => doc.querySelector('p')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 })));
+  await act(async () => popup('[role=menuitem]', 'Earlier mentions').click());
+  const status = () => sidebar().querySelector('[role=status]')!.textContent;
+  await vi.waitFor(() => expect(status()).toMatch(/before/));
+  doc.getSelection()!.removeAllRanges();
+  await inField('Escape');
+  await key('KeyF', { ctrlKey: true });
+  expect(field()!.value).toBe('fox');
+  await vi.waitFor(() => expect(status()).toBe('3 matches'));
+});
+
 it('Enter goes on from the page the reader has moved to, not from the match they left', async () => {
   bookWithText();
   await open();
