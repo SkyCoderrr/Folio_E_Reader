@@ -3,7 +3,6 @@ import { toast } from 'sonner';
 import type { TxtBookPrefs, TxtPrefsPatch } from '@contract/types';
 import { invoke } from '../../ipc/commands';
 import { useSettings } from '../../state/settingsStore';
-import { returnFocus } from '../../ui/returnFocus';
 import { chapterPreviewDebouncer, prepareTxtPreferences, message } from './txtSettings';
 import { EncodingDialog } from './EncodingDialog';
 import { ChapterDetectionDialog, type ChapterPreview } from './ChapterDetectionDialog';
@@ -29,10 +28,7 @@ export function TxtSettingsDialogs({
   const { bookId, mode } = target;
   useEffect(() => {
     closed.current = false;
-    return () => {
-      closed.current = true;
-      returnFocus();
-    };
+    return () => void (closed.current = true);
   }, []);
   useEffect(() => {
     let disposed = false;

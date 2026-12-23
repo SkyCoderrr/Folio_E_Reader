@@ -23,16 +23,22 @@ export function rowFor(
   }
 }
 
+/** The rows of a list, whatever they are made of: each marks what takes its focus with `data-row`. */
+export const rowsIn = (list: HTMLElement | null | undefined): HTMLElement[] => [
+  ...(list?.querySelectorAll<HTMLElement>('[data-row]') ?? []),
+];
+
 /**
  * The same for rows that are buttons, each in an <li> with what else belongs to it. True when the
  * key was one for the list; it is used up then, also at both ends, so that the book stays.
  */
 export function moveInRows(
   e: React.KeyboardEvent,
-  rows: readonly HTMLElement[],
+  list: HTMLElement | null,
   { onLeaveUp, onEnd }: { onLeaveUp?: () => void; onEnd?: () => void } = {},
 ): boolean {
   const item = (e.target as Element).closest('li');
+  const rows = rowsIn(list);
   const to = rowFor(
     e,
     rows.findIndex((row) => item?.contains(row)),
@@ -47,23 +53,27 @@ export function moveInRows(
 }
 
 /**
- * The row that takes the focus when a key leads into a list: the marked one if it can be seen, else
- * the first that can, so that the list stays where it was left.
+ * A key leads into a list: the marked row takes the focus if it can be seen, else the first that can,
+ * so that the list stays where it was left. False when it has no rows.
  */
-export function rowInView(rows: readonly HTMLElement[]): HTMLElement | undefined {
+export function enterList(list: HTMLElement | null | undefined): boolean {
+  const rows = rowsIn(list);
   let box = rows[0]?.parentElement;
   while (box && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement;
   let seen = rows;
   if (box) {
-    // Clear of what lies over the list's edges, or the browser would scroll to the row after all.
+    // Clear of what lies over the list's edges, or the browser would scroll to the row after all. At
+    // its top there is nowhere to scroll to.
     const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(box);
     const view = box.getBoundingClientRect();
-    const from = view.top + (parseFloat(scrollPaddingTop) || 0);
+    const from = view.top + (box.scrollTop > 0 ? parseFloat(scrollPaddingTop) || 0 : 0);
     const to = view.bottom - (parseFloat(scrollPaddingBottom) || 0);
     seen = rows.filter((row) => {
       const { top, bottom } = row.getBoundingClientRect();
       return top >= from && bottom <= to;
     });
   }
-  return seen.find((row) => row.matches('[aria-current="true"]')) ?? seen[0] ?? rows[0];
+  const row = seen.find((r) => r.matches('[aria-current="true"]')) ?? seen[0] ?? rows[0];
+  row?.focus();
+  return !!row;
 }

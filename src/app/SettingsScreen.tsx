@@ -19,22 +19,6 @@ import { Button, Dialog } from '../ui/kit';
 import { undoToast } from '../ui/undoToast';
 import styles from './SettingsScreen.module.css';
 
-/**
- * Remembers what had focus when Settings opened (called while the first render runs: once it is on
- * screen the view behind is inert and has lost focus). The result gives focus back, or gives it to
- * the book's text when that control is gone, as a menu item is.
- */
-function rememberFocus(): () => void {
-  const from = document.activeElement as HTMLElement | null;
-  return () => {
-    if (from !== document.body) from?.focus({ preventScroll: true });
-    if (document.activeElement === document.body)
-      document
-        .querySelector<HTMLElement>('[data-reading-surface]')
-        ?.focus({ preventScroll: true });
-  };
-}
-
 /** The usual words for this code are about the folder in use, which is fine. */
 const folderProblem = (e: unknown) =>
   isAppError(e) && e.code === 'LIBRARY_FOLDER_INVALID'
@@ -50,15 +34,10 @@ export function SettingsScreen({
   onBossStatus(status: BossKeyStatus): void;
   info: AppInfo | null;
 }) {
-  const screen = useRef<HTMLDivElement>(null);
-  const [restoreFocus] = useState(rememberFocus);
   /** The last failure this screen has shown: it needs no toast on the way out. */
   const shown = useRef<unknown>(null);
   useEffect(() => {
-    // Focus the pane heading, not Back: no focus ring or tooltip on open.
-    screen.current?.querySelector<HTMLElement>('[data-settings-autofocus]')?.focus();
     return () => {
-      restoreFocus();
       // The last edit may still be on its way: report a failure where the user is now.
       void flushSettings()
         .then(() => useSettings.getState().error)
@@ -67,7 +46,7 @@ export function SettingsScreen({
           if (e && e !== shown.current) notifySettingsError(e);
         });
     };
-  }, [restoreFocus]);
+  }, []);
   const { settings, patch, error, rejected } = useSettings();
   const keymap = effectiveKeymap(settings.keybindings);
   useEffect(() => {
@@ -133,7 +112,7 @@ export function SettingsScreen({
         ? 'Your book is'
         : 'Books already in the library are';
   return (
-    <div ref={screen} style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
       <div style={{ flex: 1, minHeight: 0 }}>
         <SettingsPage
           refusedRegex={refusedRegex}

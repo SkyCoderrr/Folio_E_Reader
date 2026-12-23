@@ -3,40 +3,10 @@ import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { BUILTIN_PRESETS } from '../../engine/style/readingStyle';
-import { useFocusHome } from '../../ui/focusHome';
 import { ReaderChrome } from './ReaderChrome';
 import { themeTokens } from '../../ui/themeTokens';
 
 vi.mock('../../ui/TitleBar', () => ({ TitleBar: ({ actions }: { actions: ReactNode }) => <div>{actions}</div> }));
-vi.mock('../../ui/Popover', () => ({
-  Popover: ({
-    children,
-    onOpenChange,
-    trigger,
-  }: {
-    children: ReactNode;
-    onOpenChange?: (o: boolean) => void;
-    trigger: ReactNode;
-  }) => {
-    const focusHome = useFocusHome();
-    return (
-    <div>
-      <button type="button" data-testid="open" onClick={() => onOpenChange?.(true)} />
-      <button
-        type="button"
-        data-testid="close"
-        onClick={() => {
-          onOpenChange?.(false);
-          focusHome?.()?.focus(); // Base UI finalFocus on a pointer close (ui/closeFocus)
-        }}
-      />
-      {trigger}
-      {children}
-    </div>
-    );
-  },
-}));
-
 const themed = (id: string) => {
   const { background, text, accent } = BUILTIN_PRESETS.find((p) => p.id === `builtin.${id}`)!.style.colors;
   return { theme: { background, text, accent }, tokens: Object.entries(themeTokens(background, text, accent)!) };
@@ -77,38 +47,4 @@ it('a switch stops transitions while the colours change, so nothing fades over f
   expect(html.hasAttribute('data-theme-switching')).toBe(false);
   set.mockRestore();
   await act(async () => root.unmount());
-});
-
-it('closing the Layout menu hands focus to the text (focusHome) and the chrome hides again', async () => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
-  vi.useFakeTimers();
-  const container = document.createElement('div');
-  document.body.append(container);
-  const root = createRoot(container);
-  const text = document.createElement('div');
-  text.tabIndex = -1;
-  document.body.append(text);
-  await act(async () =>
-    root.render(
-      <ReaderChrome
-        autoHideDelayMs={100}
-        layout={{ pagesPerView: 1, onPagesPerViewChange: () => undefined }}
-        focusHome={() => text}
-      >
-        <div>Book</div>
-      </ReaderChrome>,
-    ),
-  );
-  const chrome = () => container.querySelector('[data-visible]') as HTMLElement;
-  const trigger = container.querySelector('button[aria-label="Layout"]') as HTMLButtonElement;
-  await act(async () => (container.querySelector('[data-testid="open"]') as HTMLElement).click());
-  await act(async () => trigger.focus());
-  expect(chrome().dataset.visible).toBe('true');
-  await act(async () => (container.querySelector('[data-testid="close"]') as HTMLElement).click());
-  expect(document.activeElement).toBe(text);
-  await act(async () => void vi.advanceTimersByTime(300));
-  expect(chrome().dataset.visible).toBe('false');
-  vi.useRealTimers();
-  root.unmount();
-  text.remove();
 });

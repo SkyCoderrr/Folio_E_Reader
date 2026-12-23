@@ -1,3 +1,4 @@
+import { focusHome } from '../../ui/focusHome';
 import { GoToPosition, type GoToPositionProps } from './GoToPosition';
 import { ReaderScrubber } from './ReaderScrubber';
 import type { TimeLeft } from './session/timeLeft';
@@ -12,8 +13,7 @@ interface Props {
   timeLeft: TimeLeft;
   chapterAt: (progress: number) => string | null;
   onSeek: (progress: number) => void;
-  goto: Pick<GoToPositionProps, 'open' | 'onOpenChange' | 'places' | 'focusHome'>;
-  focusHome: () => HTMLElement | null;
+  goto: Pick<GoToPositionProps, 'open' | 'onOpenChange' | 'places' | 'onLeave'>;
   /** Opens the end-of-book panel; offered in the footer once the end is reached. */
   onEnd: () => void;
 }
@@ -27,7 +27,6 @@ export function ReaderFooter({
   chapterAt,
   onSeek,
   goto,
-  focusHome,
   onEnd,
 }: Props) {
   return (
@@ -37,7 +36,7 @@ export function ReaderFooter({
         ticks={ticks}
         chapterAt={chapterAt}
         onSeek={onSeek}
-        onLeave={() => focusHome()?.focus({ preventScroll: true })}
+        onLeave={focusHome}
       />
       <div className={styles.row}>
         <span className={styles.chapter} data-slot="chapter" title={chapter ?? undefined}>

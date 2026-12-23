@@ -12,12 +12,10 @@ export function NotesLayer({
   session,
   host,
   openMenu,
-  focusHome,
 }: {
   session: ReaderSession;
   host: RefObject<HTMLElement | null>;
   openMenu: ReaderParts['openMenu'];
-  focusHome: () => HTMLElement | null;
 }) {
   const { notes } = session;
   const { strip, rows, layout } = useSyncExternalStore(notes.subscribe, notes.getState);
@@ -38,7 +36,6 @@ export function NotesLayer({
           strip={strip}
           row={row}
           surface={host}
-          focusHome={focusHome}
           onPick={(color) => void notes.highlight(color)}
           onNote={() => void notes.write()}
           onCopy={() => void copy()}
@@ -54,7 +51,6 @@ export function NotesLayer({
       )}
       <NoteCard
         bookId={session.book.id}
-        focusHome={focusHome}
         lines={notes.draftLines}
         layout={layout}
       />

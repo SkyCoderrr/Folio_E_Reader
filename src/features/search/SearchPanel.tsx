@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, type KeyboardEvent } from 'react';
 import { ArrowDown, ArrowUp, PanelRight, Search, X } from 'lucide-react';
 import type { SearchHit } from '../../engine/search';
 import { Button } from '../../ui/Button';
-import { moveInRows } from '../../ui/listKeys';
+import { enterList, moveInRows, rowsIn } from '../../ui/listKeys';
 import { useLongList } from '../../ui/listPlaces';
 import { Segmented } from '../../ui/Segmented';
 import { bookPercent } from '../toc/bookPercent';
@@ -89,7 +89,7 @@ export function SearchPanel({
   useEffect(() => {
     if (!asked.current) return;
     asked.current = false;
-    list.current?.querySelector<HTMLElement>('[data-hit]')?.focus();
+    rowsIn(list.current)[0]?.focus();
   }, [list, listedFrom]);
 
   useEffect(() => {
@@ -101,18 +101,14 @@ export function SearchPanel({
   const onFieldKey = (e: KeyboardEvent) => {
     if (e.nativeEvent.isComposing) return; // Enter and arrows belong to the input method
     if (e.key === 'Enter') onStep(e.shiftKey ? -1 : 1);
-    else if (e.key === 'ArrowDown') {
-      const first = list.current?.querySelector<HTMLElement>('[data-hit]');
-      (row(list.current, activeId) ?? first)?.focus();
-    } else if (e.key === 'Escape' && onClose) onClose();
+    else if (e.key === 'ArrowDown') enterList(list.current);
+    else if (e.key === 'Escape' && onClose) onClose();
     else return;
     e.preventDefault();
     e.stopPropagation();
   };
-  const onListKey = (e: KeyboardEvent) => {
-    const rows = [...(list.current?.querySelectorAll<HTMLElement>('[data-hit]') ?? [])];
-    moveInRows(e, rows, { onLeaveUp: () => field.current?.focus(), onEnd: more });
-  };
+  const onListKey = (e: KeyboardEvent) =>
+    void moveInRows(e, list.current, { onLeaveUp: () => field.current?.focus(), onEnd: more });
 
   const canStep = state.count > 0 && (status === 'searching' || status === 'done');
   const empty = status === 'done' && !state.count ? emptyText(state) : null;
@@ -286,7 +282,7 @@ export function SearchPanel({
 }
 
 const row = (list: HTMLElement | null, id: string | null) =>
-  list?.querySelector<HTMLElement>(`[data-hit="${id}"]`);
+  list?.querySelector<HTMLElement>(`[data-row="${id}"]`);
 
 interface GroupProps {
   group: SearchGroup;
@@ -329,7 +325,7 @@ const Group = memo(
               <li key={h.id} className={styles.row}>
                 <button
                   type="button"
-                  data-hit={h.id}
+                  data-row={h.id}
                   className={styles.hit}
                   aria-current={h.id === activeId ? 'true' : undefined}
                   onClick={() => onOpen(h)}

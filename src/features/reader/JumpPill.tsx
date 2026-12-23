@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { Undo2, X } from 'lucide-react';
 import { useShortcut } from '../../ui/useShortcut';
 import { bookPercent } from '../toc/bookPercent';
-import { useFocusReturn } from './useFocusReturn';
+import { useFocusReturn } from '../../ui/focusHome';
 import styles from './JumpPill.module.css';
 
 interface Props {
@@ -12,7 +12,6 @@ interface Props {
   chapter?: string | null;
   onBack: () => void;
   onDismiss: () => void;
-  focusHome: () => HTMLElement | null;
   /** Small enough for the bottom margin of a page (paged flow). */
   compact?: boolean;
   /** There is no margin to stand in: it goes by itself, unless the pointer or the focus is on it. */
@@ -23,10 +22,10 @@ interface Props {
 const BRIEF_MS = 6000;
 
 /** After a jump: the way back to the page the reader left. It goes once they have read on. */
-export function JumpPill({ to, chapter, onBack, onDismiss, focusHome, compact = false, brief = false }: Props) {
+export function JumpPill({ to, chapter, onBack, onDismiss, compact = false, brief = false }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const shortcut = useShortcut('history.back');
-  useFocusReturn(ref, focusHome);
+  useFocusReturn(ref);
   useEffect(() => {
     if (!brief) return;
     const timer = setInterval(() => {

@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { overlays } from '../../../state/overlayStore';
 import { useSettings } from '../../../state/settingsStore';
+import { addScreen } from '../../../ui/focusHome';
 import type { ReferenceShelf } from '../../passages/reference';
 import { CLOSED, ReaderPanels, type PanelsState } from './panels';
 import type { ReaderSearch } from './readerSearch';
@@ -10,6 +11,7 @@ let state: PanelsState;
 let panels: ReaderPanels;
 let text: HTMLElement;
 let field: HTMLElement;
+let leaveScreen: () => void;
 const search = { show: vi.fn(), keepCurrent: vi.fn(), closed: vi.fn(), searchBook: vi.fn(), searchEarlier: vi.fn() };
 const before = useSettings.getState().settings;
 const remembered = () => useSettings.getState().settings.ui.tocOpen;
@@ -33,6 +35,7 @@ beforeEach(() => {
   document.body.innerHTML = '<div id="text" tabindex="-1"></div><div data-reader-sidebar><input></div>';
   text = document.getElementById('text')!;
   field = document.querySelector('input')!;
+  leaveScreen = addScreen({ home: () => text, reading: true });
   state = CLOSED;
   panels = new ReaderPanels(text, {
     state: () => state,
@@ -45,6 +48,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   panels.dispose();
+  leaveScreen();
   useSettings.setState({ settings: before });
 });
 

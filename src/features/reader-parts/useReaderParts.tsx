@@ -32,7 +32,6 @@ export interface ReaderPartsOptions
   onAppearance: () => void;
   /** Copying failed; e.g. a toast. */
   onCopyFailed?: () => void;
-  focusHome?: () => HTMLElement | null;
 }
 
 type Open =
@@ -180,7 +179,7 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
       )
     : [];
 
-  const { theme, focusHome } = options;
+  const { theme } = options;
   const follow = (href: string, note: Footnote) => {
     if (open?.kind !== 'note') return;
     const url = outsideUrl(href);
@@ -215,14 +214,9 @@ export function useReaderParts(options: ReaderPartsOptions): ReaderParts {
             })
           }
           onLink={follow}
-          focusHome={focusHome}
         />
-        <ReaderContextMenu at={context} items={items} onClose={close} focusHome={focusHome} />
-        <ImageViewer
-          image={open?.kind === 'image' ? open.image : null}
-          onClose={close}
-          focusHome={focusHome}
-        />
+        <ReaderContextMenu at={context} items={items} onClose={close} />
+        <ImageViewer image={open?.kind === 'image' ? open.image : null} onClose={close} />
         <ExternalLinkDialog
           url={open?.kind === 'link' ? open.url : null}
           onOpen={options.onOpenUrl}

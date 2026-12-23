@@ -48,8 +48,8 @@ const show = (bookId: string | null = null) => {
   return act(async () => root.render(createElement(Shown)));
 };
 const quotes = () =>
-  [...document.querySelectorAll<HTMLElement>('[data-note-row]')].map((r) => r.dataset.noteRow);
-const row = (id: string) => document.querySelector<HTMLElement>(`[data-note-row="${id}"]`)!;
+  [...document.querySelectorAll<HTMLElement>('[data-row]')].map((r) => r.dataset.row);
+const row = (id: string) => document.querySelector<HTMLElement>(`[data-row="${id}"]`)!;
 const named = (name: string) =>
   [...document.querySelectorAll('button')].find(
     (b) => b.textContent === name || b.getAttribute('aria-label') === name,
@@ -224,7 +224,7 @@ it('has a way on when the list cannot be read, and words for an empty one', asyn
   ipc.annotationsList.mockResolvedValueOnce({ annotations: [], books: [] });
   await act(async () => named('Try again').click());
   expect(document.body.textContent).toContain('No highlights yet');
-  expect(document.activeElement).toBe(document.querySelector('[data-notes-page]'));
+  await vi.waitFor(() => expect(document.activeElement).toBe(document.querySelector('main')));
   await key(document.activeElement!, 'Escape');
   expect(here()).toBe('library');
 });
@@ -243,4 +243,23 @@ it('draws only the first rows of a long list, and more when it is scrolled', asy
         .parentElement!.dispatchEvent(new Event('scroll', { bubbles: true })),
   );
   expect(quotes().length).toBeGreaterThan(first);
+});
+it('a list that is scrolled down keeps its place when a key leads into it; a new filter starts at its top', async () => {
+  await show();
+  const list = document.querySelector('section')!.parentElement!;
+  list.style.overflowY = 'auto';
+  // Rows of 100 px in a window of 150.
+  const rect = (top: number, height: number) => ({ top, bottom: top + height, height }) as DOMRect;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const at = quotes().indexOf(this.dataset.row);
+    return at < 0 ? rect(0, 150) : rect(at * 100 - list.scrollTop, 100);
+  });
+  list.scrollTop = 100;
+  const field = document.querySelector<HTMLInputElement>('input')!;
+  field.focus();
+  await key(field, 'ArrowDown');
+  expect(document.activeElement).toBe(row(quotes()[1]!));
+  await type(field, 'a');
+  expect(quotes().length).toBeGreaterThan(1);
+  expect(list.scrollTop).toBe(0);
 });

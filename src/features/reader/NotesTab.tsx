@@ -2,6 +2,7 @@ import { useMemo, useRef, useSyncExternalStore } from 'react';
 import { Ellipsis } from 'lucide-react';
 import type { Annotation } from '@contract/types';
 import { Button } from '../../ui/Button';
+import { enterList } from '../../ui/listKeys';
 import { Menu } from '../../ui/Menu';
 import { useShortcut } from '../../ui/useShortcut';
 import { copyNotes, exportNotes } from '../notes/exportNotes';
@@ -79,60 +80,53 @@ export function NotesTab({ session }: { session: ReaderSession }) {
       </div>
     );
   if (status === 'loading') return null;
-  if (!rows.length)
-    return (
-      <div className={styles.empty}>
-        <p className={styles.emptyTitle}>No highlights yet</p>
-        <p>
-          Select text in the book and choose a colour
-          {highlightKey ? `, or press ${highlightKey}` : ''}. Notes are kept with highlights.
-        </p>
-      </div>
-    );
   const narrowed = isFiltered(filter);
   const book = { book: session.credits(), rows: found };
   const these = narrowed ? ` these ${found.length.toLocaleString()}` : '';
   return (
     <section ref={panel} className={styles.panel} aria-label="Highlights and notes">
-      <NoteFilterBar
-        filter={filter}
-        onChange={setFilter}
-        field={field}
-        onDown={() => panel.current?.querySelector<HTMLElement>('[data-note-row]')?.focus()}
-        onEscape={() => session.panels.close(true)}
-      >
-        <span className={styles.count} role="status">
-          {narrowed
-            ? `${found.length.toLocaleString()} of ${rows.length.toLocaleString()}`
-            : countNotes(rows.length, 0)}
-        </span>
-        {found.length > 0 && (
-          <Menu
-            trigger={
-              <button
-                type="button"
-                className={styles.icon}
-                aria-label="Export and copy"
-                title="Export and copy"
-              >
-                <Ellipsis size={16} strokeWidth={1.5} aria-hidden />
-              </button>
-            }
-            items={[
-              { label: `Export${these} as Markdown…`, onSelect: () => void exportNotes([book]) },
-              {
-                label: narrowed ? `Copy${these}` : 'Copy all',
-                onSelect: () => void copyNotes([book]),
-              },
-            ]}
-          />
-        )}
-      </NoteFilterBar>
+      {rows.length > 0 && (
+        <NoteFilterBar
+          filter={filter}
+          onChange={setFilter}
+          field={field}
+          onDown={() => enterList(panel.current)}
+          onEscape={() => session.panels.close(true)}
+        >
+          <span className={styles.count} role="status">
+            {narrowed
+              ? `${found.length.toLocaleString()} of ${rows.length.toLocaleString()}`
+              : countNotes(rows.length, 0)}
+          </span>
+          {found.length > 0 && (
+            <Menu
+              trigger={
+                <button
+                  type="button"
+                  className={styles.icon}
+                  aria-label="Export and copy"
+                  title="Export and copy"
+                >
+                  <Ellipsis size={16} strokeWidth={1.5} aria-hidden />
+                </button>
+              }
+              items={[
+                { label: `Export${these} as Markdown…`, onSelect: () => void exportNotes([book]) },
+                {
+                  label: narrowed ? `Copy${these}` : 'Copy all',
+                  onSelect: () => void copyNotes([book]),
+                },
+              ]}
+            />
+          )}
+        </NoteFilterBar>
+      )}
       <NoteList
         className={styles.list}
         groups={groups}
+        of={JSON.stringify(filter)}
         current={opened}
-        onLeaveUp={() => field.current?.focus()}
+        onLeaveUp={() => (field.current ?? document.getElementById('toc-tab-notes'))?.focus()}
         onOpen={(row) => session.openNote(row.id)}
         onEdit={(row, from) => {
           const box = from.closest('li')!.getBoundingClientRect();
@@ -140,7 +134,16 @@ export function NotesTab({ session }: { session: ReaderSession }) {
         }}
         onRemove={(row) => void session.notes.remove(row.id)}
       >
-        {!found.length && (
+        {!rows.length && (
+          <div className={styles.empty}>
+            <p className={styles.emptyTitle}>No highlights yet</p>
+            <p>
+              Select text in the book and choose a colour
+              {highlightKey ? `, or press ${highlightKey}` : ''}. Notes are kept with highlights.
+            </p>
+          </div>
+        )}
+        {rows.length > 0 && !found.length && (
           <div className={styles.empty}>
             <p className={styles.emptyTitle}>Nothing found</p>
             <p>No highlight or note matches.</p>

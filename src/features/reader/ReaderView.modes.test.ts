@@ -724,7 +724,7 @@ it('keeps chrome callbacks, command entries and footer stable on unchanged readi
   const before = chrome.mock.calls.at(-1)![0];
   await act(async () => emit('relocate', { locator: { ...mocks.current }, reason: 'scroll' }));
   const after = chrome.mock.calls.at(-1)![0];
-  for (const prop of ['focusHome', 'onPressUsed', 'footer', 'commands'] as const)
+  for (const prop of ['onPressUsed', 'footer', 'commands'] as const)
     expect(after[prop]).toBe(before[prop]);
 });
 

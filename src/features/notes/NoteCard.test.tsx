@@ -21,7 +21,7 @@ it('goes where its passage is after the text was laid out anew, with what was ty
   let at = line(100);
   const show = (layout: number) =>
     act(async () =>
-      root.render(createElement(NoteCard, { focusHome: () => null, lines: () => [at], layout })),
+      root.render(createElement(NoteCard, { lines: () => [at], layout })),
     );
   await noteEditor.open({ row: noteRow('1') }, [at]);
   await show(1);
@@ -40,13 +40,13 @@ it('goes where its passage is after the text was laid out anew, with what was ty
 it('is not shown with another book', async () => {
   await noteEditor.open({ row: noteRow('1') });
   await act(async () =>
-    root.render(createElement(NoteCard, { bookId: 'other', focusHome: () => null })),
+    root.render(createElement(NoteCard, { bookId: 'other' })),
   );
   expect(document.querySelector('aside')).toBeNull();
 });
 it('keeps the cursor in the note when the card is pressed beside it', async () => {
   await noteEditor.open({ row: noteRow('1') });
-  await act(async () => root.render(createElement(NoteCard, { focusHome: () => null })));
+  await act(async () => root.render(createElement(NoteCard)));
   const press = (el: Element) => {
     const e = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
     el.dispatchEvent(e);

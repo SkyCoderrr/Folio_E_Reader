@@ -5,6 +5,7 @@ import { invoke } from '../ipc/commands';
 import { listen } from '../ipc/events';
 import { createCaptionLink } from './captionLink';
 import { measureCaptionRects } from './captionRects';
+import { useFocusReturn } from './focusHome';
 import { CloseGlyph, MaximizeGlyph, MinimizeGlyph, RestoreGlyph } from './icons';
 import styles from './CaptionButtons.module.css';
 import './tokens.css';
@@ -35,6 +36,7 @@ export function CaptionButtons({ windowState, active = true, onClose }: Props) {
   const min = useRef<HTMLButtonElement>(null);
   const max = useRef<HTMLButtonElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  useFocusReturn(box); // full screen takes them away
   const [paint, setPaint] = useState<{
     hovered: CaptionButton | null;
     pressed: CaptionButton | null;

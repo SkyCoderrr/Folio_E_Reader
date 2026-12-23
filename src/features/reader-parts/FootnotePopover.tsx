@@ -3,7 +3,6 @@ import { Popover } from '@base-ui/react/popover';
 import { X } from 'lucide-react';
 import { useOverlay } from '../../state/overlayStore';
 import { Button } from '../../ui/Button';
-import { focusHomeOnClose } from '../../ui/closeFocus';
 import type { Footnote } from './footnotes';
 import { NoteContent } from './NoteContent';
 import { noteFontSize } from './noteType';
@@ -35,8 +34,6 @@ export interface FootnotePopoverProps {
   onKeep?: (note: Footnote) => void;
   /** A link inside the note; `href` is raw, relative to section `note.sectionIndex`. */
   onLink?: (href: string, note: Footnote) => void;
-  /** Where focus goes on close: the reading surface. */
-  focusHome?: () => HTMLElement | null;
 }
 
 const PAGE_KEYS = new Set(['PageDown', 'PageUp', 'ArrowLeft', 'ArrowRight']);
@@ -54,13 +51,12 @@ export function FootnotePopover({
   onGoToNote,
   onKeep,
   onLink,
-  focusHome,
 }: FootnotePopoverProps) {
   const open = current !== null && anchor !== null;
   const note = useLast(current);
   const box = useLast(anchor);
-  useOverlay(useId(), 'popover', open, onClose);
   const popup = useRef<HTMLDivElement>(null);
+  useOverlay(useId(), 'popover', open, onClose, { holds: (el) => !!popup.current?.contains(el) });
   const body = useRef<HTMLDivElement>(null);
   const title = useId();
 
@@ -117,7 +113,7 @@ export function FootnotePopover({
             }
             aria-labelledby={title}
             initialFocus={popup}
-            finalFocus={() => focusHomeOnClose(popup.current, focusHome)}
+            finalFocus={false}
             onKeyDown={onKey}
           >
             {note && (

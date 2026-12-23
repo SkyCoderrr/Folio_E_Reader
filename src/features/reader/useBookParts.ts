@@ -12,7 +12,6 @@ import type { ReaderSession } from './session/ReaderSession';
 export function useBookParts(
   session: ReaderSession | null,
   bookmarked: boolean,
-  focusHome: () => HTMLElement | null,
 ): ReaderParts {
   const style = useSettings((s) => s.effectiveStyle);
   const sc = useShortcuts();
@@ -48,6 +47,5 @@ export function useBookParts(
     onContents: () => session?.panels.show('contents', false, true),
     onAppearance: () => session?.panels.toggleAppearance(false),
     onCopyFailed: copyFailed,
-    focusHome,
   });
 }

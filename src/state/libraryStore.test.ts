@@ -37,7 +37,6 @@ vi.mock('../ipc/events', () => ({
     return ipc.stop;
   },
 }));
-vi.mock('../ui/returnFocus', () => ({ returnFocus: () => undefined }));
 vi.mock('sonner', () => ({
   toast: Object.assign(ipc.toast, { error: ipc.error, loading: ipc.loading, dismiss: ipc.dismiss }),
 }));

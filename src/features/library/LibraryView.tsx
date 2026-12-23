@@ -6,9 +6,10 @@ import { Button } from '../../ui/kit';
 import type { MenuEntry } from '../../ui/Menu';
 import { IconButton } from '../../ui/IconButton';
 import { TitleBar } from '../../ui/TitleBar';
+import { nobodyHasFocus } from '../../ui/focusHome';
 import { quietFocus } from '../../ui/quietFocus';
 import { SearchField } from '../../ui/SearchField';
-import { useKeepFocus } from '../../ui/useKeepFocus';
+import { useFocusHome } from '../../ui/useFocusHome';
 import { Tooltip } from '../../ui/Tooltip';
 import { useShortcuts } from '../../ui/useShortcut';
 import { useSettings } from '../../state/settingsStore';
@@ -161,9 +162,7 @@ export function LibraryView(props: LibraryViewProps) {
     x: 0,
     y: 0,
     ids: [] as string[],
-    keyboard: false,
   });
-  const menuFrom = useRef<HTMLElement | null>(null);
   const [removing, setRemoving] = useState<string[] | null>(null);
   const [details, setDetails] = useState<string | null>(null);
   const openingSlowly = props.opening ?? null;
@@ -255,7 +254,7 @@ export function LibraryView(props: LibraryViewProps) {
     if (!ready || !width || placed.current) return;
     placed.current = true;
     if (scrollRef.current && scrolled.current) scrollRef.current.scrollTop = scrolled.current;
-    if (document.activeElement && document.activeElement !== document.body) return;
+    if (!nobodyHasFocus()) return;
     const current = latest.current.props.selection.length
       ? null
       : scrollRef.current?.querySelector<HTMLElement>('[data-continue]');
@@ -274,15 +273,16 @@ export function LibraryView(props: LibraryViewProps) {
       .filter((i) => i !== undefined);
     if (at.length) latest.current.scrollToIndex(Math.min(...at));
     // They were added with the button: the keyboard goes on with them. Focus put elsewhere stays.
-    const focused = document.activeElement;
-    if (reveal.asked || !focused || focused === document.body || focused === addRef.current)
+    if (reveal.asked || nobodyHasFocus() || document.activeElement === addRef.current)
       listRef.current?.focus({ preventScroll: true });
     latest.current.props.onRevealed?.();
   }, [reveal, laidOut]);
 
-  useKeepFocus(
+  useFocusHome(
     () =>
-      listRef.current ?? screenRef.current?.querySelector<HTMLElement>('[data-focus-home] button'),
+      // Not before it has its place: the first focus is the one above.
+      (placed.current ? listRef.current : null) ??
+      screenRef.current?.querySelector<HTMLElement>('[data-focus-home] button'),
   );
 
   useEffect(
@@ -355,19 +355,10 @@ export function LibraryView(props: LibraryViewProps) {
     onSelectionChange([id]);
   };
 
-  const openMenu = (
-    ids: string[],
-    x: number,
-    y: number,
-    from: HTMLElement | null,
-    keyboard = false,
-  ) => {
-    menuFrom.current = from;
-    setMenu({ open: true, x, y, ids, keyboard });
-  };
+  const openMenu = (ids: string[], x: number, y: number) => setMenu({ open: true, x, y, ids });
   const openMenuFor = (id: string, x: number, y: number) => {
     if (!selected.has(id)) select(id, false);
-    openMenu(selected.has(id) ? chosen : [id], x, y, listRef.current);
+    openMenu(selected.has(id) ? chosen : [id], x, y);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -413,7 +404,7 @@ export function LibraryView(props: LibraryViewProps) {
         e.preventDefault();
         scrollToIndex(activeIndex);
         const r = document.getElementById(optionId(active.id))?.getBoundingClientRect();
-        openMenu(chosen, (r?.left ?? 0) + 24, (r?.top ?? 0) + 24, listRef.current, true);
+        openMenu(chosen, (r?.left ?? 0) + 24, (r?.top ?? 0) + 24);
         return;
       }
     }
@@ -664,7 +655,7 @@ export function LibraryView(props: LibraryViewProps) {
                   coverUrl={coverUrl}
                   opening={openingSlowly}
                   onOpen={onOpen}
-                  onMenu={(id, x, y, from, keyboard) => openMenu([id], x, y, from, keyboard)}
+                  onMenu={(id, x, y) => openMenu([id], x, y)}
                 />
               )}
               <LibraryToolbar
@@ -768,10 +759,8 @@ export function LibraryView(props: LibraryViewProps) {
         open={menu.open}
         x={menu.x}
         y={menu.y}
-        keyboard={menu.keyboard}
         items={menuItems()}
         onClose={() => setMenu((m) => ({ ...m, open: false }))}
-        focusHome={() => (menuFrom.current?.isConnected ? menuFrom.current : listRef.current)}
       />
       {removingBooks.length > 0 && (
         <RemoveBooksDialog
@@ -795,5 +784,5 @@ export function LibraryView(props: LibraryViewProps) {
 
 /** The last book went and the list with it, or Folio just started: nothing else holds the focus. */
 function quietFocusIfLost(el: HTMLElement | null) {
-  if (el && document.activeElement === document.body) quietFocus(el);
+  if (nobodyHasFocus()) quietFocus(el);
 }

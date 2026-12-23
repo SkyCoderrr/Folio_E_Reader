@@ -19,6 +19,7 @@ import { IconButton } from '../../ui/IconButton';
 import { ArrowLeftIcon } from '../../ui/icons';
 import { useWindowState } from '../../ui/useWindowState';
 import { SizeLabel } from '../../ui/SizeLabel';
+import { useFocusHome } from '../../ui/useFocusHome';
 import { useShortcuts } from '../../ui/useShortcut';
 import type { MenuEntry } from '../../ui/Menu';
 import { ReaderChrome } from './ReaderChrome';
@@ -121,9 +122,9 @@ export function ReaderView({ book, openedData, openedAt = null, onBack, onQuit, 
     escape: () => session?.escape() ?? false,
     step: (way) => void session?.handle(`history.${way}`, 'down'),
   });
-  const focusHome = useCallback(() => host.current, []);
+  useFocusHome(() => host.current, true);
   const backLabel = useBackLabel();
-  const parts = useBookParts(session, state?.bookmarked ?? false, focusHome);
+  const parts = useBookParts(session, state?.bookmarked ?? false);
   useEffect(() => {
     onSection.current = parts.attach;
   }, [parts.attach]);
@@ -332,12 +333,11 @@ export function ReaderView({ book, openedData, openedAt = null, onBack, onQuit, 
           timeLeft={estimates ?? NO_TIME_LEFT}
           chapterAt={session.chapterAtProgress}
           onSeek={session.goToProgress}
-          goto={{ open: gotoOpen, onOpenChange: session.panels.setGoto, places, focusHome: session.panels.gotoHome }}
-          focusHome={focusHome}
+          goto={{ open: gotoOpen, onOpenChange: session.panels.setGoto, places, onLeave: session.panels.leaveGoto }}
           onEnd={session.showEnd}
         />
       ) : undefined,
-    [session, ready, estimates, chapter, progress, ticks, gotoOpen, places, focusHome],
+    [session, ready, estimates, chapter, progress, ticks, gotoOpen, places],
   );
   const failed = state?.fatal ?? null;
   const opening = useSlow(!ready && !failed);
@@ -352,7 +352,6 @@ export function ReaderView({ book, openedData, openedAt = null, onBack, onQuit, 
       chapter={session.backChapter()}
       onBack={() => session.stepHistory('back')}
       onDismiss={session.dismissBackOffer}
-      focusHome={focusHome}
       compact={turning}
       brief={turning && marginY < MARGIN_PILL_PX}
     />
@@ -364,7 +363,6 @@ export function ReaderView({ book, openedData, openedAt = null, onBack, onQuit, 
       title={title}
       theme={theme}
       pinned={pinned}
-      focusHome={focusHome}
       onPressUsed={onPressUsed}
       menuOpen={appearanceOpen || sidebarOpen || txtMode !== null || gotoOpen || opening || !!failed || parts.covers}
       sidebar={sidebarToggle}
@@ -397,7 +395,6 @@ export function ReaderView({ book, openedData, openedAt = null, onBack, onQuit, 
               speedLabel={state.auto.speed.toLocaleString(undefined, { maximumFractionDigits: 1 }) + ' px/s'}
               onAction={(action) => session.handle(action, 'down')}
               onHold={session.holdAutoPill}
-              focusHome={focusHome}
             />
           )}
         </div>
@@ -441,10 +438,10 @@ export function ReaderView({ book, openedData, openedAt = null, onBack, onQuit, 
         onClose={() => session?.panels.closeAppearance()}
       />
       {session && ready && !failed && (
-        <NotesLayer session={session} host={host} openMenu={parts.openMenu} focusHome={focusHome} />
+        <NotesLayer session={session} host={host} openMenu={parts.openMenu} />
       )}
       {session && ready && !failed && (
-        <ReferencePanel session={session} host={host} pages={effectivePages} position={position} focusHome={focusHome} />
+        <ReferencePanel session={session} host={host} pages={effectivePages} position={position} />
       )}
       {parts.element}
       {state?.end && session && (
@@ -457,7 +454,7 @@ export function ReaderView({ book, openedData, openedAt = null, onBack, onQuit, 
           onLibrary={session.back}
         />
       )}
-      {opening && <OpeningStatus title={bookTitle} onBack={() => session?.back()} focusHome={focusHome} />}
+      {opening && <OpeningStatus title={bookTitle} onBack={() => session?.back()} />}
       {failed && (
         <FailedStatus
           message={failed.message}

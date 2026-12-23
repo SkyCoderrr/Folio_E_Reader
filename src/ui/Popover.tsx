@@ -1,8 +1,6 @@
-import { useCallback, useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Popover as BasePopover } from '@base-ui/react/popover';
-import { useOverlay } from '../state/overlayStore';
-import { closeFocus, fromKeyboard } from './closeFocus';
-import { useFocusHome } from './focusHome';
+import { overlays, useOverlay } from '../state/overlayStore';
 import { Tooltip, type TriggerTooltip } from './Tooltip';
 import styles from './kit.module.css';
 
@@ -14,8 +12,6 @@ export interface PopoverProps {
   label: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** Where a pointer close sends focus; default the reader's text, outside the reader the trigger. */
-  focusHome?: () => HTMLElement | null;
   /** The panel it lies over, or that it is a part of (overlayStore). */
   over?: string;
   /** It stays while the book is scrolled: it holds a setting that is judged in the text. */
@@ -30,44 +26,26 @@ export function Popover({
   label,
   open,
   onOpenChange,
-  focusHome,
   over,
   stays,
 }: PopoverProps) {
-  const text = useFocusHome();
-  const home = focusHome ?? text;
+  const id = useId();
   const [inner, setInner] = useState(false);
   const popup = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const openedByKeyboard = useRef(false);
-  const finalFocus = useCallback(
-    () => {
-      const byKey = openedByKeyboard.current;
-      openedByKeyboard.current = false; // the next time it may be opened from elsewhere (`open`)
-      return closeFocus({
-        popup: popup.current,
-        trigger: triggerRef.current,
-        openedByKeyboard: byKey,
-        home,
-      });
-    },
-    [home],
-  );
   const isOpen = open ?? inner;
-  const button = <BasePopover.Trigger ref={triggerRef} render={trigger} />;
+  const button = <BasePopover.Trigger render={trigger} />;
   const change = (next: boolean) => {
+    if (!next) overlays.close(id);
     setInner(next);
     onOpenChange?.(next);
   };
-  useOverlay(useId(), 'popover', isOpen, () => change(false), { over, stays });
+  useOverlay(id, 'popover', isOpen, () => change(false), {
+    over,
+    stays,
+    holds: (el) => !!popup.current?.contains(el),
+  });
   return (
-    <BasePopover.Root
-      open={isOpen}
-      onOpenChange={(next, details) => {
-        if (next) openedByKeyboard.current = fromKeyboard(details.event);
-        change(next);
-      }}
-    >
+    <BasePopover.Root open={isOpen} onOpenChange={(next) => change(next)}>
       {tooltip ? (
         <Tooltip {...tooltip} hidden={isOpen}>
           {button}
@@ -81,7 +59,7 @@ export function Popover({
             ref={popup}
             className={styles.popup}
             aria-label={label}
-            finalFocus={finalFocus}
+            finalFocus={false}
           >
             {children}
           </BasePopover.Popup>

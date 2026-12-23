@@ -1,6 +1,7 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useRef, type ReactNode, type RefObject } from 'react';
 import { BackButton } from '../../ui/BackButton';
 import { TitleBar } from '../../ui/TitleBar';
+import { useFocusHome } from '../../ui/useFocusHome';
 import styles from './StatsPage.module.css';
 
 /** The screen around the stats: the same title bar while they load, fail or show. */
@@ -16,7 +17,7 @@ export function StatsFrame({
   const page = given ?? own;
   // The button that opened the screen is gone. The page, not Back: the arrow and page keys scroll it
   // at once, and there is no focus ring or tooltip.
-  useEffect(() => page.current?.focus({ preventScroll: true }), [page]);
+  useFocusHome(() => page.current);
   return (
     <div className={styles.screen}>
       <TitleBar
@@ -32,7 +33,6 @@ export function StatsFrame({
         tabIndex={-1}
         className={styles.page}
         aria-labelledby="stats-title"
-        data-stats-page
       >
         <div className={styles.content}>{children}</div>
       </main>

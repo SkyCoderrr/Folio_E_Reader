@@ -267,8 +267,8 @@ it('goes into the notes with the keyboard: to the current one, else the first', 
     createElement('div', {}, [
       createElement('button', { key: 0, tabIndex: 0 }, 'Export'),
       createElement('ul', { key: 1 }, [
-        createElement('li', { key: 1 }, createElement('button', { 'data-note-row': '' }, 'One')),
-        createElement('li', { key: 2 }, createElement('button', { 'data-note-row': '', 'aria-current': current || undefined }, 'Two')),
+        createElement('li', { key: 1 }, createElement('button', { 'data-row': '' }, 'One')),
+        createElement('li', { key: 2 }, createElement('button', { 'data-row': '', 'aria-current': current || undefined }, 'Two')),
       ]),
     ]);
   render({ tab: 'notes', notes: list(false), focusStamp: 1 });

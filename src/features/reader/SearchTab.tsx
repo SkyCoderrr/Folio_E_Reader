@@ -46,7 +46,6 @@ export function SearchTab({ session, search, focusStamp }: SearchTabProps) {
             : []
         }
         onClose={() => setMenu(null)}
-        focusHome={() => asked?.row ?? null}
       />
     </>
   );

@@ -53,7 +53,7 @@ it('Ctrl+F searches the book in the sidebar; Escape closes it, and the search is
   expect(document.activeElement).toBe(field());
   expect(useSettings.getState().settings.ui.tocOpen).toBe(false); // never opens by itself next time
   await typeQuery('fox');
-  expect(container.querySelectorAll('[data-hit]')).toHaveLength(3);
+  expect(container.querySelectorAll('[data-row]')).toHaveLength(3);
   await inField('Escape');
   expect(sidebar().getAttribute('data-open')).toBe('false');
   expect((document.activeElement as HTMLElement).className).toBe('reader-mount');
@@ -61,7 +61,7 @@ it('Ctrl+F searches the book in the sidebar; Escape closes it, and the search is
   expect(tabNow()).toBe('Contents');
   await key('KeyF', { ctrlKey: true });
   expect(field()?.value).toBe('fox');
-  expect(container.querySelectorAll('[data-hit]')).toHaveLength(3);
+  expect(container.querySelectorAll('[data-row]')).toHaveLength(3);
 });
 
 it('Escape in the search field closes the search before another panel, and full screen comes last', async () => {
@@ -113,7 +113,7 @@ it('a match that can be read where it is does not move the page', async () => {
   await key('KeyF', { ctrlKey: true });
   await typeQuery('fox');
   await inField('Enter');
-  expect(container.querySelector('[data-hit][aria-current="true"]')).not.toBeNull();
+  expect(container.querySelector('[data-row][aria-current="true"]')).not.toBeNull();
   expect(mocks.goTo).not.toHaveBeenCalled();
   expect(mocks.toast.error).not.toHaveBeenCalled();
 });
@@ -126,7 +126,7 @@ it.each([[700, 'false'], [900, 'true'], [1280, 'true']])(
     await open();
     await key('KeyF', { ctrlKey: true });
     await typeQuery('fox');
-    await act(async () => container.querySelectorAll<HTMLElement>('[data-hit]')[1]!.click());
+    await act(async () => container.querySelectorAll<HTMLElement>('[data-row]')[1]!.click());
     expect(mocks.goTo).toHaveBeenCalledOnce();
     expect(sidebar().getAttribute('data-open')).toBe(still);
   },
@@ -159,7 +159,7 @@ it('under 800 px Enter goes to the match and closes the panel; the match stays m
 it('before this page: nothing after the page is listed once the reader is back from a look ahead', async () => {
   bookWithText();
   await open();
-  const hits = () => [...container.querySelectorAll('[data-hit]')].map((h) => h.getAttribute('data-hit'));
+  const hits = () => [...container.querySelectorAll('[data-row]')].map((h) => h.getAttribute('data-row'));
   const status = () => sidebar().querySelector('[role="status"]')?.textContent;
   const scope = () => [...sidebar().querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent);
   await relocate({ sectionIndex: 1, charOffset: 12, progress: 0.97 }, 'goto');
@@ -173,7 +173,7 @@ it('before this page: nothing after the page is listed once the reader is back f
   await inField('Escape');
   await relocate({ sectionIndex: 0, charOffset: 5, progress: 0.1 }, 'goto');
   await key('KeyF', { ctrlKey: true });
-  expect(container.innerHTML).not.toMatch(/data-hit="1:/); // at once, before any search has run
+  expect(container.innerHTML).not.toMatch(/data-row="1:/); // at once, before any search has run
   await typeQuery('one');
   expect(hits()).toEqual([]);
   expect(sidebar().textContent).toContain('It does not appear before this page.');

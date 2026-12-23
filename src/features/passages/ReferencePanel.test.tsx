@@ -54,7 +54,6 @@ function show(width: number) {
           host={{ current: host }}
           pages={1}
           position={null}
-          focusHome={() => host}
         />
       </>,
     ),

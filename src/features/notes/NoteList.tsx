@@ -10,7 +10,8 @@ import {
 } from 'react';
 import { NotebookPen, Pencil, Trash2 } from 'lucide-react';
 import { ANNOTATION_COLORS, type Annotation } from '@contract/types';
-import { moveInRows, rowInView } from '../../ui/listKeys';
+import { nobodyHasFocus } from '../../ui/focusHome';
+import { enterList, moveInRows, rowsIn } from '../../ui/listKeys';
 import { useLongList } from '../../ui/listPlaces';
 import { quietFocus } from '../../ui/quietFocus';
 import { SearchField } from '../../ui/SearchField';
@@ -75,7 +76,7 @@ const Row = memo(function Row({
         ref={main}
         type="button"
         className={styles.main}
-        data-note-row={row.id}
+        data-row={row.id}
         aria-current={current ? 'true' : undefined}
         aria-disabled={lost || undefined}
         aria-busy={opening || undefined}
@@ -141,10 +142,6 @@ export interface NoteGroup {
 }
 
 const PAGE_ROWS = 80;
-const rowsIn = (list: HTMLElement | null) => [
-  ...(list?.querySelectorAll<HTMLElement>('[data-note-row]') ?? []),
-];
-
 /** Rows are added as the list is scrolled: there can be thousands. The current one is always there. */
 function firstRows(groups: readonly NoteGroup[], max: number): readonly NoteGroup[] {
   const out: NoteGroup[] = [];
@@ -169,6 +166,7 @@ export function NoteList({
   opening = null,
   home,
   top = 0,
+  of,
   onLeaveUp,
   children,
   ...actions
@@ -180,6 +178,8 @@ export function NoteList({
   home?: React.RefObject<HTMLDivElement | null>;
   /** How far down it begins. */
   top?: number;
+  /** What it is a list of: another filter starts at its top. */
+  of: string;
   onLeaveUp?: () => void;
   children?: ReactNode;
 }) {
@@ -188,11 +188,12 @@ export function NoteList({
   const { list, max, more, onScroll } = useLongList({
     name: 'notes',
     top,
+    of,
     step: PAGE_ROWS,
     total: all,
     at,
     current,
-    currentRow: () => rowsIn(list.current).find((el) => el.dataset.noteRow === current),
+    currentRow: () => rowsIn(list.current).find((el) => el.dataset.row === current),
   });
   const shown = firstRows(groups, max);
   useImperativeHandle(home, () => list.current!, [list]);
@@ -217,22 +218,21 @@ export function NoteList({
   // The keyboard is on the list from the start, or on the row that a book was opened from.
   useLayoutEffect(() => {
     if (home)
-      quietFocus(rowsIn(list.current).find((el) => el.dataset.noteRow === current) ?? list.current);
+      quietFocus(rowsIn(list.current).find((el) => el.dataset.row === current) ?? list.current);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A removed row takes the focus with it: it goes to the row in its place, so that several can be
   // removed one after the other.
   const removed = useRef<number | null>(null);
   const remove = (row: Annotation) => {
-    const el = rowsIn(list.current).find((r) => r.dataset.noteRow === row.id);
+    const el = rowsIn(list.current).find((r) => r.dataset.row === row.id);
     if (el?.closest('li')?.contains(document.activeElement))
       removed.current = rowsIn(list.current).indexOf(el);
     actions.onRemove(row);
   };
-  useEffect(() => {
+  useLayoutEffect(() => {
     const index = removed.current;
-    if (index === null || (document.activeElement && document.activeElement !== document.body))
-      return;
+    if (index === null || !nobodyHasFocus()) return;
     removed.current = null;
     const rows = rowsIn(list.current);
     if (rows.length) rows[Math.min(index, rows.length - 1)]!.focus();
@@ -253,13 +253,13 @@ export function NoteList({
     if (e.target === list.current) {
       // The list itself has the keyboard: the keys of a page scroll it.
       if (e.key !== 'ArrowDown' || e.ctrlKey || e.altKey || e.metaKey) return;
-      rowInView(rowsIn(list.current))?.focus();
+      enterList(list.current);
       return e.preventDefault();
     }
-    if (moveInRows(e, rowsIn(list.current), { onLeaveUp, onEnd: more })) return;
+    if (moveInRows(e, list.current, { onLeaveUp, onEnd: more })) return;
     if (e.ctrlKey || e.altKey || e.metaKey) return;
-    const main = (e.target as Element).closest('li')?.querySelector<HTMLElement>('[data-note-row]');
-    const row = main && groups.flatMap((g) => g.rows).find((r) => r.id === main.dataset.noteRow);
+    const main = (e.target as Element).closest('li')?.querySelector<HTMLElement>('[data-row]');
+    const row = main && groups.flatMap((g) => g.rows).find((r) => r.id === main.dataset.row);
     if (!row) return;
     if (e.key === 'Delete') remove(row);
     else if (e.key === 'F2') actions.onEdit(row, main);

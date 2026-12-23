@@ -4,7 +4,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { readFileSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Menu } from './Menu';
-import { closeFocus, fromKeyboard } from './closeFocus';
 
 /** A press; `pointerType` 'mouse' marks it as a mouse gesture for Base UI's close type (jsdom leaves it empty). */
 const press = (el: Element, pointerType = '') => {
@@ -90,57 +89,16 @@ it('G-PM5 (fb4): command menus have no exit fade', () => {
   expect(readFileSync('src/ui/Menu.tsx', 'utf8')).not.toMatch(/onOpenChangeComplete|setTimeout/);
 });
 
-it('G0: closeFocus - pointer involved: home; opened and closed by keyboard: trigger; a command that took focus keeps it', async () => {
-  const popup = document.createElement('div');
-  const inside = document.createElement('button');
-  popup.append(inside);
-  const trigger = document.createElement('button');
-  const home = document.createElement('div');
-  home.tabIndex = -1; // the reader's text, with a chapter that failed to load in it
-  const inHome = document.createElement('button');
-  home.append(inHome);
-  const settings = document.createElement('input');
-  document.body.append(popup, trigger, home, settings);
-  let keyboardOpen = false;
-  const rule = (by: string) => {
-    window.dispatchEvent(new Event(by === 'keyboard' ? 'keydown' : 'pointerdown'));
-    return closeFocus({ popup, trigger, openedByKeyboard: keyboardOpen, home: () => home });
-  };
-  /** The text itself, never a control in it (Base UI would take the first one). */
-  const goesHome = async (from: HTMLElement, closeType: string) => {
-    from.focus();
-    expect(rule(closeType)).toBe(false); // nothing for Base UI to do
-    await Promise.resolve();
-    expect(document.activeElement).toBe(home);
-  };
-  await goesHome(inside, 'mouse');
-  await goesHome(inside, 'keyboard'); // opened with the mouse, closed with Escape: still the text
-  keyboardOpen = true;
-  inside.focus();
-  expect(rule('keyboard')).toBe(true); // Base UI: the trigger
-  await goesHome(inside, 'mouse');
-  await goesHome(trigger, 'mouse'); // Base UI may already have moved focus to the trigger
-  settings.focus(); // the command opened something that took focus
-  expect(rule('mouse')).toBe(false);
-  expect(rule('keyboard')).toBe(false);
-  inside.focus();
-  rule('mouse');
-  settings.focus(); // or it does so just after
-  await Promise.resolve();
-  expect(document.activeElement).toBe(settings);
-  popup.dataset.open = '';
-  inside.focus();
-  rule('mouse'); // Base UI also asks when a popup changes while it stays open
-  await Promise.resolve();
-  expect(document.activeElement).toBe(inside);
-  expect(closeFocus({ popup, trigger, openedByKeyboard: true })).toBe(true); // no home
-});
-
-it('fromKeyboard: keys and key-made clicks (detail 0) are keyboard; pointer presses are not', () => {
-  expect(fromKeyboard(new KeyboardEvent('keydown'))).toBe(true);
-  expect(fromKeyboard(new MouseEvent('click', { detail: 0 }))).toBe(true);
-  expect(fromKeyboard(new MouseEvent('click', { detail: 1 }))).toBe(false);
-  expect(fromKeyboard(new MouseEvent('mousedown', { detail: 1 }))).toBe(false);
-  expect(fromKeyboard(new Event('pointerdown'))).toBe(false);
-  expect(fromKeyboard(undefined)).toBe(false);
+it.each(['Tab', 'Shift+Tab'])('%s closes a menu, and the focus goes back', async (chord) => {
+  const container = await mount(
+    <Menu items={[{ label: 'One', onSelect: vi.fn() }]} trigger={<button type="button">More</button>} />,
+  );
+  const more = container.querySelector('button')!;
+  await act(async () => press(more));
+  expect(document.activeElement?.closest('[role="menu"]')).not.toBeNull();
+  const tab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey: chord !== 'Tab', bubbles: true, cancelable: true });
+  await act(async () => void document.activeElement!.dispatchEvent(tab));
+  expect(tab.defaultPrevented).toBe(true); // else the browser goes on to what comes after the page
+  expect(openMenus()).toBe(0);
+  expect(document.activeElement).toBe(more);
 });

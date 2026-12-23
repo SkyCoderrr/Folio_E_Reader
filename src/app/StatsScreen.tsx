@@ -8,11 +8,7 @@ import { errorCopy } from '../ipc/errorCopy';
 import { openBookFrom, type StatsPlace } from '../state/navigation';
 import { useSettings } from '../state/settingsStore';
 import { Button } from '../ui/kit';
-import { returnFocus } from '../ui/returnFocus';
 import { statsModel, statsRange } from './statsModel';
-
-const focusPage = () =>
-  document.querySelector<HTMLElement>('[data-stats-page]')?.focus({ preventScroll: true });
 
 /** `kept`: how it was when a book was opened from it. */
 export function StatsScreen({ kept }: { kept?: StatsPlace }) {
@@ -23,7 +19,6 @@ export function StatsScreen({ kept }: { kept?: StatsPlace }) {
   const [attempt, setAttempt] = useState(0);
   const tracking = useSettings((s) => s.settings.stats.enabled);
   const patch = useSettings((s) => s.patch);
-  useEffect(() => returnFocus, []);
   useEffect(() => {
     let disposed = false;
     const today = new Date();
@@ -48,14 +43,10 @@ export function StatsScreen({ kept }: { kept?: StatsPlace }) {
     if (shown && page.current) page.current.scrollTop = top;
   }, [shown, top]);
   const retry = useCallback(() => {
-    focusPage(); // the button goes with the message
     setError('');
     setAttempt((n) => n + 1);
   }, []);
-  const turnOn = () => {
-    focusPage();
-    patch({ stats: { enabled: true } });
-  };
+  const turnOn = () => patch({ stats: { enabled: true } });
   return (
     <StatsFrame page={page}>
       {model ? (

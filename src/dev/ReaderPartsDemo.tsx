@@ -12,6 +12,7 @@ import { SearchPanel } from '../features/search/SearchPanel';
 import { useReaderParts } from '../features/reader-parts/useReaderParts';
 import { useSettings } from '../state/settingsStore';
 import { Button, Toaster, toast } from '../ui/kit';
+import { useFocusHome } from '../ui/useFocusHome';
 import { useThemeTokens } from '../ui/useThemeTokens';
 import { demoBook } from './readerPartsBook';
 
@@ -40,6 +41,7 @@ export default function ReaderPartsDemo() {
   const state = useSyncExternalStore(search?.subscribe ?? idle, () => search?.getState() ?? null);
   useThemeTokens(style.colors);
 
+  useFocusHome(() => host.current, true);
   const parts = useReaderParts({
     theme: {
       ...style.colors,
@@ -62,7 +64,6 @@ export default function ReaderPartsDemo() {
     onContents: () => toast('Contents'),
     onAppearance: () => toast('Appearance'),
     onCopyFailed: () => toast('Could not copy'),
-    focusHome: () => host.current,
   });
   const { attach } = parts;
 

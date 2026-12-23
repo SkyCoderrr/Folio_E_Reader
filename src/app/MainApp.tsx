@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useGiveBack } from '../ui/useFocusHome';
 import type { BossKeyStatus, BookRecord } from '@contract/types';
 import { toast } from 'sonner';
 import { loadSettings, useSettings } from '../state/settingsStore';
@@ -39,6 +40,8 @@ export default function MainApp() {
   const [, layoutChanged] = useState(0);
   useEffect(() => watchKeyboardLayout(() => layoutChanged((v) => v + 1)), []);
   const { screen, settings: settingsOpen } = useNavigation();
+  const settingsScreen = useRef<HTMLDivElement>(null);
+  useGiveBack(settingsOpen, settingsScreen);
   useSettingsNotice(!settingsOpen);
   const [bossStatus, setBossStatus] = useState<BossKeyStatus | null>(null);
   const info = useLibrary((s) => s.info);
@@ -169,6 +172,7 @@ export default function MainApp() {
       </div>
       {settingsOpen && (
         <div
+          ref={settingsScreen}
           data-settings-screen
           style={{
             position: 'fixed',

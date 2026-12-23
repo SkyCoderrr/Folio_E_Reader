@@ -1,10 +1,12 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { SurfacePress } from '../engine/input/pressArbiter';
+import { focusHome, giveBack, origin, type Origin } from '../ui/focusHome';
 
 /**
- * What is open on the current screen (#13); which screen that is, navigation.ts knows. Each thing that opens registers here once, with
- * its nature and its close(), and this store alone decides what a press on the text, Escape, another
- * thing that opens, or a book that moves closes. No DOM queries, no observers.
+ * What is open on the current screen (#13); which screen that is, navigation.ts knows. Each thing that
+ * opens registers here once, with its nature and its close(), and this store alone decides what a press
+ * on the text, Escape, another thing that opens, or a book that moves closes, and who has the keyboard
+ * then. No DOM queries, no observers.
  *  - 'modal': a menu or a dialog. It has the keyboard to itself. A menu passes a close() and is
  *    temporary; a dialog passes none, only its own answer (or Escape) closes it.
  *  - 'popover': Go to, Layout, a footnote, a font list. Temporary. Reading keys are off, the
@@ -28,13 +30,23 @@ export interface Overlay {
   stays?: boolean;
   /** A bar: this press closes it, and still does what it would have done without it. */
   passes?: (press: SurfacePress) => boolean;
+  /**
+   * Whether an element is in it. With this the store returns the focus when it closes: to what had it
+   * when it opened, else to the screen (giveBack).
+   */
+  holds?: (el: Element) => boolean;
+  /** It opens without taking the focus, so there is nobody to give it back to but the screen. */
+  leavesFocus?: boolean;
+}
+interface Open extends Overlay {
+  from: Origin | null;
 }
 
-let stack: readonly Overlay[] = [];
+let stack: readonly Open[] = [];
 /** The panels of the screen that Settings covers: out of reach, and back when it goes (null: none is covered). */
-let covered: readonly Overlay[] | null = null;
+let covered: readonly Open[] | null = null;
 const listeners = new Set<() => void>();
-const publish = (next: readonly Overlay[]) => {
+const publish = (next: readonly Open[]) => {
   stack = next;
   listeners.forEach((fn) => fn());
 };
@@ -50,29 +62,43 @@ const makesWay = (o: Overlay, next: Overlay): boolean =>
   (o.kind !== 'panel' ||
     ((next.kind === 'panel' || next.kind === 'popover') && isTemporary(next) && next.over !== o.id));
 
-function closeAll(which: (o: Overlay) => boolean, reason: CloseReason, opening?: Overlay): readonly Overlay[] {
+/** Who had the keyboard before gets it back, before anything else happens. */
+const release = (gone: readonly Open[]) => gone.forEach((o) => o.holds && giveBack(o.from, o.holds));
+function leave(gone: readonly Open[]): void {
+  if (!gone.length) return;
+  publish(stack.filter((o) => !gone.includes(o)));
+  release(gone);
+}
+function closeAll(which: (o: Overlay) => boolean, reason: CloseReason): readonly Overlay[] {
   const gone = stack.filter(which);
-  if (gone.length || opening) {
-    const rest = stack.filter((o) => !gone.includes(o));
-    publish(opening ? [...rest, opening] : rest);
-    gone.forEach((o) => o.close?.(reason));
-  }
+  leave(gone);
+  gone.forEach((o) => o.close?.(reason));
   return gone;
+}
+/** On top. `from` is asked once what makes way has given the focus back. */
+function put(overlay: Overlay, from: () => Origin | null): void {
+  const rest = stack.filter((o) => o.id !== overlay.id);
+  const gone = rest.filter((o) => makesWay(o, overlay));
+  release(gone);
+  publish([...rest.filter((o) => !gone.includes(o)), { ...overlay, from: from() }]);
+  gone.forEach((o) => o.close?.('opener'));
 }
 
 export const overlays = {
   /** Something opens, or is asked for again: it comes on top, and what has to make way closes. */
   open(overlay: Overlay): void {
+    const { id, holds, leavesFocus } = overlay;
+    const known = (covered ?? stack).find((o) => o.id === id)?.from ?? null;
     // Settings has no panel or bar: this one is the book's, which got other room under it.
     if (covered && (overlay.kind === 'panel' || overlay.kind === 'bar'))
-      return void (covered = [...covered.filter((o) => o.id !== overlay.id), overlay]);
-    stack = stack.filter((o) => o.id !== overlay.id);
-    closeAll((o) => makesWay(o, overlay), 'opener', overlay);
+      return void (covered = [...covered.filter((o) => o.id !== id), { ...overlay, from: known }]);
+    const has = () => !!document.activeElement && !!holds?.(document.activeElement);
+    put(overlay, () => (holds && !leavesFocus && !has() ? origin() : known));
   },
-  /** It has closed. */
+  /** It has closed, or is about to. */
   close(id: string): void {
     covered &&= covered.filter((o) => o.id !== id);
-    if (stack.some((o) => o.id === id)) publish(stack.filter((o) => o.id !== id));
+    leave(stack.filter((o) => o.id === id));
   },
   /** Settings covers the screen, or no longer does. */
   cover(by: boolean): void {
@@ -84,18 +110,23 @@ export const overlays = {
     } else {
       const back = covered!;
       covered = null;
-      back.forEach((o) => overlays.open(o));
+      back.forEach((o) => put(o, () => o.from));
     }
   },
   /**
    * A press on the text or its margin, with any button, closes all that is temporary. The answer is
    * what of the press is used up by that: all of it, only its click (behind a bar the text is free to
-   * be selected anew), or nothing.
+   * be selected anew), or nothing. The browser does not see one that is used up, so the text gets the
+   * keyboard here.
    */
   press(press: SurfacePress): SurfacePress['consumed'] {
     const goesOn = stack.filter((o) => o.kind === 'bar').every((o) => o.passes?.(press));
     const gone = closeAll(isTemporary, 'press');
-    if (gone.some((o) => o.kind !== 'bar') || overlays.has('modal')) return 'press';
+    if (overlays.has('modal')) return 'press';
+    if (gone.some((o) => o.kind !== 'bar')) {
+      focusHome();
+      return 'press';
+    }
     return gone.length && !goesOn ? 'click' : false;
   },
   /** The reader moves the book. */
@@ -149,13 +180,15 @@ export function useOverlay(
   kind: OverlayKind,
   open: boolean,
   close?: Overlay['close'],
-  nature: Pick<Overlay, 'kept' | 'over' | 'stays' | 'passes'> = {},
+  nature: Pick<Overlay, 'kept' | 'over' | 'stays' | 'passes' | 'holds' | 'leavesFocus'> = {},
 ): void {
   const latest = useRef({ close, nature });
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = { close, nature };
   });
-  useEffect(() => {
+  // Before what opens takes the focus. The end is an effect: React itself puts the focus back where it
+  // was while it changes the page.
+  useLayoutEffect(() => {
     if (!open) return;
     overlays.open({
       id,
@@ -165,7 +198,11 @@ export function useOverlay(
       passes: (press) => latest.current.nature.passes?.(press) ?? false,
       over: nature.over,
       stays: nature.stays,
+      holds: nature.holds,
+      leavesFocus: nature.leavesFocus,
     });
-    return () => overlays.close(id);
   }, [id, kind, open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (open) return () => overlays.close(id);
+  }, [id, kind, open]);
 }

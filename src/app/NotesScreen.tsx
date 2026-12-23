@@ -18,14 +18,11 @@ import { useSlowOpening } from '../features/library/useSlowOpening';
 import { openBookFrom, useScreenKeys, type NotesPlace } from '../state/navigation';
 import { BackButton } from '../ui/BackButton';
 import { Button } from '../ui/kit';
+import { enterList } from '../ui/listKeys';
 import { Menu } from '../ui/Menu';
-import { returnFocus } from '../ui/returnFocus';
 import { TitleBar } from '../ui/TitleBar';
-import { useKeepFocus } from '../ui/useKeepFocus';
+import { useFocusHome } from '../ui/useFocusHome';
 import styles from './NotesScreen.module.css';
-
-const focusPage = () =>
-  document.querySelector<HTMLElement>('[data-notes-page]')?.focus({ preventScroll: true });
 
 /** Highlights and notes of all books, or of the one it was opened for. */
 export function NotesScreen({
@@ -62,14 +59,8 @@ export function NotesScreen({
       return free;
     },
   });
-  useKeepFocus(() => scroller.current ?? page.current);
-  useEffect(() => {
-    if (!scroller.current) focusPage();
-    return () => {
-      void noteEditor.leave();
-      returnFocus();
-    };
-  }, []);
+  useFocusHome(() => scroller.current ?? page.current);
+  useEffect(() => () => void noteEditor.leave(), []);
   useEffect(() => {
     let disposed = false;
     const stop = noteStore.subscribe((changes) =>
@@ -139,12 +130,11 @@ export function NotesScreen({
   const narrowed = isFiltered(filter);
   const these = narrowed ? ` these ${count.toLocaleString()}` : '';
   const retry = useCallback(() => {
-    focusPage(); // the button goes with the message
     setError('');
     setAttempt((n) => n + 1);
   }, []);
   const showAll = () => setScope(null);
-  const toField = useCallback(() => (field.current ? field.current.focus() : focusPage()), []);
+  const toField = useCallback(() => (field.current ?? page.current)?.focus(), []);
   const scopeTitle = books?.find((b) => b.bookId === scope)?.title;
 
   return (
@@ -162,7 +152,6 @@ export function NotesScreen({
         tabIndex={books && total ? undefined : -1} // else the list has the keyboard
         className={styles.page}
         aria-labelledby="notes-title"
-        data-notes-page
       >
         {error ? (
           <div className={styles.message} role="alert">
@@ -193,7 +182,7 @@ export function NotesScreen({
                 filter={filter}
                 onChange={setFilter}
                 field={field}
-                onDown={() => page.current?.querySelector<HTMLElement>('[data-note-row]')?.focus()}
+                onDown={() => enterList(scroller.current)}
               >
                 <span className={list.count} role="status">
                   {narrowed ? `${count.toLocaleString()} of ${total.toLocaleString()}` : ''}
@@ -237,7 +226,8 @@ export function NotesScreen({
               groups={groups}
               current={kept?.row ?? null}
               home={scroller}
-              top={kept?.top}
+              top={kept?.filter === filter && kept.scope === scope ? kept.top : 0}
+              of={JSON.stringify([scope, filter])}
               opening={opening?.noteId}
               onLeaveUp={toField}
               onOpen={(row) => {
@@ -267,7 +257,7 @@ export function NotesScreen({
           </>
         )}
       </main>
-      <NoteCard focusHome={() => page.current} />
+      <NoteCard />
     </div>
   );
 }

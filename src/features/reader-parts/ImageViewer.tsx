@@ -7,11 +7,11 @@ import {
   useState,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
 } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
 import { Maximize, Minimize, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { useOverlay } from '../../state/overlayStore';
-import { focusHomeOnClose } from '../../ui/closeFocus';
 import { IconButton } from '../../ui/IconButton';
 import {
   clampView,
@@ -36,8 +36,6 @@ export interface ImageViewerProps {
   /** null = closed. */
   image: ViewerImage | null;
   onClose: () => void;
-  /** Where focus goes on close: the reading surface. */
-  focusHome?: () => HTMLElement | null;
 }
 
 const STEP = 1.5;
@@ -50,14 +48,12 @@ const TOOLBAR_PX = 68;
  * arrow keys move, double-click switches between whole picture and close-up, Escape or a click
  * beside the picture closes.
  */
-export function ImageViewer({
-  image: current,
-  onClose,
-  focusHome,
-}: ImageViewerProps) {
+export function ImageViewer({ image: current, onClose }: ImageViewerProps) {
+  /** Has the focus from the start and hears every key, also those of the toolbar buttons. */
+  const popup = useRef<HTMLDivElement>(null);
   const open = current !== null;
   const image = useLast(current);
-  useOverlay(useId(), 'modal', open);
+  useOverlay(useId(), 'modal', open, undefined, { holds: (el) => !!popup.current?.contains(el) });
   return (
     <Dialog.Root
       open={open}
@@ -66,14 +62,7 @@ export function ImageViewer({
       disablePointerDismissal
     >
       <Dialog.Portal>
-        {image && (
-          <Viewer
-            key={image.src}
-            image={image}
-            onClose={onClose}
-            focusHome={focusHome}
-          />
-        )}
+        {image && <Viewer key={image.src} popup={popup} image={image} onClose={onClose} />}
       </Dialog.Portal>
     </Dialog.Root>
   );
@@ -81,11 +70,13 @@ export function ImageViewer({
 
 function Viewer({
   image,
+  popup,
   onClose,
-  focusHome,
-}: Pick<ImageViewerProps, 'onClose' | 'focusHome'> & { image: ViewerImage }) {
-  /** Has the focus from the start and hears every key, also those of the toolbar buttons. */
-  const popup = useRef<HTMLDivElement>(null);
+}: {
+  image: ViewerImage;
+  popup: RefObject<HTMLDivElement | null>;
+  onClose: () => void;
+}) {
   const stage = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState<Size | null>(null);
   const [failed, setFailed] = useState(false);
@@ -212,7 +203,7 @@ function Viewer({
       className={styles.viewer}
       aria-label={image.alt ? `Picture: ${image.alt}` : 'Picture'}
       initialFocus={popup}
-      finalFocus={() => focusHomeOnClose(popup.current, focusHome)}
+      finalFocus={false}
       onKeyDown={onKey}
     >
       <div

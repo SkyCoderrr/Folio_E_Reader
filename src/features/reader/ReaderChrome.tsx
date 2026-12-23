@@ -17,7 +17,7 @@ import {
   chromeWantsVisible,
   inRevealZone,
 } from '../../ui/chromeReveal';
-import { FocusHomeContext } from '../../ui/focusHome';
+import { focusHome, screenHome } from '../../ui/focusHome';
 import { Menu, type MenuEntry } from '../../ui/Menu';
 import { Popover } from '../../ui/Popover';
 import { Segmented } from '../../ui/Segmented';
@@ -64,8 +64,6 @@ interface Props {
   /** Called when the chrome's visibility changes. */
   onVisibleChange?: (visible: boolean) => void;
   onClose?: () => void;
-  /** The reader's text: whatever opens in the reader and is closed by the pointer returns focus here (G0). */
-  focusHome?: () => HTMLElement | null;
   /** A press on the text or its margin was used up: it closed what was open (overlayStore). */
   onPressUsed?: (press: SurfacePress) => void;
   autoHideDelayMs?: number;
@@ -99,7 +97,6 @@ export const ReaderChrome = memo(function ReaderChrome({
   pinned = false,
   onVisibleChange,
   onClose,
-  focusHome,
   onPressUsed,
   children,
   autoHideDelayMs = HIDE_GRACE_MS,
@@ -144,8 +141,8 @@ export const ReaderChrome = memo(function ReaderChrome({
   useEffect(() => {
     if (!hideNow) return;
     const a = document.activeElement;
-    if (topRef.current?.contains(a) || footRef.current?.contains(a)) focusHome?.()?.focus({ preventScroll: true });
-  }, [hideNow, focusHome]);
+    if (topRef.current?.contains(a) || footRef.current?.contains(a)) focusHome();
+  }, [hideNow]);
   useEffect(() => {
     if (wants || !lingering) return;
     const t = window.setTimeout(() => setLingering(false), autoHideDelayMs);
@@ -235,7 +232,7 @@ export const ReaderChrome = memo(function ReaderChrome({
         });
         window.setTimeout(() => setTabbing(false));
       }
-      const text = focusHome?.();
+      const text = screenHome();
       if (!text) return;
       const a = document.activeElement;
       const start = readingRef.current?.querySelector('[data-tab-first]') ?? topRef.current;
@@ -249,7 +246,7 @@ export const ReaderChrome = memo(function ReaderChrome({
     };
     window.addEventListener('keydown', onTab);
     return () => window.removeEventListener('keydown', onTab);
-  }, [focusHome]);
+  }, []);
 
   // Hover / focus keep the chrome up; shared by the bar and the footer. Focus is read from the DOM
   // (native focusin/focusout + contains): React's synthetic focus events bubble out of portaled
@@ -360,34 +357,32 @@ export const ReaderChrome = memo(function ReaderChrome({
     ) : undefined;
 
   return (
-    <FocusHomeContext value={focusHome}>
-      <div className={styles.frame} data-pinned={pinned}>
-        <main ref={readingRef} className={styles.reading}>{children}</main>
+    <div className={styles.frame} data-pinned={pinned}>
+      <main ref={readingRef} className={styles.reading}>{children}</main>
 
-        <div className={styles.chrome} data-visible={visible}>
-          <div ref={topRef} className={styles.top} data-over-text="" {...sensors}>
-            <TitleBar
-              title={title}
-              leading={leading}
-              actions={barActions}
-              sidebar={sidebar}
-              captionActive={visible}
-              onClose={onClose}
-            />
-          </div>
-          {readout ? (
-            <div className={styles.readout} data-testid="footer-readout">
-              {readout}
-            </div>
-          ) : null}
-          {footer ? (
-            <footer ref={footRef} className={styles.footer} data-over-text="" {...sensors}>
-              {footer}
-            </footer>
-          ) : null}
+      <div className={styles.chrome} data-visible={visible}>
+        <div ref={topRef} className={styles.top} data-over-text="" {...sensors}>
+          <TitleBar
+            title={title}
+            leading={leading}
+            actions={barActions}
+            sidebar={sidebar}
+            captionActive={visible}
+            onClose={onClose}
+          />
         </div>
+        {readout ? (
+          <div className={styles.readout} data-testid="footer-readout">
+            {readout}
+          </div>
+        ) : null}
+        {footer ? (
+          <footer ref={footRef} className={styles.footer} data-over-text="" {...sensors}>
+            {footer}
+          </footer>
+        ) : null}
       </div>
-    </FocusHomeContext>
+    </div>
   );
 });
 

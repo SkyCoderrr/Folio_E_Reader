@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act, type ReactNode } from 'react';
+import { act, useState, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { overlays } from '../../state/overlayStore';
-import { FocusHomeContext } from '../../ui/focusHome';
+import { addScreen } from '../../ui/focusHome';
 import { ExternalLinkDialog } from './ExternalLinkDialog';
 import { outsideUrl, parseExternalUrl } from './externalUrl';
 import { FootnotePopover } from './FootnotePopover';
@@ -17,6 +17,7 @@ import { clampView, fitScale, zoomAt } from './zoomMath';
 
 let root: Root;
 let home: HTMLElement;
+let leave: () => void;
 beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.stubGlobal(
@@ -37,11 +38,13 @@ beforeEach(() => {
   // A chapter that failed to load, perhaps off screen, has a button in the text.
   home.append(document.createElement('button'));
   document.body.append(box, home);
+  leave = addScreen({ home: () => home, reading: true });
   root = createRoot(box);
 });
 afterEach(async () => {
   await act(async () => new Promise((r) => setTimeout(r, 250)));
   await act(async () => root.unmount());
+  leave();
   document.body.innerHTML = '';
   overlays.reset();
   vi.unstubAllGlobals();
@@ -162,7 +165,7 @@ describe('FootnotePopover', () => {
   const anchor = { left: 10, top: 10, right: 20, bottom: 20 };
   const mount = async () => {
     const on = { onClose: vi.fn(), onGoToNote: vi.fn(), onLink: vi.fn() };
-    await show(<FootnotePopover note={note} anchor={anchor} focusHome={() => home} {...on} />);
+    await show(<FootnotePopover note={note} anchor={anchor} {...on} />);
     return on;
   };
   const dialog = () => document.querySelector('[role=dialog]')!;
@@ -216,7 +219,6 @@ describe('FootnotePopover', () => {
       <FootnotePopover
         note={null}
         anchor={null}
-        focusHome={() => home}
         onClose={vi.fn()}
         onGoToNote={vi.fn()}
       />,
@@ -275,14 +277,15 @@ describe('reader context menu', () => {
       { label: 'One', onSelect: () => log.push('one') },
       { label: 'Two', onSelect: () => log.push('two') },
     ];
-    await show(
-      <ReaderContextMenu
-        at={ctx}
-        items={items}
-        onClose={() => log.push('close')}
-        focusHome={() => home}
-      />,
-    );
+    function Page() {
+      const [at, setAt] = useState<typeof ctx | null>(ctx);
+      const close = () => {
+        log.push('close');
+        setAt(null);
+      };
+      return <ReaderContextMenu at={at} items={items} onClose={close} />;
+    }
+    await show(<Page />);
     await act(async () => button('Two').click());
     expect(log).toEqual(['close', 'two']);
   });
@@ -308,12 +311,10 @@ describe('reader context menu', () => {
 describe.each(['link', 'menu', 'picture'])('closing the %s', (what) => {
   it('focuses the text itself, not a control in it', async () => {
     const ui = (on: boolean) => {
-      const common = { onClose: vi.fn(), focusHome: () => home };
+      const common = { onClose: vi.fn() };
       if (what === 'link')
         return (
-          <FocusHomeContext value={common.focusHome}>
-            <ExternalLinkDialog url={on ? 'https://a.b/' : null} onOpen={vi.fn()} onClose={common.onClose} />
-          </FocusHomeContext>
+          <ExternalLinkDialog url={on ? 'https://a.b/' : null} onOpen={vi.fn()} {...common} />
         );
       if (what === 'picture')
         return <ImageViewer image={on ? { src: 'data:,', alt: '' } : null} {...common} />;
@@ -382,7 +383,6 @@ describe('image viewer', () => {
         <ImageViewer
           image={{ src: 'blob:x', alt: 'A map' }}
           onClose={onClose}
-          focusHome={() => home}
         />,
       );
       Object.defineProperties(img(), {

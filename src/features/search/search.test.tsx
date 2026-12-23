@@ -268,7 +268,7 @@ describe('SearchPanel', () => {
     return on;
   };
   const field = () => box.querySelector('input')!;
-  const rows = () => [...box.querySelectorAll<HTMLElement>('[data-hit]')];
+  const rows = () => [...box.querySelectorAll<HTMLElement>('[data-row]')];
   const key = (k: string, init: KeyboardEventInit = {}) => {
     const e = new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, ...init });
     return act(async () => void document.activeElement!.dispatchEvent(e));
