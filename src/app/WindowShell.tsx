@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import type { AppInfo } from '@contract/types';
 import { invoke } from '../ipc/commands';
 import { TitleBarModeContext } from '../ui/titleBarMode';
+import { useDoubleClick } from './useDoubleClick';
 import { useNoBrowserMenu } from './useNoBrowserMenu';
 import { useTouchTitleBar } from './useTouchTitleBar';
 
@@ -19,6 +20,7 @@ export function WindowShell({ children }: { children: ReactNode }) {
       disposed = true;
     };
   }, []);
+  useDoubleClick();
   useNoBrowserMenu();
   useTouchTitleBar();
   return <TitleBarModeContext value={mode}>{children}</TitleBarModeContext>;

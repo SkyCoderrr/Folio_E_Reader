@@ -76,17 +76,13 @@ export function TitleBar({
     if (document.activeElement === document.body && bar.current) focusOnce(bar.current);
   }, [fullscreen]);
 
-  /** The last press was on the empty part of this bar. */
-  const pressed = useRef(false);
   const onMouseDown = (e: MouseEvent<HTMLElement>) => {
     // React bubbles events from portals (menus, popovers) through the component tree, so a press on a
     // ⋯ menu item reaches this handler; starting a native drag there swallowed the click (t41u).
     if (!e.currentTarget.contains(e.target as Node)) return;
-    const again = pressed.current;
-    pressed.current = !(e.target as Element).closest(NO_DRAG_SELECTOR);
-    if (!pressed.current) return;
+    if ((e.target as Element).closest(NO_DRAG_SELECTOR)) return;
     e.preventDefault(); // it moves the window: the focus stays where it is
-    const action = dragAction(e, again);
+    const action = dragAction(e);
     if (action === 'toggle-maximize') void invoke('window_toggle_maximize', {}).catch(warn);
     else if (action === 'drag') void invoke('window_start_drag', {}).catch(warn);
   };
@@ -104,6 +100,7 @@ export function TitleBar({
     <header
       ref={bar}
       className={styles.bar}
+      data-title-bar=""
       data-inactive={windowState?.focused === false || undefined}
       onMouseDown={onMouseDown}
       onContextMenu={onContextMenu}

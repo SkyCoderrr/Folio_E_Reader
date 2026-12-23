@@ -424,26 +424,14 @@ describe('image viewer', () => {
       expect(document.activeElement).toBe(zoomIn);
       expect(scale()).toBe(4);
     });
-    it('the second click of the double-click that opened it does nothing', async () => {
+    it('a double click enlarges it, and a click beside it closes', async () => {
       await mount();
-      const mouse = (type: string, detail: number, clientX = 0) =>
-        act(
-          async () =>
-            void img().dispatchEvent(
-              new MouseEvent(type, { bubbles: true, cancelable: true, detail, clientX }),
-            ),
-        );
-      const outside = 5000;
-      await mouse('click', 2, outside);
-      await mouse('dblclick', 2);
+      const mouse = (type: string, clientX = 0) =>
+        act(async () => void img().dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX })));
+      for (const type of ['click', 'click', 'dblclick']) await mouse(type);
       expect(onClose).not.toHaveBeenCalled();
-      expect(scale()).toBeCloseTo(0.484);
-      // From the next click on they count.
-      await mouse('click', 1);
-      await mouse('click', 2);
-      await mouse('dblclick', 2);
       expect(scale()).toBeGreaterThan(1);
-      await mouse('click', 1, outside);
+      await mouse('click', 5000);
       expect(onClose).toHaveBeenCalledOnce();
     });
   });

@@ -16,6 +16,7 @@ vi.mock('../ipc/events', () => ({
   }),
 }));
 
+import { useDoubleClick } from '../app/useDoubleClick';
 import { TitleBar } from './TitleBar';
 
 it('t41u: a press inside a portalled menu does not start a window drag; the bar itself still drags', async () => {
@@ -106,12 +107,16 @@ it('restoring a minimized window reports the caption rects again (the page does 
 });
 
 it('maximizes on a double click only when both presses were on the empty part of this bar', async () => {
+  const Bar = ({ id }: { id: string }) => {
+    useDoubleClick();
+    return <TitleBar key={id} title="Book" leading={<button id="go">Settings</button>} />;
+  };
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
   const show = (key: string) =>
-    act(async () => root.render(<TitleBar key={key} title="Book" leading={<button id="go">Settings</button>} />));
+    act(async () => root.render(<Bar id={key} />));
   const press = (at: Element, detail: number) =>
     act(async () => void at.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0, detail })));
   const maximized = () =>

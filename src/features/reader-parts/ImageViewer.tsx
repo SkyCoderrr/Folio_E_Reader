@@ -6,7 +6,6 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { Dialog } from '@base-ui/react/dialog';
@@ -204,15 +203,6 @@ function Viewer({
     run();
   };
 
-  // The second click of a double-click on the page lands here, on whatever is now under the pointer.
-  const opening = useRef(true);
-  const endOpening = (e: ReactMouseEvent) => {
-    if (opening.current && e.detail > 1) {
-      e.preventDefault();
-      e.stopPropagation();
-    } else opening.current = false;
-  };
-
   // Not `disabled`: a button that turns itself off would drop the focus, and the keys with it.
   const off = (when: boolean) => (when ? true : undefined);
   const percent = Math.round((image.vector ? view.scale / fit : view.scale) * 100);
@@ -224,8 +214,6 @@ function Viewer({
       initialFocus={popup}
       finalFocus={() => focusHomeOnClose(popup.current, focusHome)}
       onKeyDown={onKey}
-      onClickCapture={endOpening}
-      onDoubleClickCapture={endOpening}
     >
       <div
         ref={stage}

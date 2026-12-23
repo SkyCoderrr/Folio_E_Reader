@@ -1,13 +1,9 @@
-/**
- * Title-bar mouse semantics (contract: window_start_drag UI note). `again`: the press before was on
- * the empty part of this same bar too. The second press of a double click on a button that changed the
- * screen lands on the new screen's bar.
- */
+/** Title-bar mouse semantics (contract: window_start_drag UI note). */
 export type DragAction = 'drag' | 'toggle-maximize' | null;
 
-export function dragAction(e: { button: number; detail: number }, again: boolean): DragAction {
+export function dragAction(e: { button: number; detail: number }): DragAction {
   if (e.button !== 0) return null;
-  if (e.detail === 2) return again ? 'toggle-maximize' : null;
+  if (e.detail === 2) return 'toggle-maximize';
   return e.detail === 1 ? 'drag' : null;
 }
 

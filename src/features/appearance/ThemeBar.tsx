@@ -20,15 +20,7 @@ import {
 import kit from '../../ui/kit.module.css';
 import styles from './appearance.module.css';
 
-/**
- * The buttons of the bar change places when pressed: the second click of a double-click was meant
- * for the button that was there before.
- */
-function BarButton({ onPress, ...rest }: Omit<ButtonProps, 'onClick'> & { onPress: () => void }) {
-  return (
-    <Button className={styles.smallButton} onClick={(e) => e.detail > 1 || onPress()} {...rest} />
-  );
-}
+const BarButton = (props: ButtonProps) => <Button className={styles.smallButton} {...props} />;
 
 /** The name of the theme being edited, and the two ways to end the edit. */
 function EditBar({ edit, bar }: { edit: ThemeEdit; bar: RefObject<HTMLDivElement | null> }) {
@@ -83,11 +75,11 @@ function EditBar({ edit, bar }: { edit: ThemeEdit; bar: RefObject<HTMLDivElement
         />
       </div>
       <div className={styles.barActions}>
-        <BarButton variant="primary" onPress={save}>
+        <BarButton variant="primary" onClick={save}>
           Save changes
         </BarButton>
         <BarButton
-          onPress={() => {
+          onClick={() => {
             cancelThemeEdit();
             focusTheme(bar.current, edit.id, true);
           }}
@@ -152,8 +144,7 @@ export function ThemeBar() {
               <BarButton
                 key="save"
                 variant="primary"
-
-                onPress={() => {
+                onClick={() => {
                   if (focusInvalidColour(bar.current)) return;
                   saveThemeChanges();
                   focusTheme(bar.current);
@@ -165,16 +156,14 @@ export function ThemeBar() {
             {own && !modified ? (
               <BarButton
                 key="edit"
-
-                onPress={() => startThemeEdit(active)}
+                onClick={() => startThemeEdit(active)}
               >
                 Edit theme…
               </BarButton>
             ) : null}
             <BarButton
               key="new"
-
-              onPress={() => {
+              onClick={() => {
                 if (!focusInvalidColour(bar.current)) setNaming(true);
               }}
             >
